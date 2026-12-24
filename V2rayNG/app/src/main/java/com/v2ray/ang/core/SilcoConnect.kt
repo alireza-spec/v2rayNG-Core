@@ -335,7 +335,9 @@ object SilcoConnect {
                 autoUpdate = true
             )
         )
-        val mother = fetchText(EMERGENCY_URL)
+        // Mother file lists the subscription links; sub.txt is the merged
+        // fallback the repo workflow rebuilds every 6 hours.
+        val mother = fetchText(EMERGENCY_SOURCES_URL) ?: fetchText(EMERGENCY_URL)
             ?: return "ساب مادر گرفته نشد؛ اینترنت را بررسی کن و دوباره بزن."
         val links = urlRegex.findAll(mother).map { it.value.trimEnd('.', ',', ')') }
             .filter { it != EMERGENCY_URL }.distinct().toList()

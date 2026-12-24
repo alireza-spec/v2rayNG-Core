@@ -610,7 +610,7 @@
     <string name="connection_connected_tv">Connected</string>
     <string name="server_lab_summary_mux_enabled">Lowers handshake latency, but may reduce throughput for streaming, downloads, or speed tests</string>
     <string name="silcong_credit">SilcoNG is a customized fork of v2rayNG by 2dust, licensed under GPL-3.0.</string>
-    <string name="silco_extras_title">SilcoNG Extras</string>
+    <string name="silco_extras_title">Tools</string>
     <string name="silco_auto_title">One-tap auto connect</string>
     <string name="silco_auto_desc">Fetches ready servers, measures real ping and connects to the best.</string>
     <string name="silco_auto_connect">Connect</string>

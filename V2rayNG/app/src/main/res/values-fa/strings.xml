@@ -608,7 +608,7 @@
     <string name="action_clear">پاک کردن</string>
     <string name="connection_connected_tv">متصل است</string>
     <string name="silcong_credit">SilcoNG نسخه شخصی‌سازی‌شده v2rayNG ساخته 2dust است و تحت مجوز GPL-3.0 منتشر می‌شود.</string>
-    <string name="silco_extras_title">امکانات SilcoNG</string>
+    <string name="silco_extras_title">ابزارها</string>
     <string name="silco_auto_title">اتصال یک‌کلیکی خودکار</string>
     <string name="silco_auto_desc">سرورهای آماده را می‌گیرد، پینگ واقعی همه را می‌سنجد و به بهترین وصل می‌شود.</string>
     <string name="silco_auto_connect">وصل شو</string>

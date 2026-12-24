@@ -64,25 +64,13 @@ jobs:
       - name: Install Android SDK packages
         run: |
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.1" "build-tools;37.0.0" "platform-tools"
-      - name: Create keystore for signing
-        run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then echo "::error::KEYSTORE_BASE64 secret is missing."; exit 1; fi
-          echo "$KEYSTORE_BASE64" | base64 --decode > ${{ github.workspace }}/V2rayNG/app/keystore.jks
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-      - name: Decode signing properties
-        run: |
-          if [ -z "$SIGNING_PROPERTIES" ]; then echo "::error::SIGNING_PROPERTIES secret is missing."; exit 1; fi
-          echo "$SIGNING_PROPERTIES" | base64 --decode > ${{ github.workspace }}/V2rayNG/keystore.properties
-        env:
-          SIGNING_PROPERTIES: ${{ secrets.SIGNING_PROPERTIES }}
-      - name: Build release APKs
+      - name: Build debug APKs (debug signing, no secrets)
         run: |
           cd ${{ github.workspace }}/V2rayNG
-          ./gradlew assembleRelease
+          ./gradlew assemblePlaystoreDebug
       - name: List built APKs
         run: |
-          find ${{ github.workspace }}/V2rayNG/app/build/outputs/apk -name "*.apk" -type f
+          find ${{ github.workspace }}/V2rayNG/app/build/outputs/apk -name "*.apk" -type f -exec ls -lh {} \;
       - name: Upload APKs as artifacts
         uses: actions/upload-artifact@v7
         with:
@@ -90,7 +78,7 @@ jobs:
           path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/**/*.apk
           retention-days: 30
 
-  sign-and-release:
+  release:
     needs: build
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
@@ -102,24 +90,12 @@ jobs:
         with:
           name: SilcoNG-APKs
           path: release
-      - name: Import GPG key
-        uses: crazy-max/ghaction-import-gpg@v7
-        with:
-          gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
-          passphrase: ${{ secrets.GPG_PASSPHRASE }}
-      - name: Sign APK files
+      - name: List release files
         run: |
-          cd release
-          for apk in $(find . -name "*.apk" -type f); do
-            echo "Signing $apk..."
-            gpg --batch --yes --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" --armor --detach-sign "$apk"
-          done
-          ls -R
-        env:
-          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
-      - name: Upload signed files to release
+          find release -type f -exec ls -lh {} \;
+      - name: Upload APKs to release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ inputs.release_tag }}
-          files: release/**/*
+          files: release/**/*.apk
           prerelease: false

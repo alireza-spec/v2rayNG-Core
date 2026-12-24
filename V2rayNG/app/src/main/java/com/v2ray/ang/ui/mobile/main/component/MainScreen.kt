@@ -358,6 +358,8 @@ fun MainScreen(
                     isRunning = isRunning || silcoStatus.connected || silcoStatus.connecting,
                     isDarkTheme = isDarkTheme,
                     onAction = wrappedOnAction,
+                    isConnecting = silcoStatus.connecting,
+                    connectMode = connectMode,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .onSizeChanged { bottomBarHeightPx = it.height }

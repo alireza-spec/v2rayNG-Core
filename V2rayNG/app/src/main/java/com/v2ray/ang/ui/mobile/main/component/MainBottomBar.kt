@@ -1,6 +1,7 @@
 package com.v2ray.ang.ui.mobile.main.component
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +40,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,7 +48,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.v2ray.ang.R
+import com.v2ray.ang.core.SilcoConnect
 import com.v2ray.ang.ui.mobile.compose.colorFabActive
+import com.v2ray.ang.ui.mobile.compose.colorPing
 import com.v2ray.ang.ui.mobile.compose.colorFabInactiveDark
 import com.v2ray.ang.ui.mobile.compose.colorFabInactiveLight
 import com.v2ray.ang.ui.mobile.main.MainAction
@@ -72,15 +76,27 @@ fun MainBottomBar(
     isRunning: Boolean,
     isDarkTheme: Boolean,
     onAction: (MainAction) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isConnecting: Boolean = false,
+    connectMode: SilcoConnect.Mode = SilcoConnect.Mode.DEFAULT
 ) {
     val scope = rememberCoroutineScope()
     val rotationAnim = remember { Animatable(0f) }
     val textLayoutDirection = LocalLayoutDirection.current
+    // Connected means traffic is up; while connecting the button keeps its letter, turning.
+    val isConnected = isRunning && !isConnecting
 
-    LaunchedEffect(isRunning) {
-        if (!isRunning) {
-            rotationAnim.snapTo(0f)
+    LaunchedEffect(isRunning, isConnecting) {
+        when {
+            isConnecting -> {
+                while (true) {
+                    rotationAnim.animateTo(
+                        targetValue = rotationAnim.value + 360f,
+                        animationSpec = tween(durationMillis = 1200, easing = LinearEasing)
+                    )
+                }
+            }
+            !isRunning -> rotationAnim.snapTo(0f)
         }
     }
 
@@ -169,21 +185,38 @@ fun MainBottomBar(
                         .padding(end = knobInset)
                         .size(KNOB_SIZE),
                     shape = CircleShape,
-                    containerColor = if (isRunning) colorFabActive
-                    else if (isDarkTheme) colorFabInactiveDark
-                    else colorFabInactiveLight
+                    containerColor = when {
+                        isConnected -> colorPing
+                        isRunning -> colorFabActive
+                        isDarkTheme -> colorFabInactiveDark
+                        else -> colorFabInactiveLight
+                    }
                 ) {
-                    Icon(
-                        painter = if (isRunning) painterResource(R.drawable.ic_stop_24dp)
-                        else painterResource(R.drawable.ic_play_24dp),
-                        contentDescription = stringResource(
-                            if (isRunning) R.string.acc_stop else R.string.acc_start
-                        ),
-                        tint = Color.White,
-                        modifier = Modifier
-                            .size(24.dp)
-                            .graphicsLayer { rotationZ = rotationAnim.value }
-                    )
+                    if (isConnected) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_stop_24dp),
+                            contentDescription = stringResource(R.string.acc_stop),
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    } else {
+                        // Letter on the connect button shows what will connect:
+                        // S for SilcoNG default, P for Psiphon, W for Warp.
+                        val startDescription = stringResource(R.string.acc_start)
+                        Text(
+                            text = when (connectMode) {
+                                SilcoConnect.Mode.PSIPHON -> "P"
+                                SilcoConnect.Mode.WARP -> "W"
+                                SilcoConnect.Mode.DEFAULT -> "S"
+                            },
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 28.sp,
+                            color = Color.White,
+                            modifier = Modifier
+                                .graphicsLayer { rotationZ = rotationAnim.value }
+                                .semantics { contentDescription = startDescription }
+                        )
+                    }
                 }
             }
         }

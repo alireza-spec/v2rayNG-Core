@@ -187,6 +187,7 @@ object MmkvManager {
         withProfileIndexLock {
             mainStorage.encode(KEY_SELECTED_SERVER, guid)
         }
+        DataChangeBus.notify(DataChangeBus.Reason.SELECTION)
     }
 
     /**
@@ -200,6 +201,7 @@ object MmkvManager {
         withProfileIndexLock {
             persistServerList(serverList, subscriptionId)
         }
+        DataChangeBus.notify(DataChangeBus.Reason.SERVERS)
     }
 
     /** Reorder the complete stored index without replacing it with a filtered or stale UI snapshot. */
@@ -309,6 +311,7 @@ object MmkvManager {
             }
         }
 
+        DataChangeBus.notify(DataChangeBus.Reason.SERVERS)
         return key
     }
 
@@ -398,6 +401,7 @@ object MmkvManager {
             )
             removeProfilePayloads(removablePayloads)
         }
+        DataChangeBus.notify(DataChangeBus.Reason.SERVERS)
     }
 
     /**
@@ -705,6 +709,7 @@ object MmkvManager {
             subsList.add(key)
             encodeSubsList(subsList)
         }
+        DataChangeBus.notify(DataChangeBus.Reason.SUBSCRIPTIONS)
     }
 
     /**
@@ -725,6 +730,7 @@ object MmkvManager {
      */
     fun encodeSubsList(subsList: MutableList<String>) {
         mainStorage.encode(KEY_SUB_IDS, JsonUtil.toJson(subsList))
+        DataChangeBus.notify(DataChangeBus.Reason.SUBSCRIPTIONS)
     }
 
     /**

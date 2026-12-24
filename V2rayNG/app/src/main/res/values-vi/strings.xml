@@ -608,7 +608,7 @@
     <string name="silcong_credit">SilcoNG là bản fork tùy chỉnh của v2rayNG của 2dust, được cấp phép GPL-3.0.</string>
     <string name="silco_extras_title">Công cụ</string>
     <string name="silco_auto_title">Tự động kết nối một chạm</string>
-    <string name="silco_auto_desc">Lấy máy chủ sẵn sàng, đo ping thật và kết nối tới máy tốt nhất.</string>
+    <string name="silco_auto_desc">Lấy máy chủ khẩn cấp, đo ping thật và kết nối tới máy chủ tốt nhất.</string>
     <string name="silco_auto_connect">Kết nối</string>
     <string name="silco_warp_title">Chế độ WARP</string>
     <string name="silco_warp_desc">Kết nối riêng Cloudflare WARP (MASQUE).</string>
@@ -620,9 +620,6 @@
     <string name="silco_tool_speed">Kiểm tra tốc độ</string>
     <string name="silco_tool_ping">Ping thủ công máy chủ hiện tại</string>
     <string name="silco_tool_last">Kết nối lại máy chủ cuối</string>
-    <string name="silco_cdn_title">CDN</string>
-    <string name="silco_cdn_desc">Nguồn máy chủ sẵn sàng và bản sao CDN của chúng. Thay đổi áp dụng cho kết nối một chạm.</string>
-    <string name="silco_cdn_mirror">Bản sao jsDelivr CDN</string>
     <string name="silco_auto_open">Tự động kết nối khi mở</string>
     <string name="silco_delay_settings">Kiểm tra độ trễ thật</string>
     <string name="silco_delay_timeout">Thời gian chờ</string>
@@ -663,4 +660,16 @@
     <string name="silco_tool_download">Tải từ liên kết</string>
     <string name="silco_tool_location">Tìm vị trí</string>
     <string name="silco_tool_selftest">Tự kiểm tra lõi</string>
+
+    <string name="silco_modes_title">Chế độ kết nối</string>
+    <string name="silco_mode_default">Mặc định</string>
+    <string name="silco_default_settings">Cài đặt mặc định</string>
+    <string name="silco_mode_import">Nhập</string>
+    <string name="silco_mode_connect">Kết nối</string>
+    <string name="silco_import_servers_settings">Cài đặt nhập máy chủ</string>
+    <string name="silco_subscription_settings">Cài đặt đăng ký</string>
+    <string name="silco_emergency_settings">Cài đặt khẩn cấp</string>
+    <string name="silco_psiphon_settings">Cài đặt Psiphon</string>
+    <string name="silco_warp_settings">Cài đặt Warp</string>
+    <string name="silco_import_emergency">Nhập máy chủ khẩn cấp</string>
 </resources>

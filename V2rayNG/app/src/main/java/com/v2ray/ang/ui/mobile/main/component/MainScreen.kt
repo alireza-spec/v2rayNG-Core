@@ -80,10 +80,22 @@ fun MainScreen(
     var showConnectMenu by remember { mutableStateOf(false) }
     var showSubImport by remember { mutableStateOf(false) }
     var showImportServers by remember { mutableStateOf(false) }
+    var showModes by remember { mutableStateOf(false) }
+    val connectMode by SilcoConnect.mode.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { SilcoConnect.cleanupReadySubs() }
+        onAction(MainAction.RefreshGroups)
+    }
     val context = LocalContext.current
     val wrappedOnAction: (MainAction) -> Unit = { action ->
         when {
             action == MainAction.ImportSubscriptionLinks -> showSubImport = true
+            action == MainAction.ToggleService && !isRunning &&
+                !silcoStatus.connected && !silcoStatus.connecting &&
+                connectMode == SilcoConnect.Mode.PSIPHON -> onAction(MainAction.ConnectPsiphon)
+            action == MainAction.ToggleService && !isRunning &&
+                !silcoStatus.connected && !silcoStatus.connecting &&
+                connectMode == SilcoConnect.Mode.WARP -> onAction(MainAction.ConnectWarp)
             action == MainAction.ToggleService && !isRunning &&
                 !silcoStatus.connected && !silcoStatus.connecting &&
                 selectedGuid.isNullOrEmpty() -> showConnectMenu = true
@@ -167,11 +179,32 @@ fun MainScreen(
         )
     }
 
+    val importEmergency: () -> Unit = {
+        scope.launch {
+            val msg = withContext(Dispatchers.IO) { SilcoConnect.syncEmergency() }
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+            onAction(MainAction.RefreshGroups)
+        }
+    }
+    if (showModes) {
+        ConnectionModesDialog(
+            mode = connectMode,
+            onModeChange = { SilcoConnect.setMode(it) },
+            onDismiss = { showModes = false },
+            onImportServers = { showImportServers = true },
+            onImportSubscription = { showSubImport = true },
+            onImportEmergency = importEmergency,
+            onConnectPsiphon = { onAction(MainAction.ConnectPsiphon) },
+            onConnectWarp = { onAction(MainAction.ConnectWarp) },
+            onSettings = { onNavigate(it) }
+        )
+    }
     if (showConnectMenu) {
         ConnectMenuDialog(
             onDismiss = { showConnectMenu = false },
             onImportServers = { showImportServers = true },
             onImportSubscription = { showSubImport = true },
+            onImportEmergency = importEmergency,
             onConnectPsiphon = { onAction(MainAction.ConnectPsiphon) },
             onConnectWarp = { onAction(MainAction.ConnectWarp) }
         )
@@ -229,6 +262,7 @@ fun MainScreen(
                     },
                     onSearchToggle = { show: Boolean -> showSearch = show },
                     onMenuClick = { scope.launch { drawerState.open() } },
+                    onModesClick = { showModes = true },
                     onAction = wrappedOnAction,
                     onMoreMenuAction = { action ->
                         when (action) {

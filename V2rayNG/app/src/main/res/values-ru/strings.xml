@@ -614,7 +614,7 @@
     <string name="silcong_credit">SilcoNG — настроенный форк v2rayNG от 2dust под лицензией GPL-3.0.</string>
     <string name="silco_extras_title">Инструменты</string>
     <string name="silco_auto_title">Автоподключение в одно касание</string>
-    <string name="silco_auto_desc">Получает готовые серверы, измеряет реальный пинг и подключается к лучшему.</string>
+    <string name="silco_auto_desc">Получает Emergency-серверы, измеряет реальный пинг и подключается к лучшему.</string>
     <string name="silco_auto_connect">Подключить</string>
     <string name="silco_warp_title">Режим WARP</string>
     <string name="silco_warp_desc">Отдельное подключение Cloudflare WARP (MASQUE).</string>
@@ -626,9 +626,6 @@
     <string name="silco_tool_speed">Тест скорости</string>
     <string name="silco_tool_ping">Ручной пинг текущего сервера</string>
     <string name="silco_tool_last">Переподключиться к последнему серверу</string>
-    <string name="silco_cdn_title">CDN</string>
-    <string name="silco_cdn_desc">Источники готовых серверов и их CDN-зеркало. Изменения применяются к подключению в одно касание.</string>
-    <string name="silco_cdn_mirror">CDN-зеркало jsDelivr</string>
     <string name="silco_auto_open">Автоподключение при открытии</string>
     <string name="silco_delay_settings">Тест реальной задержки</string>
     <string name="silco_delay_timeout">Тайм-аут</string>
@@ -669,4 +666,16 @@
     <string name="silco_tool_download">Скачать по ссылке</string>
     <string name="silco_tool_location">Определение местоположения</string>
     <string name="silco_tool_selftest">Самотест ядра</string>
+
+    <string name="silco_modes_title">Режимы подключения</string>
+    <string name="silco_mode_default">По умолчанию</string>
+    <string name="silco_default_settings">Настройки по умолчанию</string>
+    <string name="silco_mode_import">Импорт</string>
+    <string name="silco_mode_connect">Подключение</string>
+    <string name="silco_import_servers_settings">Настройки импорта серверов</string>
+    <string name="silco_subscription_settings">Настройки подписки</string>
+    <string name="silco_emergency_settings">Настройки Emergency</string>
+    <string name="silco_psiphon_settings">Настройки Psiphon</string>
+    <string name="silco_warp_settings">Настройки Warp</string>
+    <string name="silco_import_emergency">Импорт Emergency-серверов</string>
 </resources>

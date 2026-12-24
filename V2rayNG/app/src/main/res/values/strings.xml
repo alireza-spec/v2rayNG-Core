@@ -612,7 +612,7 @@
     <string name="silcong_credit">SilcoNG is a customized fork of v2rayNG by 2dust, licensed under GPL-3.0.</string>
     <string name="silco_extras_title">Tools</string>
     <string name="silco_auto_title">One-tap auto connect</string>
-    <string name="silco_auto_desc">Fetches ready servers, measures real ping and connects to the best.</string>
+    <string name="silco_auto_desc">Fetches Emergency servers, measures real ping and connects to the best.</string>
     <string name="silco_auto_connect">Connect</string>
     <string name="silco_warp_title">WARP mode</string>
     <string name="silco_warp_desc">Separate Cloudflare WARP (MASQUE) connection.</string>
@@ -624,9 +624,6 @@
     <string name="silco_tool_speed">Speed test</string>
     <string name="silco_tool_ping">Manual ping of current server</string>
     <string name="silco_tool_last">Reconnect last server</string>
-    <string name="silco_cdn_title">CDN</string>
-    <string name="silco_cdn_desc">Ready-server sources and their CDN mirror. Changes apply to one-tap connect.</string>
-    <string name="silco_cdn_mirror">jsDelivr CDN mirror</string>
     <string name="silco_auto_open">Auto-connect on open</string>
     <string name="silco_delay_settings">Real delay test</string>
     <string name="silco_delay_timeout">Timeout</string>
@@ -667,4 +664,16 @@
     <string name="silco_tool_download">Download from link</string>
     <string name="silco_tool_location">Location finder</string>
     <string name="silco_tool_selftest">Core self-test</string>
+
+    <string name="silco_modes_title">Connection modes</string>
+    <string name="silco_mode_default">Default</string>
+    <string name="silco_default_settings">Default Settings</string>
+    <string name="silco_mode_import">Import</string>
+    <string name="silco_mode_connect">Connect</string>
+    <string name="silco_import_servers_settings">Import Servers Settings</string>
+    <string name="silco_subscription_settings">Subscription Settings</string>
+    <string name="silco_emergency_settings">Emergency Settings</string>
+    <string name="silco_psiphon_settings">Psiphon Settings</string>
+    <string name="silco_warp_settings">Warp Settings</string>
+    <string name="silco_import_emergency">Import Emergency Servers</string>
 </resources>

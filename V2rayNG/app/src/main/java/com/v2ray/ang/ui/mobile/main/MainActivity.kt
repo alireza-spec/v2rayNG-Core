@@ -178,8 +178,6 @@ open class MainActivity : HelperBaseComponentActivity() {
             MainDestination.SilcoExtras -> Intent(this, SilcoExtrasActivity::class.java)
             MainDestination.SilcoWarp -> Intent(this, SilcoExtrasActivity::class.java)
                 .putExtra(SilcoExtrasActivity.EXTRA_SECTION, SilcoExtrasActivity.SECTION_WARP)
-            MainDestination.SilcoCdn -> Intent(this, SilcoExtrasActivity::class.java)
-                .putExtra(SilcoExtrasActivity.EXTRA_SECTION, SilcoExtrasActivity.SECTION_CDN)
             MainDestination.SilcoPsiphon -> Intent(this, SilcoExtrasActivity::class.java)
                 .putExtra(SilcoExtrasActivity.EXTRA_SECTION, SilcoExtrasActivity.SECTION_PSIPHON)
             MainDestination.SilcoEmergency -> Intent(this, SilcoExtrasActivity::class.java)

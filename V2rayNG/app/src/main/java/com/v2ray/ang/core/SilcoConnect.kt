@@ -45,6 +45,21 @@ object SilcoConnect {
     private val _status = MutableStateFlow(Status())
     val status: StateFlow<Status> = _status
 
+    /** Default connection model chosen in the modes dialog; exactly one. */
+    enum class Mode { DEFAULT, PSIPHON, WARP }
+
+    private const val KEY_MODE = "silco_connect_mode"
+    private val _mode = MutableStateFlow(
+        runCatching { Mode.valueOf(MmkvManager.decodeSettingsString(KEY_MODE, Mode.DEFAULT.name) ?: Mode.DEFAULT.name) }
+            .getOrDefault(Mode.DEFAULT)
+    )
+    val mode: StateFlow<Mode> = _mode
+
+    fun setMode(mode: Mode) {
+        _mode.value = mode
+        MmkvManager.encodeSettings(KEY_MODE, mode.name)
+    }
+
     fun setStatus(status: Status) { _status.value = status }
     fun clear() { _status.value = Status() }
 
@@ -314,6 +329,8 @@ object SilcoConnect {
     const val EMERGENCY_NAME = "Silco Emergency"
     const val EMERGENCY_URL =
         "https://cdn.jsdelivr.net/gh/alireza-spec/V2rayAGsub@main/sub.txt"
+    const val EMERGENCY_SOURCES_URL =
+        "https://cdn.jsdelivr.net/gh/alireza-spec/V2rayAGsub@main/sources.txt"
 
     /**
      * The mother subscription contains many subscription links. Every link
@@ -374,6 +391,22 @@ object SilcoConnect {
         ).execute().use { res -> if (res.isSuccessful) res.body?.string() else null }
     } catch (e: Exception) {
         null
+    }
+
+    /** Removes the retired SilcoNG ready subscriptions; Emergency replaces them. */
+    fun cleanupReadySubs() {
+        val names = setOf("SilcoNG آماده ۱", "SilcoNG آماده ۲", "SilcoNG آماده ۳")
+        val urls = setOf(
+            "https://cdn.jsdelivr.net/gh/morpheusadam/free-vpn@main/best.txt",
+            "https://cdn.jsdelivr.net/gh/MatinGhanbari/v2ray-configs@main/subscription/v2ray/super-sub.txt",
+            "https://cdn.jsdelivr.net/gh/ebrasha/free-v2ray-public-list@main/vless_configs.txt",
+            "https://raw.githubusercontent.com/morpheusadam/free-vpn/main/best.txt",
+            "https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscription/v2ray/super-sub.txt",
+            "https://raw.githubusercontent.com/ebrasha/free-v2ray-public-list/main/vless_configs.txt"
+        )
+        MmkvManager.decodeSubscriptions()
+            .filter { it.subscription.remarks in names || it.subscription.url in urls }
+            .forEach { MmkvManager.removeSubscription(it.guid) }
     }
 
     // ── Subscription import helpers ──────────────────────────────────────

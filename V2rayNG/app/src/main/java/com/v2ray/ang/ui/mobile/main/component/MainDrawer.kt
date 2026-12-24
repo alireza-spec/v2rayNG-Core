@@ -47,7 +47,6 @@ enum class MainDestination(@DrawableRes val iconRes: Int, @StringRes val labelRe
     About(R.drawable.ic_about_24dp, R.string.title_about),
     SilcoExtras(R.drawable.ic_tools_24dp, R.string.silco_extras_title),
     SilcoWarp(R.drawable.ic_warp_24dp, R.string.silco_warp_title),
-    SilcoCdn(R.drawable.ic_globe_24dp, R.string.silco_cdn_title),
     SilcoPsiphon(R.drawable.ic_shield_24dp, R.string.silco_psiphon_title),
     SilcoEmergency(R.drawable.ic_emergency_24dp, R.string.silco_emergency_title)
 }
@@ -60,7 +59,6 @@ internal val primaryDrawerItems = listOf(
     MainDestination.Settings,
     MainDestination.SilcoExtras,
     MainDestination.SilcoWarp,
-    MainDestination.SilcoCdn,
     MainDestination.SilcoPsiphon,
     MainDestination.SilcoEmergency
 )

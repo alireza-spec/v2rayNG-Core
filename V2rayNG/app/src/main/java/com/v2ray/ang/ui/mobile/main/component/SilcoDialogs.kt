@@ -1,9 +1,16 @@
 package com.v2ray.ang.ui.mobile.main.component
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -12,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -116,6 +124,7 @@ fun ConnectMenuDialog(
     onDismiss: () -> Unit,
     onImportServers: () -> Unit,
     onImportSubscription: () -> Unit,
+    onImportEmergency: () -> Unit,
     onConnectPsiphon: () -> Unit,
     onConnectWarp: () -> Unit
 ) {
@@ -130,6 +139,9 @@ fun ConnectMenuDialog(
                 TextButton(onClick = { onDismiss(); onImportSubscription() }) {
                     Text(stringResource(R.string.silco_import_subscription))
                 }
+                TextButton(onClick = { onDismiss(); onImportEmergency() }) {
+                    Text(stringResource(R.string.silco_import_emergency))
+                }
                 TextButton(onClick = { onDismiss(); onConnectPsiphon() }) {
                     Text(stringResource(R.string.silco_connect_psiphon))
                 }
@@ -142,5 +154,124 @@ fun ConnectMenuDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.silco_cancel)) }
         }
+    )
+}
+
+@Composable
+fun ConnectionModesDialog(
+    mode: com.v2ray.ang.core.SilcoConnect.Mode,
+    onModeChange: (com.v2ray.ang.core.SilcoConnect.Mode) -> Unit,
+    onDismiss: () -> Unit,
+    onImportServers: () -> Unit,
+    onImportSubscription: () -> Unit,
+    onImportEmergency: () -> Unit,
+    onConnectPsiphon: () -> Unit,
+    onConnectWarp: () -> Unit,
+    onSettings: (MainDestination) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.silco_modes_title)) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                // Default model: normal server / subscription / config flow.
+                ModeRow(
+                    selected = mode == com.v2ray.ang.core.SilcoConnect.Mode.DEFAULT,
+                    label = stringResource(R.string.silco_mode_default),
+                    onSelect = { onModeChange(com.v2ray.ang.core.SilcoConnect.Mode.DEFAULT) }
+                )
+                SettingsLink(stringResource(R.string.silco_default_settings)) {
+                    onDismiss(); onSettings(MainDestination.Settings)
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                Text(
+                    stringResource(R.string.silco_mode_import),
+                    style = MaterialTheme.typography.titleSmall
+                )
+                TextButton(onClick = { onDismiss(); onImportServers() }) {
+                    Text(stringResource(R.string.silco_import_servers))
+                }
+                SettingsLink(stringResource(R.string.silco_import_servers_settings)) {
+                    onDismiss(); onSettings(MainDestination.Subscriptions)
+                }
+                TextButton(onClick = { onDismiss(); onImportSubscription() }) {
+                    Text(stringResource(R.string.silco_import_subscription))
+                }
+                SettingsLink(stringResource(R.string.silco_subscription_settings)) {
+                    onDismiss(); onSettings(MainDestination.Subscriptions)
+                }
+                TextButton(onClick = { onDismiss(); onImportEmergency() }) {
+                    Text(stringResource(R.string.silco_import_emergency))
+                }
+                SettingsLink(stringResource(R.string.silco_emergency_settings)) {
+                    onDismiss(); onSettings(MainDestination.SilcoEmergency)
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                Text(
+                    stringResource(R.string.silco_mode_connect),
+                    style = MaterialTheme.typography.titleSmall
+                )
+                ModeRow(
+                    selected = mode == com.v2ray.ang.core.SilcoConnect.Mode.PSIPHON,
+                    label = stringResource(R.string.silco_connect_psiphon),
+                    onSelect = { onModeChange(com.v2ray.ang.core.SilcoConnect.Mode.PSIPHON) },
+                    onAction = { onDismiss(); onConnectPsiphon() }
+                )
+                SettingsLink(stringResource(R.string.silco_psiphon_settings)) {
+                    onDismiss(); onSettings(MainDestination.SilcoPsiphon)
+                }
+                ModeRow(
+                    selected = mode == com.v2ray.ang.core.SilcoConnect.Mode.WARP,
+                    label = stringResource(R.string.silco_connect_warp),
+                    onSelect = { onModeChange(com.v2ray.ang.core.SilcoConnect.Mode.WARP) },
+                    onAction = { onDismiss(); onConnectWarp() }
+                )
+                SettingsLink(stringResource(R.string.silco_warp_settings)) {
+                    onDismiss(); onSettings(MainDestination.SilcoWarp)
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.silco_cancel)) }
+        }
+    )
+}
+
+@Composable
+private fun ModeRow(
+    selected: Boolean,
+    label: String,
+    onSelect: () -> Unit,
+    onAction: (() -> Unit)? = null
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        RadioButton(selected = selected, onClick = onSelect)
+        if (onAction != null) {
+            TextButton(onClick = onAction) { Text(label) }
+        } else {
+            TextButton(onClick = onSelect) { Text(label) }
+        }
+    }
+}
+
+@Composable
+private fun SettingsLink(label: String, onClick: () -> Unit) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .padding(start = 48.dp, top = 2.dp, bottom = 6.dp)
+            .clickable { onClick() }
     )
 }

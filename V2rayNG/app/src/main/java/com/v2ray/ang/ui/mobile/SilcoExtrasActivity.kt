@@ -78,8 +78,6 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         val scope = rememberCoroutineScope()
         var status by remember { mutableStateOf("") }
         val section = intent?.getStringExtra(EXTRA_SECTION) ?: SECTION_TOOLS
-        var cdnMirror by remember { mutableStateOf(MmkvManager.decodeSettingsBool(KEY_CDN_MIRROR, true)) }
-        var srcEnabled by remember { mutableStateOf(BUILTIN_SUBS.indices.map { MmkvManager.decodeSettingsBool(KEY_CDN_SRC + it, true) }) }
         var autoOpen by remember { mutableStateOf(MmkvManager.decodeSettingsBool(KEY_AUTO_OPEN, false)) }
         var pingTimeout by remember { mutableStateOf(MmkvManager.decodeSettingsInt(KEY_PING_TIMEOUT, 1200)) }
         var pingSamples by remember { mutableStateOf(MmkvManager.decodeSettingsInt(KEY_PING_SAMPLES, 1)) }
@@ -98,7 +96,7 @@ class SilcoExtrasActivity : BaseComponentActivity() {
             }
         }
 
-        Scaffold(topBar = { AppTopBar(title = stringResource(when (section) { SECTION_WARP -> R.string.silco_warp_title; SECTION_CDN -> R.string.silco_cdn_title; SECTION_PSIPHON -> R.string.silco_psiphon_title; SECTION_EMERGENCY -> R.string.silco_emergency_title; else -> R.string.silco_extras_title }), onBackClick = { finish() }) }) { pad ->
+        Scaffold(topBar = { AppTopBar(title = stringResource(when (section) { SECTION_WARP -> R.string.silco_warp_title; SECTION_PSIPHON -> R.string.silco_psiphon_title; SECTION_EMERGENCY -> R.string.silco_emergency_title; else -> R.string.silco_extras_title }), onBackClick = { finish() }) }) { pad ->
             Column(
                 Modifier.fillMaxSize().padding(pad).padding(16.dp)
                     .verticalScroll(rememberScrollState())
@@ -122,27 +120,6 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                         Button(onClick = { run { SilcoConnect.connectWarp { startVpn() } } },
                             enabled = !busy.value, modifier = Modifier.fillMaxWidth()) {
                             Text(stringResource(R.string.silco_warp_connect))
-                        }
-                    }
-                }
-                if (section == SECTION_CDN) {
-    GlassCard {
-                        Text(stringResource(R.string.silco_cdn_title), style = MaterialTheme.typography.titleMedium)
-                        Text(stringResource(R.string.silco_cdn_desc))
-                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                            Text(stringResource(R.string.silco_cdn_mirror))
-                            Switch(checked = cdnMirror, onCheckedChange = {
-                                cdnMirror = it; MmkvManager.encodeSettings(KEY_CDN_MIRROR, it)
-                            })
-                        }
-                        BUILTIN_SUBS.forEachIndexed { i, (name, _) ->
-                            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                Text(name)
-                                Switch(checked = srcEnabled[i], onCheckedChange = { v ->
-                                    srcEnabled = srcEnabled.toMutableList().also { it[i] = v }
-                                    MmkvManager.encodeSettings(KEY_CDN_SRC + i, v)
-                                })
-                            }
                         }
                     }
                 }
@@ -266,10 +243,10 @@ class SilcoExtrasActivity : BaseComponentActivity() {
     }
 
     private suspend fun autoConnect(start: () -> Unit): String {
-        seedSubscriptions()
-        AngConfigManager.updateConfigViaSubAll()
+        SilcoConnect.cleanupReadySubs()
+        SilcoConnect.syncEmergency()
         val guids = MmkvManager.decodeAllServerList().take(400)
-        if (guids.isEmpty()) return "سروری از منابع آماده نیامد؛ اینترنت را بررسی کن و دوباره بزن."
+        if (guids.isEmpty()) return "سروری از Emergency نیامد؛ اینترنت را بررسی کن و دوباره بزن."
         val results = withContext(Dispatchers.IO) {
             guids.chunked(40).flatMap { chunk ->
                 chunk.map { guid ->
@@ -298,21 +275,6 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         val name = MmkvManager.decodeServerConfig(best.first)?.remarks.orEmpty()
         withContext(Dispatchers.Main) { start() }
         return "وصل شد به بهترین سرور: $name — پینگ واقعی ${best.second}ms"
-    }
-
-    private fun seedSubscriptions() {
-        val existing = MmkvManager.decodeSubscriptions().map { it.subscription.url }.toSet()
-        val mirror = MmkvManager.decodeSettingsBool(KEY_CDN_MIRROR, true)
-        BUILTIN_SUBS.forEachIndexed { i, (name, mirrorUrl) ->
-            if (!MmkvManager.decodeSettingsBool(KEY_CDN_SRC + i, true)) return@forEachIndexed
-            val url = if (mirror) mirrorUrl else RAW_SUBS[i]
-            if (url !in existing) {
-                MmkvManager.encodeSubscription(
-                    Utils.getUuid(),
-                    SubscriptionItem(remarks = name, url = url, enabled = true, autoUpdate = true)
-                )
-            }
-        }
     }
 
     private suspend fun warpConnect(start: () -> Unit): String {
@@ -519,24 +481,10 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         const val EXTRA_SECTION = "silco_section"
         const val SECTION_TOOLS = "tools"
         const val SECTION_WARP = "warp"
-        const val SECTION_CDN = "cdn"
         const val SECTION_PSIPHON = "psiphon"
         const val SECTION_EMERGENCY = "emergency"
-        private const val KEY_CDN_MIRROR = "silco_cdn_mirror"
-        private const val KEY_CDN_SRC = "silco_cdn_src_"
         const val KEY_AUTO_OPEN = "silco_auto_open"
         private const val KEY_PING_TIMEOUT = "silco_ping_timeout"
         private const val KEY_PING_SAMPLES = "silco_ping_samples"
-        private val RAW_SUBS = listOf(
-            "https://raw.githubusercontent.com/morpheusadam/free-vpn/main/best.txt",
-            "https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscription/v2ray/super-sub.txt",
-            "https://raw.githubusercontent.com/ebrasha/free-v2ray-public-list/main/vless_configs.txt"
-        )
-        // jsDelivr mirrors: raw.githubusercontent.com is filtered in Iran.
-        private val BUILTIN_SUBS = listOf(
-            "SilcoNG آماده ۱" to "https://cdn.jsdelivr.net/gh/morpheusadam/free-vpn@main/best.txt",
-            "SilcoNG آماده ۲" to "https://cdn.jsdelivr.net/gh/MatinGhanbari/v2ray-configs@main/subscription/v2ray/super-sub.txt",
-            "SilcoNG آماده ۳" to "https://cdn.jsdelivr.net/gh/ebrasha/free-v2ray-public-list@main/vless_configs.txt"
-        )
     }
 }

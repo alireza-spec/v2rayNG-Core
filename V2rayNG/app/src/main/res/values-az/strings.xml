@@ -612,7 +612,7 @@
     <string name="silcong_credit">SilcoNG, 2dust tərəfindən v2rayNG-nin fərdiləşdirilmiş versiyasıdır, GPL-3.0 lisenziyası ilə.</string>
     <string name="silco_extras_title">Alətlər</string>
     <string name="silco_auto_title">Bir toxunuşla avtomatik qoşulma</string>
-    <string name="silco_auto_desc">Hazır serverləri gətirir, real pingi ölçür və ən yaxşısına qoşulur.</string>
+    <string name="silco_auto_desc">Təcili serverləri gətirir, real pinqi ölçür və ən yaxşısına qoşulur.</string>
     <string name="silco_auto_connect">Qoşul</string>
     <string name="silco_warp_title">WARP rejimi</string>
     <string name="silco_warp_desc">Ayrı Cloudflare WARP (MASQUE) qoşulması.</string>
@@ -624,9 +624,6 @@
     <string name="silco_tool_speed">Sürət testi</string>
     <string name="silco_tool_ping">Cari serverin əl ilə pingi</string>
     <string name="silco_tool_last">Son serverə yenidən qoşul</string>
-    <string name="silco_cdn_title">CDN</string>
-    <string name="silco_cdn_desc">Hazır server mənbələri və onların CDN güzgüsü. Dəyişikliklər bir toxunuşla qoşulmaya tətbiq olunur.</string>
-    <string name="silco_cdn_mirror">jsDelivr CDN güzgüsü</string>
     <string name="silco_auto_open">Açılışda avtomatik qoşulma</string>
     <string name="silco_delay_settings">Real gecikmə testi</string>
     <string name="silco_delay_timeout">Taymaut</string>
@@ -667,4 +664,16 @@
     <string name="silco_tool_download">Linkdən yüklə</string>
     <string name="silco_tool_location">Yer axtarıcı</string>
     <string name="silco_tool_selftest">Nüvə özünütesti</string>
+
+    <string name="silco_modes_title">Qoşulma rejimləri</string>
+    <string name="silco_mode_default">Standart</string>
+    <string name="silco_default_settings">Standart parametrlər</string>
+    <string name="silco_mode_import">İdxal</string>
+    <string name="silco_mode_connect">Qoşul</string>
+    <string name="silco_import_servers_settings">Server idxalı parametrləri</string>
+    <string name="silco_subscription_settings">Abunə parametrləri</string>
+    <string name="silco_emergency_settings">Təcili parametrlər</string>
+    <string name="silco_psiphon_settings">Psiphon parametrləri</string>
+    <string name="silco_warp_settings">Warp parametrləri</string>
+    <string name="silco_import_emergency">Təcili serverləri idxal et</string>
 </resources>

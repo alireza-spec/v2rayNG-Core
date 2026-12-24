@@ -608,7 +608,7 @@
     <string name="silcong_credit">SilcoNG 是 2dust 的 v2rayNG 的定制分支，采用 GPL-3.0 许可。</string>
     <string name="silco_extras_title">工具</string>
     <string name="silco_auto_title">一键自动连接</string>
-    <string name="silco_auto_desc">获取就绪服务器，测量真实延迟并连接到最佳服务器。</string>
+    <string name="silco_auto_desc">获取紧急服务器，测量真实延迟并连接最佳服务器。</string>
     <string name="silco_auto_connect">连接</string>
     <string name="silco_warp_title">WARP 模式</string>
     <string name="silco_warp_desc">独立的 Cloudflare WARP (MASQUE) 连接。</string>
@@ -620,9 +620,6 @@
     <string name="silco_tool_speed">速度测试</string>
     <string name="silco_tool_ping">手动 ping 当前服务器</string>
     <string name="silco_tool_last">重新连接上次服务器</string>
-    <string name="silco_cdn_title">CDN</string>
-    <string name="silco_cdn_desc">就绪服务器来源及其 CDN 镜像。更改适用于一键连接。</string>
-    <string name="silco_cdn_mirror">jsDelivr CDN 镜像</string>
     <string name="silco_auto_open">打开时自动连接</string>
     <string name="silco_delay_settings">真实延迟测试</string>
     <string name="silco_delay_timeout">超时</string>
@@ -663,4 +660,16 @@
     <string name="silco_tool_download">从链接下载</string>
     <string name="silco_tool_location">位置查找器</string>
     <string name="silco_tool_selftest">核心自检</string>
+
+    <string name="silco_modes_title">连接模式</string>
+    <string name="silco_mode_default">默认</string>
+    <string name="silco_default_settings">默认设置</string>
+    <string name="silco_mode_import">导入</string>
+    <string name="silco_mode_connect">连接</string>
+    <string name="silco_import_servers_settings">导入服务器设置</string>
+    <string name="silco_subscription_settings">订阅设置</string>
+    <string name="silco_emergency_settings">紧急设置</string>
+    <string name="silco_psiphon_settings">Psiphon 设置</string>
+    <string name="silco_warp_settings">Warp 设置</string>
+    <string name="silco_import_emergency">导入紧急服务器</string>
 </resources>

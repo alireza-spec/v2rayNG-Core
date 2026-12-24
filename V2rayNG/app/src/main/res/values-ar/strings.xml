@@ -618,7 +618,7 @@
     <string name="silcong_credit">SilcoNG نسخة معدّلة من v2rayNG بواسطة 2dust، مرخّصة تحت GPL-3.0.</string>
     <string name="silco_extras_title">الأدوات</string>
     <string name="silco_auto_title">الاتصال التلقائي بضغطة واحدة</string>
-    <string name="silco_auto_desc">يجلب خوادم جاهزة ويقيس البينغ الحقيقي ويتصل بالأفضل.</string>
+    <string name="silco_auto_desc">يجلب خوادم الطوارئ ويقيس البينغ الحقيقي ويتصل بالأفضل.</string>
     <string name="silco_auto_connect">اتصال</string>
     <string name="silco_warp_title">وضع WARP</string>
     <string name="silco_warp_desc">اتصال منفصل عبر Cloudflare WARP (MASQUE).</string>
@@ -630,9 +630,6 @@
     <string name="silco_tool_speed">اختبار السرعة</string>
     <string name="silco_tool_ping">بينغ يدوي للخادم الحالي</string>
     <string name="silco_tool_last">إعادة الاتصال بآخر خادم</string>
-    <string name="silco_cdn_title">CDN</string>
-    <string name="silco_cdn_desc">مصادر الخوادم الجاهزة ومرآة CDN الخاصة بها. تسري التغييرات على الاتصال بضغطة واحدة.</string>
-    <string name="silco_cdn_mirror">مرآة jsDelivr CDN</string>
     <string name="silco_auto_open">اتصال تلقائي عند الفتح</string>
     <string name="silco_delay_settings">اختبار التأخير الحقيقي</string>
     <string name="silco_delay_timeout">المهلة</string>
@@ -673,4 +670,16 @@
     <string name="silco_tool_download">التنزيل من رابط</string>
     <string name="silco_tool_location">باحث الموقع</string>
     <string name="silco_tool_selftest">اختبار النواة الذاتي</string>
+
+    <string name="silco_modes_title">أوضاع الاتصال</string>
+    <string name="silco_mode_default">الافتراضي</string>
+    <string name="silco_default_settings">إعدادات الافتراضي</string>
+    <string name="silco_mode_import">استيراد</string>
+    <string name="silco_mode_connect">اتصال</string>
+    <string name="silco_import_servers_settings">إعدادات استيراد الخوادم</string>
+    <string name="silco_subscription_settings">إعدادات الاشتراك</string>
+    <string name="silco_emergency_settings">إعدادات الطوارئ</string>
+    <string name="silco_psiphon_settings">إعدادات سايفون</string>
+    <string name="silco_warp_settings">إعدادات وارب</string>
+    <string name="silco_import_emergency">استيراد خوادم الطوارئ</string>
 </resources>

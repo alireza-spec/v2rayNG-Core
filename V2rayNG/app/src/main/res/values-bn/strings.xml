@@ -610,7 +610,7 @@
     <string name="silcong_credit">SilcoNG হলো 2dust-এর v2rayNG-এর কাস্টমাইজড ফর্ক, GPL-3.0 লাইসেন্সের অধীনে।</string>
     <string name="silco_extras_title">টুলস</string>
     <string name="silco_auto_title">এক ট্যাপে অটো কানেক্ট</string>
-    <string name="silco_auto_desc">প্রস্তুত সার্ভার আনে, আসল পিং মাপে এবং সেরাটিতে সংযোগ করে।</string>
+    <string name="silco_auto_desc">জরুরি সার্ভার আনে, আসল পিং মাপে এবং সেরাটিতে সংযোগ করে।</string>
     <string name="silco_auto_connect">সংযোগ</string>
     <string name="silco_warp_title">WARP মোড</string>
     <string name="silco_warp_desc">আলাদা Cloudflare WARP (MASQUE) সংযোগ।</string>
@@ -622,9 +622,6 @@
     <string name="silco_tool_speed">গতি পরীক্ষা</string>
     <string name="silco_tool_ping">বর্তমান সার্ভারের ম্যানুয়াল পিং</string>
     <string name="silco_tool_last">শেষ সার্ভারে পুনঃসংযোগ</string>
-    <string name="silco_cdn_title">CDN</string>
-    <string name="silco_cdn_desc">প্রস্তুত সার্ভারের উৎস ও তাদের CDN মিরর। পরিবর্তন এক ট্যাপ সংযোগে প্রযোজ্য।</string>
-    <string name="silco_cdn_mirror">jsDelivr CDN মিরর</string>
     <string name="silco_auto_open">খুললে অটো-সংযোগ</string>
     <string name="silco_delay_settings">আসল বিলম্ব পরীক্ষা</string>
     <string name="silco_delay_timeout">টাইমআউট</string>
@@ -665,4 +662,16 @@
     <string name="silco_tool_download">লিঙ্ক থেকে ডাউনলোড</string>
     <string name="silco_tool_location">অবস্থান সন্ধানী</string>
     <string name="silco_tool_selftest">কোর স্ব-পরীক্ষা</string>
+
+    <string name="silco_modes_title">সংযোগ মোড</string>
+    <string name="silco_mode_default">ডিফল্ট</string>
+    <string name="silco_default_settings">ডিফল্ট সেটিংস</string>
+    <string name="silco_mode_import">আমদানি</string>
+    <string name="silco_mode_connect">সংযোগ</string>
+    <string name="silco_import_servers_settings">সার্ভার আমদানির সেটিংস</string>
+    <string name="silco_subscription_settings">সাবস্ক্রিপশন সেটিংস</string>
+    <string name="silco_emergency_settings">জরুরি সেটিংস</string>
+    <string name="silco_psiphon_settings">Psiphon সেটিংস</string>
+    <string name="silco_warp_settings">Warp সেটিংস</string>
+    <string name="silco_import_emergency">জরুরি সার্ভার আমদানি</string>
 </resources>

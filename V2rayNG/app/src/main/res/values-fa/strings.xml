@@ -610,7 +610,7 @@
     <string name="silcong_credit">SilcoNG نسخه شخصی‌سازی‌شده v2rayNG ساخته 2dust است و تحت مجوز GPL-3.0 منتشر می‌شود.</string>
     <string name="silco_extras_title">ابزارها</string>
     <string name="silco_auto_title">اتصال یک‌کلیکی خودکار</string>
-    <string name="silco_auto_desc">سرورهای آماده را می‌گیرد، پینگ واقعی همه را می‌سنجد و به بهترین وصل می‌شود.</string>
+    <string name="silco_auto_desc">سرورهای اضطراری را می‌گیرد، پینگ واقعی را می‌سنجد و به بهترین وصل می‌شود.</string>
     <string name="silco_auto_connect">وصل شو</string>
     <string name="silco_warp_title">حالت WARP</string>
     <string name="silco_warp_desc">اتصال جدا با WARP کلادفلر (MASQUE).</string>
@@ -622,9 +622,6 @@
     <string name="silco_tool_speed">تست سرعت</string>
     <string name="silco_tool_ping">پینگ دستی سرور فعلی</string>
     <string name="silco_tool_last">برگرد به اتصال قبلی</string>
-    <string name="silco_cdn_title">CDN</string>
-    <string name="silco_cdn_desc">منابع سرور آماده و میرور CDN آن‌ها. تغییرها در اتصال یک‌کلیکی اثر می‌کند.</string>
-    <string name="silco_cdn_mirror">میرور CDN جی‌اس‌دلیور</string>
     <string name="silco_auto_open">اتصال خودکار هنگام باز شدن</string>
     <string name="silco_delay_settings">تست تأخیر واقعی</string>
     <string name="silco_delay_timeout">تایم‌اوت</string>
@@ -665,4 +662,16 @@
     <string name="silco_tool_download">دانلود از لینک</string>
     <string name="silco_tool_location">لوکیشن‌یاب</string>
     <string name="silco_tool_selftest">آزمون هسته</string>
+
+    <string name="silco_modes_title">حالت‌های اتصال</string>
+    <string name="silco_mode_default">پیش‌فرض</string>
+    <string name="silco_default_settings">تنظیمات پیش‌فرض</string>
+    <string name="silco_mode_import">وارد کردن</string>
+    <string name="silco_mode_connect">اتصال</string>
+    <string name="silco_import_servers_settings">تنظیمات وارد کردن سرورها</string>
+    <string name="silco_subscription_settings">تنظیمات اشتراک</string>
+    <string name="silco_emergency_settings">تنظیمات اضطراری</string>
+    <string name="silco_psiphon_settings">تنظیمات سایفون</string>
+    <string name="silco_warp_settings">تنظیمات وارپ</string>
+    <string name="silco_import_emergency">وارد کردن سرورهای اضطراری</string>
 </resources>

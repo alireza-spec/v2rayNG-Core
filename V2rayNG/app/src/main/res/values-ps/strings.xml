@@ -518,7 +518,7 @@
     <string name="silcong_credit">SilcoNG د 2dust لخوا د v2rayNG دودیز فورک دی، د GPL-3.0 جواز لاندې.</string>
     <string name="silco_extras_title">اوزار</string>
     <string name="silco_auto_title">په یوه ټچ اتوماتیک نښلول</string>
-    <string name="silco_auto_desc">چمتو سرورونه راوړي، رښتینی پینګ اندازه کوي او غوره ته نښلي.</string>
+    <string name="silco_auto_desc">بیړني سرورونه راوړي، رښتینی پینګ اندازه کوي او غوره ته پیوستون کوي.</string>
     <string name="silco_auto_connect">نښلول</string>
     <string name="silco_warp_title">WARP حالت</string>
     <string name="silco_warp_desc">جلا Cloudflare WARP (MASQUE) نښلول.</string>
@@ -530,9 +530,6 @@
     <string name="silco_tool_speed">د سرعت ازموینه</string>
     <string name="silco_tool_ping">د اوسني سرور لاسي پینګ</string>
     <string name="silco_tool_last">وروستي سرور ته بیا نښلول</string>
-    <string name="silco_cdn_title">CDN</string>
-    <string name="silco_cdn_desc">د چمتو سرور سرچینې او د دوی CDN هنداره. بدلونونه په یوه ټچ نښلولو پلي کیږي.</string>
-    <string name="silco_cdn_mirror">jsDelivr CDN هنداره</string>
     <string name="silco_auto_open">په پرانیستلو اتوماتیک نښلول</string>
     <string name="silco_delay_settings">رښتینی ځنډ ازموینه</string>
     <string name="silco_delay_timeout">وخت پای</string>
@@ -573,4 +570,16 @@
     <string name="silco_tool_download">له لینک څخه ډاونلوډ</string>
     <string name="silco_tool_location">ځای موندونکی</string>
     <string name="silco_tool_selftest">کور ځان ازموینه</string>
+
+    <string name="silco_modes_title">د پیوستون حالتونه</string>
+    <string name="silco_mode_default">ډیفالټ</string>
+    <string name="silco_default_settings">د ډیفالټ تنظیمات</string>
+    <string name="silco_mode_import">واردول</string>
+    <string name="silco_mode_connect">پیوستون</string>
+    <string name="silco_import_servers_settings">د سرور واردولو تنظیمات</string>
+    <string name="silco_subscription_settings">د ګډون تنظیمات</string>
+    <string name="silco_emergency_settings">د بیړني تنظیمات</string>
+    <string name="silco_psiphon_settings">د Psiphon تنظیمات</string>
+    <string name="silco_warp_settings">د Warp تنظیمات</string>
+    <string name="silco_import_emergency">بیړني سرورونه وارد کړه</string>
 </resources>

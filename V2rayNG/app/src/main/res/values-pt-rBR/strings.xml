@@ -607,7 +607,7 @@
     <string name="silcong_credit">SilcoNG é um fork personalizado do v2rayNG de 2dust, licenciado sob GPL-3.0.</string>
     <string name="silco_extras_title">Ferramentas</string>
     <string name="silco_auto_title">Conexão automática com um toque</string>
-    <string name="silco_auto_desc">Busca servidores prontos, mede o ping real e conecta ao melhor.</string>
+    <string name="silco_auto_desc">Busca servidores de emergência, mede o ping real e conecta ao melhor.</string>
     <string name="silco_auto_connect">Conectar</string>
     <string name="silco_warp_title">Modo WARP</string>
     <string name="silco_warp_desc">Conexão separada Cloudflare WARP (MASQUE).</string>
@@ -619,9 +619,6 @@
     <string name="silco_tool_speed">Teste de velocidade</string>
     <string name="silco_tool_ping">Ping manual do servidor atual</string>
     <string name="silco_tool_last">Reconectar ao último servidor</string>
-    <string name="silco_cdn_title">CDN</string>
-    <string name="silco_cdn_desc">Fontes de servidores prontos e seu espelho CDN. As mudanças valem para a conexão com um toque.</string>
-    <string name="silco_cdn_mirror">Espelho jsDelivr CDN</string>
     <string name="silco_auto_open">Conectar automaticamente ao abrir</string>
     <string name="silco_delay_settings">Teste de atraso real</string>
     <string name="silco_delay_timeout">Tempo limite</string>
@@ -662,4 +659,16 @@
     <string name="silco_tool_download">Baixar do link</string>
     <string name="silco_tool_location">Localizador</string>
     <string name="silco_tool_selftest">Autoteste do núcleo</string>
+
+    <string name="silco_modes_title">Modos de conexão</string>
+    <string name="silco_mode_default">Padrão</string>
+    <string name="silco_default_settings">Configurações padrão</string>
+    <string name="silco_mode_import">Importar</string>
+    <string name="silco_mode_connect">Conectar</string>
+    <string name="silco_import_servers_settings">Configurações de importar servidores</string>
+    <string name="silco_subscription_settings">Configurações de assinatura</string>
+    <string name="silco_emergency_settings">Configurações de emergência</string>
+    <string name="silco_psiphon_settings">Configurações do Psiphon</string>
+    <string name="silco_warp_settings">Configurações do Warp</string>
+    <string name="silco_import_emergency">Importar servidores de emergência</string>
 </resources>

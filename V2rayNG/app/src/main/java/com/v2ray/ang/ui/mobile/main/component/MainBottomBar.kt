@@ -40,7 +40,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -201,20 +200,23 @@ fun MainBottomBar(
                         )
                     } else {
                         // Letter on the connect button shows what will connect:
-                        // S for SilcoNG default, P for Psiphon, W for Warp.
-                        val startDescription = stringResource(R.string.acc_start)
-                        Text(
-                            text = when (connectMode) {
-                                SilcoConnect.Mode.PSIPHON -> "P"
-                                SilcoConnect.Mode.WARP -> "W"
-                                SilcoConnect.Mode.DEFAULT -> "S"
-                            },
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 28.sp,
-                            color = Color.White,
+                        // the exact logo S for SilcoNG default, P for Psiphon and
+                        // W for Warp in the same sharp logo style (vector glyphs,
+                        // not font letters, so they match the launcher logo).
+                        Icon(
+                            painter = painterResource(
+                                when (connectMode) {
+                                    SilcoConnect.Mode.PSIPHON -> R.drawable.ic_silco_p
+                                    SilcoConnect.Mode.WARP -> R.drawable.ic_silco_w
+                                    SilcoConnect.Mode.DEFAULT -> R.drawable.ic_silco_s
+                                }
+                            ),
+                            contentDescription = stringResource(R.string.acc_start),
+                            tint = Color.White,
+                            // Logo bounding-box aspect (203x191), kept exact.
                             modifier = Modifier
+                                .size(width = 31.dp, height = 29.2.dp)
                                 .graphicsLayer { rotationZ = rotationAnim.value }
-                                .semantics { contentDescription = startDescription }
                         )
                     }
                 }

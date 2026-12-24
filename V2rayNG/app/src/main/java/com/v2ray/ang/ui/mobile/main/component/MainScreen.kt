@@ -181,7 +181,7 @@ fun MainScreen(
 
     val importEmergency: () -> Unit = {
         scope.launch {
-            val msg = withContext(Dispatchers.IO) { SilcoConnect.syncEmergency() }
+            val msg = withContext(Dispatchers.IO) { SilcoConnect.syncEmergency(context) }
             android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
             onAction(MainAction.RefreshGroups)
         }

@@ -82,7 +82,7 @@ jobs:
         gomobile init
         mkdir -p assets data && bash gen_assets.sh download && cp -v data/*.dat assets/ || true
         go mod tidy
-        gomobile bind -v -androidapi 24 -trimpath -ldflags='-s -w -buildid= -checklinkname=0' -o ../V2rayNG/app/libs/libv2ray.aar ./ && cd /tmp && rm -rf libv2ray-aar && mkdir libv2ray-aar && cd libv2ray-aar && unzip -q "$GITHUB_WORKSPACE/V2rayNG/app/libs/libv2ray.aar" && zip -q -d classes.jar 'go/*' && rm -f "$GITHUB_WORKSPACE/V2rayNG/app/libs/libv2ray.aar" && zip -q -r "$GITHUB_WORKSPACE/V2rayNG/app/libs/libv2ray.aar" . && unzip -l "$GITHUB_WORKSPACE/V2rayNG/app/libs/libv2ray.aar"
+        gomobile bind -v -androidapi 24 -trimpath -ldflags='-s -w -buildid= -checklinkname=0' -o ../V2rayNG/app/libs/libv2ray.aar ./ && python3 "$GITHUB_WORKSPACE/.github/scripts/fix_libv2ray.py" "$GITHUB_WORKSPACE/V2rayNG/app/libs/libv2ray.aar"
 
     - name: Setup Java
       uses: actions/setup-java@v6
@@ -103,7 +103,7 @@ jobs:
         for apk in ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/debug/*.apk; do
           echo "== $apk"
           listing=$(unzip -l "$apk")
-          for lib in libgojni.so libhev-socks5-tunnel.so libhevsockstun.so; do
+          for lib in libgojni.so libgojn2.so libhev-socks5-tunnel.so libhevsockstun.so; do
             if echo "$listing" | grep -q "$lib"; then
               echo "OK $lib"
             else

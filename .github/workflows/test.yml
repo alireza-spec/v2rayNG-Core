@@ -71,7 +71,7 @@ jobs:
         run: ./gradlew test --stacktrace
 
       - name: Build debug APKs
-        run: ./gradlew assemblePlaystoreDebug assembleFdroidDebug --stacktrace
+        run: ./gradlew :app:assemblePlaystoreDebug :app:assembleFdroidDebug --stacktrace
 
       - name: Upload test results
         if: always()

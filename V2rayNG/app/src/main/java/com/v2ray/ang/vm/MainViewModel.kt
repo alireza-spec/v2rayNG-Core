@@ -459,6 +459,10 @@ class MainViewModel(
             }
 
             MainAction.Exit,
+            MainAction.ConnectPsiphon,
+            MainAction.ConnectWarp,
+            MainAction.DisconnectSilco,
+            MainAction.ImportSubscriptionLinks,
             MainAction.ToggleService,
             MainAction.TestCurrentServer,
             MainAction.ImportQRcode,

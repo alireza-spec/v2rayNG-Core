@@ -186,8 +186,13 @@ private val logcatTimeRegex = Regex("""^(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})\
 /** Approximate epoch millis for a `logcat -v time` line (current year). */
 internal fun parseLogcatTime(line: String, nowMillis: Long = System.currentTimeMillis()): Long {
     val match = logcatTimeRegex.find(line) ?: return nowMillis
-    val (month, day, hour, minute, second, milli) =
-        match.groupValues.drop(1).map { it.toInt() }
+    val parts = match.groupValues.drop(1).map { it.toInt() }
+    val month = parts[0]
+    val day = parts[1]
+    val hour = parts[2]
+    val minute = parts[3]
+    val second = parts[4]
+    val milli = parts[5]
     val calendar = Calendar.getInstance().apply {
         timeInMillis = nowMillis
         set(Calendar.MONTH, month - 1)

@@ -15,6 +15,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.Alignment
@@ -33,6 +34,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
 import com.v2ray.ang.core.LauncherManager
+import com.v2ray.ang.core.PsiphonManager
+import com.v2ray.ang.core.SilcoConnect
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.enums.EConfigType
@@ -88,79 +91,123 @@ class SilcoExtrasActivity : BaseComponentActivity() {
             }
         }
 
-        Scaffold(topBar = { AppTopBar(title = stringResource(when (section) { SECTION_WARP -> R.string.silco_warp_title; SECTION_CDN -> R.string.silco_cdn_title; else -> R.string.silco_extras_title }), onBackClick = { finish() }) }) { pad ->
+        Scaffold(topBar = { AppTopBar(title = stringResource(when (section) { SECTION_WARP -> R.string.silco_warp_title; SECTION_CDN -> R.string.silco_cdn_title; SECTION_PSIPHON -> R.string.silco_psiphon_title; SECTION_EMERGENCY -> R.string.silco_emergency_title; else -> R.string.silco_extras_title }), onBackClick = { finish() }) }) { pad ->
             Column(
                 Modifier.fillMaxSize().padding(pad).padding(16.dp)
                     .verticalScroll(rememberScrollState())
             ) {
-                GlassCard {
-                    Text(stringResource(R.string.silco_auto_title), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.silco_auto_desc))
-                    Button(onClick = {
-                        status = "در حال گرفتن سرورها و تست پینگ…"
-                        run { autoConnect { startVpn() } }
-                    }, enabled = !busy.value, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.silco_auto_connect))
-                    }
-                }
-                GlassCard {
-                    Text(stringResource(R.string.silco_warp_title), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.silco_warp_desc))
-                    Button(onClick = { run { warpConnect { startVpn() } } },
-                        enabled = !busy.value, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.silco_warp_connect))
-                    }
-                }
-                GlassCard {
-                    Text(stringResource(R.string.silco_cdn_title), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.silco_cdn_desc))
-                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                        Text(stringResource(R.string.silco_cdn_mirror))
-                        Switch(checked = cdnMirror, onCheckedChange = {
-                            cdnMirror = it; MmkvManager.encodeSettings(KEY_CDN_MIRROR, it)
-                        })
-                    }
-                    BUILTIN_SUBS.forEachIndexed { i, (name, _) ->
-                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                            Text(name)
-                            Switch(checked = srcEnabled[i], onCheckedChange = { v ->
-                                srcEnabled = srcEnabled.toMutableList().also { it[i] = v }
-                                MmkvManager.encodeSettings(KEY_CDN_SRC + i, v)
-                            })
+                if (section == SECTION_TOOLS) {
+    GlassCard {
+                        Text(stringResource(R.string.silco_auto_title), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.silco_auto_desc))
+                        Button(onClick = {
+                            status = "در حال گرفتن سرورها و تست پینگ…"
+                            run { autoConnect { startVpn() } }
+                        }, enabled = !busy.value, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.silco_auto_connect))
                         }
                     }
                 }
-                GlassCard {
-                    Text(stringResource(R.string.silco_psiphon_title), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.silco_psiphon_desc))
+                if (section == SECTION_WARP) {
+    GlassCard {
+                        Text(stringResource(R.string.silco_warp_title), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.silco_warp_desc))
+                        Button(onClick = { run { SilcoConnect.connectWarp { startVpn() } } },
+                            enabled = !busy.value, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.silco_warp_connect))
+                        }
+                    }
                 }
-                GlassCard {
-                    Text(stringResource(R.string.silco_tools_title), style = MaterialTheme.typography.titleMedium)
-                    OutlinedButton(onClick = { run { ipInfo() } }, enabled = !busy.value,
-                        modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_ip)) }
-                    OutlinedButton(onClick = { run { speedTest() } }, enabled = !busy.value,
-                        modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_speed)) }
-                    OutlinedButton(onClick = { run { manualPing() } }, enabled = !busy.value,
-                        modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_ping)) }
-                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                        Text(stringResource(R.string.silco_auto_open))
-                        Switch(checked = autoOpen, onCheckedChange = {
-                            autoOpen = it; MmkvManager.encodeSettings(KEY_AUTO_OPEN, it)
+                if (section == SECTION_CDN) {
+    GlassCard {
+                        Text(stringResource(R.string.silco_cdn_title), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.silco_cdn_desc))
+                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                            Text(stringResource(R.string.silco_cdn_mirror))
+                            Switch(checked = cdnMirror, onCheckedChange = {
+                                cdnMirror = it; MmkvManager.encodeSettings(KEY_CDN_MIRROR, it)
+                            })
+                        }
+                        BUILTIN_SUBS.forEachIndexed { i, (name, _) ->
+                            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                                Text(name)
+                                Switch(checked = srcEnabled[i], onCheckedChange = { v ->
+                                    srcEnabled = srcEnabled.toMutableList().also { it[i] = v }
+                                    MmkvManager.encodeSettings(KEY_CDN_SRC + i, v)
+                                })
+                            }
+                        }
+                    }
+                }
+                if (section == SECTION_PSIPHON) {
+    GlassCard {
+                        Text(stringResource(R.string.silco_psiphon_title), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.silco_psiphon_desc))
+                        val psiState by PsiphonManager.state.collectAsState()
+                        Text(when (psiState) {
+                            is PsiphonManager.State.Connected -> stringResource(R.string.silco_psiphon_connected)
+                            PsiphonManager.State.Connecting -> stringResource(R.string.silco_psiphon_connecting)
+                            else -> stringResource(R.string.silco_psiphon_disconnected)
                         })
-                    }
-                    Text(stringResource(R.string.silco_delay_settings) + ": ${pingTimeout}ms × $pingSamples")
-                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        Button(onClick = {
+                            status = "در حال اتصال به سایفون…"
+                            run { SilcoConnect.connectPsiphon(this@SilcoExtrasActivity) { startVpn() } }
+                        }, enabled = !busy.value, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.silco_psiphon_connect))
+                        }
                         OutlinedButton(onClick = {
-                            pingTimeout = when (pingTimeout) { 600 -> 1200; 1200 -> 2000; 2000 -> 3000; else -> 600 }
-                            MmkvManager.encodeSettings(KEY_PING_TIMEOUT, pingTimeout)
-                        }) { Text(stringResource(R.string.silco_delay_timeout)) }
-                        OutlinedButton(onClick = {
-                            pingSamples = if (pingSamples >= 3) 1 else pingSamples + 1
-                            MmkvManager.encodeSettings(KEY_PING_SAMPLES, pingSamples)
-                        }) { Text(stringResource(R.string.silco_delay_samples)) }
+                            SilcoConnect.disconnectPsiphon(this@SilcoExtrasActivity)
+                            status = "سایفون قطع شد."
+                        }, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.silco_disconnect))
+                        }
                     }
-                    OutlinedButton(onClick = { run { lastConnection { startVpn() } } }, enabled = !busy.value,
-                        modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_last)) }
+                }
+                if (section == SECTION_TOOLS) {
+    GlassCard {
+                        Text(stringResource(R.string.silco_tools_title), style = MaterialTheme.typography.titleMedium)
+                        OutlinedButton(onClick = { run { ipInfo() } }, enabled = !busy.value,
+                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_ip)) }
+                        OutlinedButton(onClick = { run { speedTest() } }, enabled = !busy.value,
+                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_speed)) }
+                        OutlinedButton(onClick = { run { manualPing() } }, enabled = !busy.value,
+                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_ping)) }
+                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                            Text(stringResource(R.string.silco_auto_open))
+                            Switch(checked = autoOpen, onCheckedChange = {
+                                autoOpen = it; MmkvManager.encodeSettings(KEY_AUTO_OPEN, it)
+                            })
+                        }
+                        Text(stringResource(R.string.silco_delay_settings) + ": ${pingTimeout}ms × $pingSamples")
+                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                            OutlinedButton(onClick = {
+                                pingTimeout = when (pingTimeout) { 600 -> 1200; 1200 -> 2000; 2000 -> 3000; else -> 600 }
+                                MmkvManager.encodeSettings(KEY_PING_TIMEOUT, pingTimeout)
+                            }) { Text(stringResource(R.string.silco_delay_timeout)) }
+                            OutlinedButton(onClick = {
+                                pingSamples = if (pingSamples >= 3) 1 else pingSamples + 1
+                                MmkvManager.encodeSettings(KEY_PING_SAMPLES, pingSamples)
+                            }) { Text(stringResource(R.string.silco_delay_samples)) }
+                        }
+                        OutlinedButton(onClick = { run { lastConnection { startVpn() } } }, enabled = !busy.value,
+                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_last)) }
+                        OutlinedButton(onClick = { run { ipScanner() } }, enabled = !busy.value,
+                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_ipscan)) }
+                        OutlinedButton(onClick = { run { dnsLatency() } }, enabled = !busy.value,
+                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_dns)) }
+                    }
+                }
+                if (section == SECTION_EMERGENCY) {
+                    GlassCard {
+                        Text(stringResource(R.string.silco_emergency_title), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.silco_emergency_desc))
+                        Button(onClick = {
+                            status = "در حال گرفتن سرورهای اضطراری…"
+                            run { SilcoConnect.syncEmergency() }
+                        }, enabled = !busy.value, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.silco_emergency_sync))
+                        }
+                    }
                 }
                 if (status.isNotEmpty()) {
                     GlassCard { Text(status) }
@@ -296,6 +343,49 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         return "اتصال قبلی برگشت: ${p.remarks}" + if (ping > 0) " — آخرین پینگ ${ping}ms" else ""
     }
 
+
+    /** MahsaNG-style clean-IP scanner: real TCP connect time to Cloudflare ranges. */
+    private fun ipScanner(): String {
+        val candidates = listOf(
+            "104.16.0.1", "104.17.0.1", "104.18.0.1", "104.19.0.1", "104.20.0.1",
+            "104.21.0.1", "104.22.0.1", "104.24.0.1", "104.25.0.1", "104.26.0.1",
+            "104.27.0.1", "172.64.0.1", "172.65.0.1", "172.66.0.1", "172.67.0.1",
+            "162.159.0.1", "162.159.1.1", "188.114.96.1", "188.114.97.1", "190.93.244.1"
+        )
+        val results = candidates.map { ip ->
+            ip to SpeedtestManager.socketConnectTime(ip, 443, 1500)
+        }.filter { it.second > 0 }.sortedBy { it.second }.take(5)
+        if (results.isEmpty()) return "آی‌پی تمیزی جواب نداد؛ دوباره تلاش کن."
+        return "بهترین آی‌پی‌های تمیز:\n" + results.joinToString("\n") { "${it.first} — ${it.second}ms" }
+    }
+
+    /** MahsaNG-style DNS latency test: real UDP query time per resolver. */
+    private fun dnsLatency(): String {
+        val resolvers = listOf("1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "94.140.14.14")
+        val results = resolvers.map { dns ->
+            val t0 = System.currentTimeMillis()
+            val ok = try {
+                java.net.DatagramSocket().use { socket ->
+                    socket.soTimeout = 2000
+                    val query = byteArrayOf(
+                        0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                        0x07, 'e'.code.toByte(), 'x'.code.toByte(), 'a'.code.toByte(), 'm'.code.toByte(),
+                        'p'.code.toByte(), 'l'.code.toByte(), 'e'.code.toByte(),
+                        0x03, 'c'.code.toByte(), 'o'.code.toByte(), 'm'.code.toByte(),
+                        0x00, 0x00, 0x01, 0x00, 0x01
+                    )
+                    socket.send(java.net.DatagramPacket(query, query.size, java.net.InetAddress.getByName(dns), 53))
+                    val buf = ByteArray(512)
+                    socket.receive(java.net.DatagramPacket(buf, buf.size))
+                    true
+                }
+            } catch (e: Exception) { false }
+            dns to if (ok) System.currentTimeMillis() - t0 else -1L
+        }.filter { it.second > 0 }.sortedBy { it.second }
+        if (results.isEmpty()) return "هیچ DNSی جواب نداد."
+        return "تأخیر DNS:\n" + results.joinToString("\n") { "${it.first} — ${it.second}ms" }
+    }
+
     companion object {
         private const val KEY_LAST_GUID = "silco_last_guid"
         private const val KEY_LAST_PING = "silco_last_ping"
@@ -304,6 +394,8 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         const val SECTION_TOOLS = "tools"
         const val SECTION_WARP = "warp"
         const val SECTION_CDN = "cdn"
+        const val SECTION_PSIPHON = "psiphon"
+        const val SECTION_EMERGENCY = "emergency"
         private const val KEY_CDN_MIRROR = "silco_cdn_mirror"
         private const val KEY_CDN_SRC = "silco_cdn_src_"
         const val KEY_AUTO_OPEN = "silco_auto_open"

@@ -1,0 +1,143 @@
+package com.v2ray.ang.core
+
+import android.content.Context
+import ca.psiphon.PsiphonTunnel
+import com.v2ray.ang.AppConfig
+import com.v2ray.ang.util.LogUtil
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.Executors
+
+/**
+ * SilcoNG Psiphon lane, ported from V2rayAG's PsiphonBridge.
+ * Psiphon itself only opens local proxies (SOCKS 10818 / HTTP 10819);
+ * the app's own Xray TUN layer carries the device traffic into it.
+ */
+object PsiphonManager : PsiphonTunnel.HostService {
+
+    sealed interface State {
+        data object Idle : State
+        data object Connecting : State
+        data class Connected(val socksPort: Int, val httpPort: Int) : State
+        data class Failed(val message: String) : State
+    }
+
+    private val _state = MutableStateFlow<State>(State.Idle)
+    val state: StateFlow<State> = _state
+
+    private val _regions = MutableStateFlow<List<String>>(emptyList())
+    val regions: StateFlow<List<String>> = _regions
+
+    private val executor = Executors.newSingleThreadExecutor()
+    @Volatile private var tunnel: PsiphonTunnel? = null
+    @Volatile private var appContext: Context? = null
+    @Volatile private var expectedExits = 0
+    @Volatile var egressRegion: String = ""
+
+    const val SOCKS_PORT = 10818
+    const val HTTP_PORT = 10819
+
+    // Built-in public sample bootstrap, same as V2rayAG / tunnel-core sample.
+    private const val SPONSOR = "FFFFFFFFFFFFFFFF"
+    private const val CHANNEL = "FFFFFFFFFFFFFFFF"
+    private const val REMOTE_URL =
+        "https://s3.amazonaws.com//psiphon/web/mjr4-p23r-puwl/server_list_compressed"
+    private const val REMOTE_KEY =
+        "MIICIDANBgkqhkiG9w0BAQEFAAOCAg0AMIICCAKCAgEAt7Ls+/39r+T6zNW7GiVpJfzq/xvL9SBH5rIFnk0RXYEYavax3WS6HOD35eTAqn8AniOwiH+DOkvgSKF2caqk/y1dfq47Pdymtwzp9ikpB1C5OfAysXzBiwVJlCdajBKvBZDerV1cMvRzCKvKwRmvDmHgphQQ7WfXIGbRbmmk6opMBh3roE42KcotLFtqp0RRwLtcBRNtCdsrVsjiI1Lqz/lH+T61sGjSjQ3CHMuZYSQJZo/KrvzgQXpkaCTdbObxHqb6/+i1qaVOfEsvjoiyzTxJADvSytVtcTjijhPEV6XskJVHE1Zgl+7rATr/pDQkw6DPCNBS1+Y6fy7GstZALQXwEDN/qhQI9kWkHijT8ns+i1vGg00Mk/6J75arLhqcodWsdeG/M/moWgqQAnlZAGVtJI1OgeF5fsPpXu4kctOfuZlGjVZXQNW34aOzm8r8S0eVZitPlbhcPiR4gT/aSMz/wd8lZlzZYsje/Jr8u/YtlwjjreZrGRmG8KMOzukV3lLmMppXFMvl4bxv6YFEmIuTsOhbLTwFgh7KYNjodLj/LsqRVfwz31PgWQFTEPICV7GCvgVlPRxnofqKSjgTWI4mxDhBpVcATvaoBl1L/6WLbFvBsoAUBItWwctO2xalKxF5szhGm8lccoc5MZr8kfE0uxMgsxz4er68iCID+rsCAQM="
+
+    fun start(context: Context, region: String = egressRegion) {
+        appContext = context.applicationContext
+        egressRegion = region
+        executor.execute {
+            try {
+                tunnel?.let { expectedExits++; runCatching { it.stop() } }
+                _state.value = State.Connecting
+                val t = PsiphonTunnel.newPsiphonTunnel(this)
+                tunnel = t
+                t.startTunneling("")
+            } catch (e: Throwable) {
+                LogUtil.e(AppConfig.TAG, "Psiphon start failed", e)
+                _state.value = State.Failed(e.message ?: "Psiphon start failed")
+            }
+        }
+    }
+
+    fun stop() {
+        executor.execute {
+            expectedExits++
+            runCatching { tunnel?.stop() }
+            tunnel = null
+            _state.value = State.Idle
+        }
+    }
+
+    override fun getContext(): Context = appContext!!
+
+    override fun getPsiphonConfig(): String {
+        val dir = File(appContext!!.filesDir, "psiphon").apply { mkdirs() }
+        val config = JSONObject()
+            .put("PropagationChannelId", CHANNEL)
+            .put("SponsorId", SPONSOR)
+            .put("DataStoreDirectory", dir.absolutePath)
+            .put("RemoteServerListUrl", REMOTE_URL)
+            .put("RemoteServerListDownloadFilename", "server_list_compressed")
+            .put("RemoteServerListSignaturePublicKey", REMOTE_KEY)
+            .put("LocalSocksProxyPort", SOCKS_PORT)
+            .put("LocalHttpProxyPort", HTTP_PORT)
+            .put("TunnelPoolSize", 3)
+            .put("ConnectionWorkerPoolSize", 60)
+            .put("EstablishTunnelTimeoutSeconds", 120)
+            .put("EmitDiagnosticNotices", true)
+            // MEEK dies when the TUN layer comes up; direct transports only,
+            // same rule as V2rayAG's VPN mode.
+            .put(
+                "LimitTunnelProtocols", JSONArray(
+                    listOf(
+                        "SSH", "OSSH", "TLS-OSSH", "QUIC-OSSH",
+                        "SHADOWSOCKS-OSSH", "FRONTED-MEEK-OSSH"
+                    )
+                )
+            )
+        if (egressRegion.isNotBlank()) config.put("EgressRegion", egressRegion)
+        return config.toString()
+    }
+
+    override fun onConnecting() {
+        if (_state.value !is State.Connected) _state.value = State.Connecting
+    }
+
+    override fun onConnected() {
+        _state.value = State.Connected(SOCKS_PORT, HTTP_PORT)
+    }
+
+    override fun onListeningSocksProxyPort(port: Int) {}
+    override fun onListeningHttpProxyPort(port: Int) {}
+    override fun onStartedWaitingForNetworkConnectivity() {}
+
+    override fun onAvailableEgressRegions(regions: MutableList<String>) {
+        _regions.value = regions.toList()
+    }
+
+    override fun onDiagnosticMessage(message: String) {
+        LogUtil.i(AppConfig.TAG, "Psiphon: $message")
+    }
+
+    override fun onUpstreamProxyError(message: String) {
+        _state.value = State.Failed(message)
+    }
+
+    override fun onExiting() {
+        if (expectedExits > 0) {
+            expectedExits--
+            return
+        }
+        tunnel = null
+        if (_state.value is State.Connected || _state.value is State.Connecting) {
+            _state.value = State.Idle
+        }
+    }
+
+}

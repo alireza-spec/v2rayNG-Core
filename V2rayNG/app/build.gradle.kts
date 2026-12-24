@@ -23,8 +23,8 @@ android {
         applicationId = "app.silcong.vpn"
         minSdk = 24
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
 
         val abiFilterList = providers.gradleProperty("ABI_FILTERS").orNull?.split(';')
         splits {
@@ -188,6 +188,7 @@ dependencies {
     implementation(libs.mmkv.static)
     implementation(libs.gson)
     implementation(libs.okhttp)
+    implementation("ca.psiphon:psiphontunnel:2.0.41")
 
     // Reactive and Utility Libraries
     implementation(libs.kotlinx.coroutines.android)

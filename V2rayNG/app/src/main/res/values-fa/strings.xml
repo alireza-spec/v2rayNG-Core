@@ -616,7 +616,7 @@
     <string name="silco_warp_desc">اتصال جدا با WARP کلادفلر (MASQUE).</string>
     <string name="silco_warp_connect">وصل شو با WARP</string>
     <string name="silco_psiphon_title">سایفون وحشی</string>
-    <string name="silco_psiphon_desc">سایفون برای کار درست به کانفیگ رسمی خودش نیاز دارد و بدون آن قابل اتکا نیست؛ برای همین در این نسخه نیامده.</string>
+    <string name="silco_psiphon_desc">مسیر اضطراری سایفون. اول وصل می‌شود، ترافیک واقعی را ثابت می‌کند، بعد کل گوشی را می‌برد.</string>
     <string name="silco_tools_title">ابزارها</string>
     <string name="silco_tool_ip">آی‌پی و لوکیشن واقعی</string>
     <string name="silco_tool_speed">تست سرعت</string>
@@ -629,4 +629,27 @@
     <string name="silco_delay_settings">تست تأخیر واقعی</string>
     <string name="silco_delay_timeout">تایم‌اوت</string>
     <string name="silco_delay_samples">نمونه‌ها</string>
+    <string name="silco_psiphon_connect">اتصال سایفون</string>
+    <string name="silco_psiphon_connected">سایفون وصل است</string>
+    <string name="silco_psiphon_connecting">در حال اتصال به سایفون…</string>
+    <string name="silco_psiphon_disconnected">وصل نیست</string>
+    <string name="silco_disconnect">قطع اتصال</string>
+    <string name="silco_emergency_title">سرورهای اضطراری</string>
+    <string name="silco_emergency_desc">همه کانفیگ‌های ساب مادر Silco Emergency زیر یک ساب جمع می‌شوند.</string>
+    <string name="silco_emergency_sync">گرفتن سرورهای اضطراری</string>
+    <string name="silco_import_sub_links">وارد کردن از لینک ساب</string>
+    <string name="silco_import_clipboard">وارد کردن از کلیپ‌بورد</string>
+    <string name="silco_create_profile">ساخت پروفایل</string>
+    <string name="silco_sub_name">اسم ساب</string>
+    <string name="silco_sub_link">لینک ساب</string>
+    <string name="silco_add">اضافه کردن</string>
+    <string name="silco_cancel">لغو</string>
+    <string name="silco_import_servers">وارد کردن سرورها</string>
+    <string name="silco_paste_configs">کانفیگ‌ها را بچسبان (vless, vmess, ss, hysteria2…)</string>
+    <string name="silco_nothing_to_connect">چیزی برای اتصال وارد نکردید</string>
+    <string name="silco_import_subscription">وارد کردن ساب</string>
+    <string name="silco_connect_psiphon">اتصال سایفون</string>
+    <string name="silco_connect_warp">اتصال وارپ</string>
+    <string name="silco_tool_ipscan">اسکنر آی‌پی تمیز</string>
+    <string name="silco_tool_dns">تست تأخیر DNS</string>
 </resources>

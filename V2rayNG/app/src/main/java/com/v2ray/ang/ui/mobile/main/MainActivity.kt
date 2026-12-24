@@ -12,6 +12,11 @@ import androidx.compose.runtime.Composable
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.LauncherManager
+import com.v2ray.ang.core.SilcoConnect
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.enums.PermissionType
@@ -139,6 +144,9 @@ open class MainActivity : HelperBaseComponentActivity() {
     private fun handleMainAction(action: MainAction) {
         when (action) {
             MainAction.ToggleService -> handleFabAction()
+            MainAction.ConnectPsiphon -> connectPsiphon()
+            MainAction.ConnectWarp -> connectWarp()
+            MainAction.DisconnectSilco -> handleFabAction()
             MainAction.TestCurrentServer -> handleLayoutTestClick()
             MainAction.ImportQRcode -> qrScanner.launch(Unit)
             MainAction.ImportConfigLocal -> importConfigLocal()
@@ -172,6 +180,10 @@ open class MainActivity : HelperBaseComponentActivity() {
                 .putExtra(SilcoExtrasActivity.EXTRA_SECTION, SilcoExtrasActivity.SECTION_WARP)
             MainDestination.SilcoCdn -> Intent(this, SilcoExtrasActivity::class.java)
                 .putExtra(SilcoExtrasActivity.EXTRA_SECTION, SilcoExtrasActivity.SECTION_CDN)
+            MainDestination.SilcoPsiphon -> Intent(this, SilcoExtrasActivity::class.java)
+                .putExtra(SilcoExtrasActivity.EXTRA_SECTION, SilcoExtrasActivity.SECTION_PSIPHON)
+            MainDestination.SilcoEmergency -> Intent(this, SilcoExtrasActivity::class.java)
+                .putExtra(SilcoExtrasActivity.EXTRA_SECTION, SilcoExtrasActivity.SECTION_EMERGENCY)
             MainDestination.Promotion -> {
                 Utils.openUri(
                     this,
@@ -184,10 +196,35 @@ open class MainActivity : HelperBaseComponentActivity() {
     }
 
     private fun handleFabAction() {
-        if (mainViewModel.uiState.value.isRunning) {
+        val silco = SilcoConnect.status.value
+        if (silco.connected || silco.connecting) {
+            when (silco.lane) {
+                SilcoConnect.Lane.PSIPHON -> SilcoConnect.disconnectPsiphon(this)
+                SilcoConnect.Lane.WARP -> SilcoConnect.disconnectWarp(this)
+                SilcoConnect.Lane.NONE -> LauncherManager.stopService(this)
+            }
+        } else if (mainViewModel.uiState.value.isRunning) {
             LauncherManager.stopService(this)
         } else {
             requestServiceStart()
+        }
+    }
+
+    private fun connectPsiphon() {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                SilcoConnect.connectPsiphon(this@MainActivity) { requestServiceStart() }
+            }
+            mainViewModel.onAction(MainAction.RefreshGroups)
+        }
+    }
+
+    private fun connectWarp() {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                SilcoConnect.connectWarp { requestServiceStart() }
+            }
+            mainViewModel.onAction(MainAction.RefreshGroups)
         }
     }
 

@@ -618,7 +618,7 @@
     <string name="silco_warp_desc">Separate Cloudflare WARP (MASQUE) connection.</string>
     <string name="silco_warp_connect">Connect with WARP</string>
     <string name="silco_psiphon_title">Psiphon</string>
-    <string name="silco_psiphon_desc">Psiphon needs its official sponsor config to work reliably, so it is not included in this version.</string>
+    <string name="silco_psiphon_desc">Psiphon emergency transport. Connects first, proves real traffic, then carries the whole device.</string>
     <string name="silco_tools_title">Tools</string>
     <string name="silco_tool_ip">Real IP and location</string>
     <string name="silco_tool_speed">Speed test</string>
@@ -631,4 +631,27 @@
     <string name="silco_delay_settings">Real delay test</string>
     <string name="silco_delay_timeout">Timeout</string>
     <string name="silco_delay_samples">Samples</string>
+    <string name="silco_psiphon_connect">Connect Psiphon</string>
+    <string name="silco_psiphon_connected">Psiphon connected</string>
+    <string name="silco_psiphon_connecting">Connecting to Psiphon…</string>
+    <string name="silco_psiphon_disconnected">Not connected</string>
+    <string name="silco_disconnect">Disconnect</string>
+    <string name="silco_emergency_title">Emergency Servers</string>
+    <string name="silco_emergency_desc">All configs from the Silco Emergency mother subscription, collected under one subscription.</string>
+    <string name="silco_emergency_sync">Get emergency servers</string>
+    <string name="silco_import_sub_links">Import from subscription links</string>
+    <string name="silco_import_clipboard">Import from Clipboard</string>
+    <string name="silco_create_profile">Create Profile</string>
+    <string name="silco_sub_name">Subscription name</string>
+    <string name="silco_sub_link">Subscription link</string>
+    <string name="silco_add">Add</string>
+    <string name="silco_cancel">Cancel</string>
+    <string name="silco_import_servers">Import Servers</string>
+    <string name="silco_paste_configs">Paste configs (vless, vmess, ss, hysteria2…)</string>
+    <string name="silco_nothing_to_connect">Nothing to connect yet</string>
+    <string name="silco_import_subscription">Import Subscription</string>
+    <string name="silco_connect_psiphon">Connect Psiphon</string>
+    <string name="silco_connect_warp">Connect Warp</string>
+    <string name="silco_tool_ipscan">Clean IP scanner</string>
+    <string name="silco_tool_dns">DNS latency test</string>
 </resources>

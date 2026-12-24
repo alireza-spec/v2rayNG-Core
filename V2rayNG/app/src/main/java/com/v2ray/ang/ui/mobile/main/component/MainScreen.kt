@@ -38,6 +38,11 @@ import com.v2ray.ang.ui.mobile.compose.QRCodeDialog
 import com.v2ray.ang.ui.mobile.compose.SubscriptionUpdateDialog
 import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.vm.MainViewModel
+import androidx.compose.ui.platform.LocalContext
+import com.v2ray.ang.core.SilcoConnect
+import com.v2ray.ang.util.Utils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -71,6 +76,20 @@ fun MainScreen(
     }
 
     var shareTarget by remember { mutableStateOf<Triple<String, ProfileItem, Boolean>?>(null) }
+    val silcoStatus by SilcoConnect.status.collectAsStateWithLifecycle()
+    var showConnectMenu by remember { mutableStateOf(false) }
+    var showSubImport by remember { mutableStateOf(false) }
+    var showImportServers by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val wrappedOnAction: (MainAction) -> Unit = { action ->
+        when {
+            action == MainAction.ImportSubscriptionLinks -> showSubImport = true
+            action == MainAction.ToggleService && !isRunning &&
+                !silcoStatus.connected && !silcoStatus.connecting &&
+                selectedGuid.isNullOrEmpty() -> showConnectMenu = true
+            else -> onAction(action)
+        }
+    }
     val removeServer: (String, String) -> Unit = { guid, profileName ->
         if (confirmRemove) {
             showRemoveConfirm = ServerDeleteTarget(guid, profileName)
@@ -148,6 +167,42 @@ fun MainScreen(
         )
     }
 
+    if (showConnectMenu) {
+        ConnectMenuDialog(
+            onDismiss = { showConnectMenu = false },
+            onImportServers = { showImportServers = true },
+            onImportSubscription = { showSubImport = true },
+            onConnectPsiphon = { onAction(MainAction.ConnectPsiphon) },
+            onConnectWarp = { onAction(MainAction.ConnectWarp) }
+        )
+    }
+    if (showSubImport) {
+        SubscriptionImportDialog(
+            onDismiss = { showSubImport = false },
+            onImportClipboard = {
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        SilcoConnect.importSubscriptionLinks(Utils.getClipboard(context).orEmpty())
+                    }
+                    onAction(MainAction.RefreshGroups)
+                }
+            },
+            onCreateProfile = { name, url ->
+                scope.launch {
+                    withContext(Dispatchers.IO) { SilcoConnect.createSubscriptionProfile(name, url) }
+                    onAction(MainAction.RefreshGroups)
+                }
+            }
+        )
+    }
+    if (showImportServers) {
+        ImportServersDialog(
+            onDismiss = { showImportServers = false },
+            onImportText = { text -> onAction(MainAction.ImportBatchConfig(text)) },
+            onImportClipboard = { onAction(MainAction.ImportClipboard) }
+        )
+    }
+
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
@@ -174,7 +229,7 @@ fun MainScreen(
                     },
                     onSearchToggle = { show: Boolean -> showSearch = show },
                     onMenuClick = { scope.launch { drawerState.open() } },
-                    onAction = onAction,
+                    onAction = wrappedOnAction,
                     onMoreMenuAction = { action ->
                         when (action) {
                             MainMoreMenuAction.RestartService -> onAction(MainAction.RestartService)
@@ -261,10 +316,12 @@ fun MainScreen(
                     }
                 }
                 MainBottomBar(
-                    displayText = displayText,
-                    isRunning = isRunning,
+                    displayText = if (silcoStatus.message.isNotEmpty() &&
+                        (silcoStatus.connecting || silcoStatus.connected)
+                    ) silcoStatus.message else displayText,
+                    isRunning = isRunning || silcoStatus.connected || silcoStatus.connecting,
                     isDarkTheme = isDarkTheme,
-                    onAction = onAction,
+                    onAction = wrappedOnAction,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .onSizeChanged { bottomBarHeightPx = it.height }

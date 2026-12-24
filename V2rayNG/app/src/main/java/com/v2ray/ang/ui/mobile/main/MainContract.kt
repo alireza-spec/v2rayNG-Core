@@ -54,6 +54,10 @@ sealed interface MainAction {
     data object ImportQRcode : MainAction
     data object ImportClipboard : MainAction
     data object ImportConfigLocal : MainAction
+    data object ImportSubscriptionLinks : MainAction
+    data object ConnectPsiphon : MainAction
+    data object ConnectWarp : MainAction
+    data object DisconnectSilco : MainAction
     data class ImportManually(val type: Int) : MainAction
     data object RestartService : MainAction
     data object LocateSelectedServer : MainAction

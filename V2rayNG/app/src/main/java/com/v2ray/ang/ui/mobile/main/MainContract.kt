@@ -63,6 +63,7 @@ sealed interface MainAction {
     data object LocateSelectedServer : MainAction
 
     data class SelectGroup(val groupId: String) : MainAction
+    data class ReorderGroups(val orderedGroupIds: List<String>) : MainAction
     data class SelectServer(val guid: String) : MainAction
     data class RemoveServer(val guid: String) : MainAction
     data class EditServer(val guid: String, val profile: ProfileItem) : MainAction

@@ -1,21 +1,23 @@
 package com.v2ray.ang.ui.mobile.main.component
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -24,36 +26,39 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.GroupMapItem
 import com.v2ray.ang.dto.entities.ServersCache
 import com.v2ray.ang.vm.MainViewModel
 import kotlinx.coroutines.flow.StateFlow
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 
 private val TAB_BAR_PADDING = 3.dp
 private val TAB_SPACING = 2.dp
 private val TAB_HEIGHT = 30.dp
-private val SELECTED_TAB_MARGIN = 12.dp
+
+private fun GroupMapItem.isPinned(): Boolean =
+    id.isEmpty() || id == AppConfig.DEFAULT_SUBSCRIPTION_ID
 
 /**
  * Subscription group tabs: a floating rounded bar whose selected tab is a tinted pill and whose
@@ -62,19 +67,58 @@ private val SELECTED_TAB_MARGIN = 12.dp
  * While all tabs fit, they share the bar width equally (like Telegram's folder tabs); once they
  * no longer fit, they keep their natural width and the bar scrolls horizontally, keeping the
  * selected tab in view.
+ *
+ * Holding a tab drags it horizontally to reorder the subscriptions; the new order is reported
+ * through [onReorder] when the drag ends so it can be persisted. The Default group (and the
+ * virtual All group) stay pinned in place: they cannot be dragged and nothing can cross them.
  */
 @Composable
 fun GroupTabBar(
     groups: List<GroupMapItem>,
-    selectedTabIndex: Int,
+    selectedGroupId: String,
     mainViewModel: MainViewModel,
-    onTabClick: (Int) -> Unit,
+    onTabClick: (String) -> Unit,
+    onReorder: (List<String>) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val selectedIndex = selectedTabIndex.coerceIn(0, groups.lastIndex)
     val colors = MaterialTheme.colorScheme
     // The plain surface color equals the screen background in dark mode, so the bar needs its own tone there.
     val dark = colors.surface.luminance() < 0.5f
+
+    // Local order while dragging; committed through onReorder when the drag ends.
+    var visualGroups by remember { mutableStateOf(groups) }
+    var dragging by remember { mutableStateOf(false) }
+    LaunchedEffect(groups, dragging) {
+        if (!dragging) visualGroups = groups
+    }
+
+    val lazyListState = rememberLazyListState()
+    val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
+        val current = visualGroups
+        if (from.index !in current.indices || to.index !in current.indices) return@rememberReorderableLazyListState
+        if (current[from.index].isPinned()) return@rememberReorderableLazyListState
+        // Nothing crosses a pinned tab, so Default never moves.
+        val crossesPinned = current.indices.any { index ->
+            current[index].isPinned() &&
+                ((from.index < index && to.index >= index) || (from.index > index && to.index <= index))
+        }
+        if (crossesPinned) return@rememberReorderableLazyListState
+        visualGroups = current.toMutableList().apply {
+            add(to.index, removeAt(from.index))
+        }
+    }
+
+    // Keep the selected tab in view when selection changes from outside the bar.
+    LaunchedEffect(selectedGroupId, groups) {
+        if (dragging) return@LaunchedEffect
+        val index = groups.indexOfFirst { it.id == selectedGroupId }
+        if (index >= 0) {
+            val visible = lazyListState.layoutInfo.visibleItemsInfo
+            if (visible.none { it.index == index }) {
+                lazyListState.animateScrollToItem(index)
+            }
+        }
+    }
 
     Surface(
         modifier = modifier
@@ -86,26 +130,78 @@ fun GroupTabBar(
         shadowElevation = 3.dp
     ) {
         BoxWithConstraints {
-            val barPaddingPx = with(LocalDensity.current) { TAB_BAR_PADDING.roundToPx() }
-            val availablePx = constraints.maxWidth - 2 * barPaddingPx
-            Row(
-                Modifier
-                    .horizontalScroll(rememberScrollState())
-                    .padding(TAB_BAR_PADDING)
+            val count = visualGroups.size.coerceAtLeast(1)
+            val available = maxWidth - TAB_BAR_PADDING * 2
+            val equalShare = (available - TAB_SPACING * (count - 1)) / count
+
+            LazyRow(
+                state = lazyListState,
+                contentPadding = PaddingValues(TAB_BAR_PADDING),
+                horizontalArrangement = Arrangement.spacedBy(TAB_SPACING),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                EqualOrNaturalTabsLayout(availablePx = availablePx) {
-                    groups.forEachIndexed { index, group ->
-                        key(group.id) {
-                            val serverFlow = remember(group.id, mainViewModel) {
-                                mainViewModel.serversForGroup(group.id)
-                            }
-                            GroupTabItem(
-                                group = group,
-                                selected = index == selectedIndex,
-                                serverFlow = serverFlow,
-                                onClick = { onTabClick(index) }
-                            )
+                itemsIndexed(
+                    items = visualGroups,
+                    key = { _, group -> group.id }
+                ) { _, group ->
+                    val pinned = group.isPinned()
+                    ReorderableItem(
+                        state = reorderableState,
+                        key = group.id,
+                        enabled = !pinned,
+                        modifier = Modifier.animateItem()
+                    ) { isDragging ->
+                        val serverFlow = remember(group.id, mainViewModel) {
+                            mainViewModel.serversForGroup(group.id)
                         }
+                        val hapticFeedback = LocalHapticFeedback.current
+                        val scale by animateFloatAsState(
+                            targetValue = if (isDragging) 1.06f else 1f,
+                            label = "GroupTabDragScale"
+                        )
+                        GroupTabItem(
+                            group = group,
+                            selected = group.id == selectedGroupId,
+                            isDragging = isDragging,
+                            serverFlow = serverFlow,
+                            onClick = { onTabClick(group.id) },
+                            modifier = Modifier
+                                .widthIn(min = equalShare)
+                                .height(TAB_HEIGHT)
+                                .zIndex(if (isDragging) 1f else 0f)
+                                .graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                }
+                                .then(
+                                    if (isDragging) {
+                                        Modifier.shadow(6.dp, CircleShape)
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .then(
+                                    if (pinned) {
+                                        Modifier
+                                    } else {
+                                        Modifier.longPressDraggableHandle(
+                                            onDragStarted = {
+                                                dragging = true
+                                                hapticFeedback.performHapticFeedback(
+                                                    HapticFeedbackType.GestureThresholdActivate
+                                                )
+                                            },
+                                            onDragStopped = {
+                                                dragging = false
+                                                val orderedIds = visualGroups.map { it.id }
+                                                if (orderedIds != groups.map { it.id }) {
+                                                    onReorder(orderedIds)
+                                                }
+                                            }
+                                        )
+                                    }
+                                )
+                        )
                     }
                 }
             }
@@ -113,83 +209,31 @@ fun GroupTabBar(
     }
 }
 
-/**
- * Lays the tabs out in a row. If every tab fits in an equal share of [availablePx] they all get
- * that share; otherwise, if they still fit together, the spare space is spread evenly; otherwise
- * they keep their natural width (the parent scrolls).
- */
-@Composable
-private fun EqualOrNaturalTabsLayout(
-    availablePx: Int,
-    content: @Composable () -> Unit
-) {
-    Layout(content = content) { measurables, _ ->
-        if (measurables.isEmpty()) return@Layout layout(0, 0) {}
-
-        val spacing = TAB_SPACING.roundToPx()
-        val tabHeight = TAB_HEIGHT.roundToPx()
-        val count = measurables.size
-        val gaps = spacing * (count - 1)
-        val natural = measurables.map { it.maxIntrinsicWidth(tabHeight) }
-        val equalShare = (availablePx - gaps) / count
-
-        val widths = when {
-            availablePx <= 0 -> natural
-            natural.all { it <= equalShare } -> List(count) { equalShare }
-            natural.sum() + gaps <= availablePx -> {
-                val extra = (availablePx - gaps - natural.sum()) / count
-                natural.map { it + extra }
-            }
-
-            else -> natural
-        }
-
-        val placeables = measurables.mapIndexed { i, measurable ->
-            measurable.measure(Constraints.fixed(widths[i], tabHeight))
-        }
-        layout(widths.sum() + gaps, tabHeight) {
-            var x = 0
-            placeables.forEach { placeable ->
-                placeable.placeRelative(x, 0)
-                x += placeable.width + spacing
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GroupTabItem(
     group: GroupMapItem,
     selected: Boolean,
+    isDragging: Boolean,
     serverFlow: StateFlow<List<ServersCache>>,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val servers by serverFlow.collectAsStateWithLifecycle()
     // The default group (empty id) never showed a count.
     val count = if (group.id.isEmpty()) 0 else servers.size
     val colors = MaterialTheme.colorScheme
-    val bringIntoView = remember { BringIntoViewRequester() }
-    var size by remember { mutableStateOf(IntSize.Zero) }
-    val marginPx = with(LocalDensity.current) { SELECTED_TAB_MARGIN.toPx() }
-
-    // Bring the tab in with some room around it so the pill never ends up flush against the bar's
-    // rounded edge; at the first and last tab the scroll stops at the bar's own inner padding.
-    LaunchedEffect(selected, size) {
-        if (selected && size != IntSize.Zero) {
-            bringIntoView.bringIntoView(
-                Rect(-marginPx, 0f, size.width + marginPx, size.height.toFloat())
-            )
-        }
-    }
 
     // One selectable node: name, count and selected state are announced together.
     Row(
-        modifier = Modifier
-            .bringIntoViewRequester(bringIntoView)
-            .onSizeChanged { size = it }
+        modifier = modifier
             .clip(CircleShape)
-            .background(if (selected) colors.primary.copy(alpha = 0.12f) else Color.Transparent)
+            .background(
+                when {
+                    isDragging -> colors.surfaceContainerHighest
+                    selected -> colors.primary.copy(alpha = 0.12f)
+                    else -> Color.Transparent
+                }
+            )
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
             .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.Center,

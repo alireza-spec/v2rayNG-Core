@@ -303,15 +303,22 @@ fun MainScreen(
                         if (groups.size > 1) {
                             GroupTabBar(
                                 groups = groups,
-                                selectedTabIndex = pagerState.currentPage.coerceIn(0, groups.lastIndex),
+                                selectedGroupId = groups.getOrNull(pagerState.currentPage)?.id
+                                    ?: uiState.selectedGroupId,
                                 mainViewModel = mainViewModel,
-                                onTabClick = { targetIndex ->
-                                    scope.launch {
-                                        pagerState.navigateToPageOptimized(
-                                            targetPage = targetIndex,
-                                            animateAdjacentPage = true
-                                        )
+                                onTabClick = { groupId ->
+                                    val targetIndex = groups.indexOfFirst { it.id == groupId }
+                                    if (targetIndex >= 0) {
+                                        scope.launch {
+                                            pagerState.navigateToPageOptimized(
+                                                targetPage = targetIndex,
+                                                animateAdjacentPage = true
+                                            )
+                                        }
                                     }
+                                },
+                                onReorder = { orderedIds ->
+                                    onAction(MainAction.ReorderGroups(orderedIds))
                                 }
                             )
                         }

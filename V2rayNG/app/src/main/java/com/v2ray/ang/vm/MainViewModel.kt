@@ -390,6 +390,7 @@ class MainViewModel(
             MainAction.UpdateSubscriptions -> updateSubscriptionsOnly(uiState.value.selectedGroupId.ifEmpty { null })
             MainAction.ExportAll -> exportAllAsync()
             is MainAction.SelectGroup -> subscriptionIdChanged(action.groupId)
+            is MainAction.ReorderGroups -> reorderGroups(action.orderedGroupIds)
             is MainAction.SelectServer -> updateSelectedGuid(action.guid)
             is MainAction.RemoveServer -> removeServerAndRefresh(action.guid)
             is MainAction.Search -> filterConfig(action.query)
@@ -418,7 +419,7 @@ class MainViewModel(
             MainAction.ImportConfigLocal,
             is MainAction.ImportManually,
             MainAction.RestartService,
-            MainAction.LocateSelectedServer, MainAction.ImportSubscriptionLinks, MainAction.ConnectPsiphon, MainAction.ConnectWarp, MainAction.DisconnectSilco,
+            MainAction.LocateSelectedServer,
             is MainAction.EditServer -> {
                 // Handled by Activity via its onAction lambda
             }
@@ -816,6 +817,43 @@ class MainViewModel(
             listOf(uiState.value.selectedGroupId)
         }
         subs.forEach { sortByTestResultsForSub(it) }
+    }
+
+    /**
+     * Persists a new subscription tab order from drag-reordering on the main screen.
+     * The stored subscription list order is the tab order, so writing it back keeps the
+     * order after the app is closed and reopened. Pinned groups (All and Default) keep
+     * their stored positions; an order that would move them is ignored.
+     */
+    private fun reorderGroups(orderedGroupIds: List<String>) {
+        val currentGroups = uiState.value.groups
+        if (orderedGroupIds.size != currentGroups.size) return
+        if (orderedGroupIds.toSet() != currentGroups.mapTo(HashSet()) { it.id }) return
+        val pinnedIds = setOf("", AppConfig.DEFAULT_SUBSCRIPTION_ID)
+        val pinnedMoved = currentGroups.indices.any { index ->
+            currentGroups[index].id in pinnedIds && orderedGroupIds[index] != currentGroups[index].id
+        }
+        if (pinnedMoved) return
+
+        val byId = currentGroups.associateBy { it.id }
+        _uiState.update { state ->
+            state.copy(groups = orderedGroupIds.mapNotNull { byId[it] })
+        }
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                val stored = MmkvManager.decodeSubsList()
+                val reordered = orderedGroupIds.filter { it in stored }.toMutableList()
+                // Keep any stored subscription the UI did not show, in its stored order.
+                stored.filterTo(reordered) { it !in reordered }
+                if (reordered != stored) {
+                    MmkvManager.encodeSubsList(reordered)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                LogUtil.e(AppConfig.TAG, "Failed to persist subscription tab order", error)
+            }
+        }
     }
 
     fun subscriptionIdChanged(id: String) {

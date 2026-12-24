@@ -368,6 +368,58 @@ object SilcoConnect {
         "https://cdn.jsdelivr.net/gh/alireza-spec/V2rayAGsub@main/sub.txt"
     const val EMERGENCY_SOURCES_URL =
         "https://cdn.jsdelivr.net/gh/alireza-spec/V2rayAGsub@main/sources.txt"
+    const val EMERGENCY_REGISTRY_URL =
+        "https://cdn.jsdelivr.net/gh/alireza-spec/V2rayAGsub@main/emergency-registry.txt"
+
+    /** Superscript digits for the Emergency sub number: 1 -> ¹, 100 -> ¹⁰⁰. */
+    fun superscript(number: Int): String {
+        val digits = charArrayOf('⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹')
+        return number.toString().map { digits[it - '0'] }.joinToString("")
+    }
+
+    /**
+     * Emergency config naming (Alireza's rule): keep only the initial part
+     * of the server name, drop a trailing provider suffix such as
+     * "-refgift_290795587_1798114098", then append the bracket with the
+     * sub's permanent number, e.g. "Tun PRO 🇩🇪 (SilcoNG Emergency ¹)".
+     * Nothing else in the config changes.
+     */
+    fun emergencyRemarks(original: String, subNumber: Int): String {
+        var name = original.trim()
+        name = name.replace(Regex("""\s*\(SilcoNG Emergency [⁰¹²³⁴⁵⁶⁷⁸⁹]+\)\s*$"""), "")
+        name = name.replace(Regex("""-[A-Za-z]+_\d+_\d+\s*$"""), "").trim()
+        if (name.isBlank()) name = original.trim()
+        return "$name (SilcoNG Emergency ${superscript(subNumber)})"
+    }
+
+    /**
+     * Permanent sub numbers live in emergency-registry.txt in the sub repo
+     * ("<number>\t<url>" per line). A link keeps its number forever; new
+     * subs continue after the highest number, never restart at 1. Links
+     * missing from the registry continue after the highest known number
+     * in mother-file order.
+     */
+    fun emergencyNumbers(links: List<String>, registryText: String?): Map<String, Int> {
+        val registered = mutableMapOf<String, Int>()
+        registryText?.lines()?.forEach { line ->
+            val parts = line.trim().split(Regex("""\s+"""), limit = 2)
+            val number = parts.getOrNull(0)?.toIntOrNull()
+            val url = parts.getOrNull(1)?.trim()
+            if (number != null && !url.isNullOrBlank()) registered[url] = number
+        }
+        var next = (registered.values.maxOrNull() ?: 0) + 1
+        return links.associateWith { link -> registered[link] ?: next++ }
+    }
+
+    private fun renameEmergencyConfigs(guid: String, before: Set<String>, subNumber: Int) {
+        MmkvManager.decodeServerList(guid)
+            .filter { it !in before }
+            .forEach { serverGuid ->
+                val profile = MmkvManager.decodeServerConfig(serverGuid) ?: return@forEach
+                profile.remarks = emergencyRemarks(profile.remarks, subNumber)
+                MmkvManager.encodeServerConfig(serverGuid, profile)
+            }
+    }
 
     /**
      * The mother subscription contains many subscription links. Every link
@@ -395,6 +447,7 @@ object SilcoConnect {
             ?: return "ساب مادر گرفته نشد؛ اینترنت را بررسی کن و دوباره بزن."
         val links = urlRegex.findAll(mother).map { it.value.trimEnd('.', ',', ')') }
             .filter { it != EMERGENCY_URL }.distinct().toList()
+        val numbers = emergencyNumbers(links, fetchText(EMERGENCY_REGISTRY_URL))
         var total = 0
         var first = true
         // Configs written directly in the mother file, if any.
@@ -403,12 +456,16 @@ object SilcoConnect {
                 .any { line.trim().startsWith(it) }
         }
         if (direct.isNotEmpty()) {
+            val before = MmkvManager.decodeServerList(guid).toSet()
             total += AngConfigManager.importBatchConfig(direct.joinToString("\n"), guid, false).first
+            renameEmergencyConfigs(guid, before, numbers.values.minOrNull() ?: 1)
             first = false
         }
         for (link in links) {
             val text = fetchText(link) ?: continue
+            val before = if (first) emptySet() else MmkvManager.decodeServerList(guid).toSet()
             total += AngConfigManager.importBatchConfig(text, guid, !first).first
+            renameEmergencyConfigs(guid, before, numbers[link] ?: 1)
             first = false
         }
         if (first) {

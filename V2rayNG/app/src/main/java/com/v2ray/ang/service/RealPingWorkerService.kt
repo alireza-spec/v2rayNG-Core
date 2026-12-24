@@ -13,13 +13,16 @@ import com.v2ray.ang.handler.SpeedtestManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -53,6 +56,12 @@ class RealPingWorkerService(
     private val dispatcher = Executors.newFixedThreadPool(if (onlyTcp) concurrency * 2 else concurrency).asCoroutineDispatcher()
     private val scope = CoroutineScope(job + dispatcher + CoroutineName("RealPingBatchWorker"))
 
+    // Detached elastic pool for the blocking probes themselves. A probe stuck
+    // in DNS/native code ignores cancellation, so it must not be a child of
+    // the batch job: the batch abandons it at the timeout and still finishes.
+    private val probeJob = SupervisorJob()
+    private val probeScope = CoroutineScope(probeJob + Dispatchers.IO)
+
     private val runningCount = AtomicInteger(0)
     private val totalCount = AtomicInteger(0)
 
@@ -62,12 +71,29 @@ class RealPingWorkerService(
             scope.launch {
                 runningCount.incrementAndGet()
                 try {
-                    val result = if (onlyTcp) startTcping(guid) else startRealPing(guid)
+                    // Hard per-config cap. socketConnectTime's timeout does not
+                    // cover DNS resolution, and a native measureOutboundDelay
+                    // can block its thread indefinitely; either used to wedge
+                    // joinAll so Finish never fired ("Testing" forever).
+                    // The probe runs detached on Dispatchers.IO; timing out
+                    // abandons the wait even if DNS/native code never returns.
+                    val probe = probeScope.async {
+                        if (onlyTcp) startTcping(guid) else startRealPing(guid)
+                    }
+                    val result = withTimeoutOrNull(if (onlyTcp) TCPING_TIMEOUT_MS else REAL_PING_TIMEOUT_MS) {
+                        probe.await()
+                    } ?: run {
+                        probe.cancel()
+                        -1L
+                    }
                     if (scope.isActive) {
                         onEvent(RealPingEvent.Result(guid, result))
                     }
                 } catch (_: Throwable) {
-                    // ignore
+                    // Still report a failure result so counts/UI can finish.
+                    if (scope.isActive) {
+                        runCatching { onEvent(RealPingEvent.Result(guid, -1L)) }
+                    }
                 } finally {
                     val count = totalCount.decrementAndGet()
                     val left = runningCount.decrementAndGet()
@@ -86,6 +112,8 @@ class RealPingWorkerService(
                 }
             } catch (_: CancellationException) {
                 // If cancelled, don't send finish event to avoid confusion
+            } catch (_: Throwable) {
+                if (isActive) runCatching { onEvent(RealPingEvent.Finish("0")) }
             } finally {
                 close()
             }
@@ -94,6 +122,7 @@ class RealPingWorkerService(
 
     fun cancel() {
         job.cancel()
+        probeJob.cancel()
     }
 
     private fun close() {
@@ -102,6 +131,14 @@ class RealPingWorkerService(
         } catch (_: Throwable) {
             // ignore
         }
+        // Do not cancel probeJob here on normal finish: abandoned probes are
+        // already timed out from the batch's point of view and end on their own.
+    }
+
+    companion object {
+        // TCP connect itself is capped at 1s; the extra budget is DNS grace.
+        const val TCPING_TIMEOUT_MS = 4_000L
+        const val REAL_PING_TIMEOUT_MS = 15_000L
     }
 
     private suspend fun startRealPing(guid: String): Long {

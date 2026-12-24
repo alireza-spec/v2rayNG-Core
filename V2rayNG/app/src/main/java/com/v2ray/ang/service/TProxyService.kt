@@ -35,17 +35,33 @@ class TProxyService(
         @Suppress("FunctionName")
         private external fun TProxyGetStats(): LongArray?
 
-        init {
+        /**
+         * A missing/wrong-ABI libhev-socks5-tunnel.so must never crash the
+         * daemon process: System.loadLibrary throws UnsatisfiedLinkError
+         * (an Error, not an Exception), which used to escape every
+         * catch (Exception) on the connect path and kill the app with
+         * "keeps stopping". Load once, remember the failure, and let the
+         * caller fall back to the Xray TUN inbound instead.
+         */
+        val loadError: Throwable? = try {
             System.loadLibrary("hev-socks5-tunnel")
+            null
+        } catch (t: Throwable) {
+            LogUtil.e(AppConfig.TAG, "HevSocks5Tunnel native library unavailable", t)
+            t
         }
+
+        val isLibraryLoaded: Boolean get() = loadError == null
     }
 
     /**
      * Starts the tun2socks process with the appropriate parameters.
      */
     override fun startTun2Socks() {
-//        LogUtil.i(AppConfig.TAG, "Starting HevSocks5Tunnel via JNI")
-
+        if (!isLibraryLoaded) {
+            LogUtil.e(AppConfig.TAG, "HevSocks5Tunnel not started: native library missing")
+            return
+        }
         val configContent = buildConfig()
         val configFile = File(context.filesDir, "hev-socks5-tunnel.yaml").apply {
             writeText(configContent)
@@ -54,10 +70,13 @@ class TProxyService(
         LogUtil.d(AppConfig.TAG, "HevSocks5Tunnel Config content:\n$configContent")
 
         try {
-//            LogUtil.i(AppConfig.TAG, "TProxyStartService...")
-            TProxyStartService(configFile.absolutePath, vpnInterface.fd)
-        } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "HevSocks5Tunnel exception: ${e.message}")
+            val started = TProxyStartService(configFile.absolutePath, vpnInterface.fd)
+            if (!started) {
+                LogUtil.e(AppConfig.TAG, "HevSocks5Tunnel TProxyStartService returned false")
+            }
+        } catch (t: Throwable) {
+            // UnsatisfiedLinkError / NoClassDefFoundError are Errors, not Exceptions.
+            LogUtil.e(AppConfig.TAG, "HevSocks5Tunnel start failed", t)
         }
     }
 
@@ -105,11 +124,12 @@ class TProxyService(
      * Stops the tun2socks process
      */
     override fun stopTun2Socks() {
+        if (!isLibraryLoaded) return
         try {
             LogUtil.i(AppConfig.TAG, "TProxyStopService...")
             TProxyStopService()
-        } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "Failed to stop hev-socks5-tunnel", e)
+        } catch (t: Throwable) {
+            LogUtil.e(AppConfig.TAG, "Failed to stop hev-socks5-tunnel", t)
         }
     }
 }

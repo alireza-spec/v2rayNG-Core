@@ -195,6 +195,13 @@ object AngConfigManager {
             if (count <= 0) {
                 count = parseCustomConfigServer(server, subid, append)
             }
+            if (count <= 0) {
+                // SilcoNG additive import: Clash YAML + SIP008 JSON -> share links.
+                val links = SilcoImportParser.toShareLinks(server)
+                if (links.isNotEmpty()) {
+                    count = parseBatchConfig(links.joinToString("\n"), subid, append)
+                }
+            }
 
             var countSub = parseBatchSubscription(server)
             if (countSub <= 0) {

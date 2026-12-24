@@ -14,6 +14,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,6 +69,12 @@ class SilcoExtrasActivity : BaseComponentActivity() {
     override fun ScreenContent() {
         val scope = rememberCoroutineScope()
         var status by remember { mutableStateOf("") }
+        val section = intent?.getStringExtra(EXTRA_SECTION) ?: SECTION_TOOLS
+        var cdnMirror by remember { mutableStateOf(MmkvManager.decodeSettingsBool(KEY_CDN_MIRROR, true)) }
+        var srcEnabled by remember { mutableStateOf(BUILTIN_SUBS.indices.map { MmkvManager.decodeSettingsBool(KEY_CDN_SRC + it, true) }) }
+        var autoOpen by remember { mutableStateOf(MmkvManager.decodeSettingsBool(KEY_AUTO_OPEN, false)) }
+        var pingTimeout by remember { mutableStateOf(MmkvManager.decodeSettingsInt(KEY_PING_TIMEOUT, 1200)) }
+        var pingSamples by remember { mutableStateOf(MmkvManager.decodeSettingsInt(KEY_PING_SAMPLES, 1)) }
         val busy = remember { mutableStateOf(false) }
 
         fun run(block: suspend () -> String) {
@@ -78,7 +88,7 @@ class SilcoExtrasActivity : BaseComponentActivity() {
             }
         }
 
-        Scaffold(topBar = { AppTopBar(title = stringResource(R.string.silco_extras_title), onBackClick = { finish() }) }) { pad ->
+        Scaffold(topBar = { AppTopBar(title = stringResource(when (section) { SECTION_WARP -> R.string.silco_warp_title; SECTION_CDN -> R.string.silco_cdn_title; else -> R.string.silco_extras_title }), onBackClick = { finish() }) }) { pad ->
             Column(
                 Modifier.fillMaxSize().padding(pad).padding(16.dp)
                     .verticalScroll(rememberScrollState())
@@ -102,6 +112,25 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                     }
                 }
                 GlassCard {
+                    Text(stringResource(R.string.silco_cdn_title), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.silco_cdn_desc))
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        Text(stringResource(R.string.silco_cdn_mirror))
+                        Switch(checked = cdnMirror, onCheckedChange = {
+                            cdnMirror = it; MmkvManager.encodeSettings(KEY_CDN_MIRROR, it)
+                        })
+                    }
+                    BUILTIN_SUBS.forEachIndexed { i, (name, _) ->
+                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                            Text(name)
+                            Switch(checked = srcEnabled[i], onCheckedChange = { v ->
+                                srcEnabled = srcEnabled.toMutableList().also { it[i] = v }
+                                MmkvManager.encodeSettings(KEY_CDN_SRC + i, v)
+                            })
+                        }
+                    }
+                }
+                GlassCard {
                     Text(stringResource(R.string.silco_psiphon_title), style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(R.string.silco_psiphon_desc))
                 }
@@ -113,6 +142,23 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                         modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_speed)) }
                     OutlinedButton(onClick = { run { manualPing() } }, enabled = !busy.value,
                         modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_ping)) }
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        Text(stringResource(R.string.silco_auto_open))
+                        Switch(checked = autoOpen, onCheckedChange = {
+                            autoOpen = it; MmkvManager.encodeSettings(KEY_AUTO_OPEN, it)
+                        })
+                    }
+                    Text(stringResource(R.string.silco_delay_settings) + ": ${pingTimeout}ms × $pingSamples")
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        OutlinedButton(onClick = {
+                            pingTimeout = when (pingTimeout) { 600 -> 1200; 1200 -> 2000; 2000 -> 3000; else -> 600 }
+                            MmkvManager.encodeSettings(KEY_PING_TIMEOUT, pingTimeout)
+                        }) { Text(stringResource(R.string.silco_delay_timeout)) }
+                        OutlinedButton(onClick = {
+                            pingSamples = if (pingSamples >= 3) 1 else pingSamples + 1
+                            MmkvManager.encodeSettings(KEY_PING_SAMPLES, pingSamples)
+                        }) { Text(stringResource(R.string.silco_delay_samples)) }
+                    }
                     OutlinedButton(onClick = { run { lastConnection { startVpn() } } }, enabled = !busy.value,
                         modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_last)) }
                 }
@@ -146,7 +192,12 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                         val host = p?.server.orEmpty()
                         val port = p?.serverPort?.toIntOrNull() ?: 443
                         val delay = if (host.isBlank()) -1
-                        else SpeedtestManager.socketConnectTime(host, port, 1200)
+                        else {
+                            val timeout = MmkvManager.decodeSettingsInt(KEY_PING_TIMEOUT, 1200)
+                            val samples = MmkvManager.decodeSettingsInt(KEY_PING_SAMPLES, 1).coerceIn(1, 3)
+                            val vals = (1..samples).map { SpeedtestManager.socketConnectTime(host, port, timeout) }.filter { it > 0 }.sorted()
+                            if (vals.isEmpty()) -1 else vals[vals.size / 2]
+                        }
                         if (delay > 0) MmkvManager.encodeServerTestDelayMillis(guid, delay)
                         guid to delay
                     }
@@ -165,7 +216,10 @@ class SilcoExtrasActivity : BaseComponentActivity() {
 
     private fun seedSubscriptions() {
         val existing = MmkvManager.decodeSubscriptions().map { it.subscription.url }.toSet()
-        BUILTIN_SUBS.forEach { (name, url) ->
+        val mirror = MmkvManager.decodeSettingsBool(KEY_CDN_MIRROR, true)
+        BUILTIN_SUBS.forEachIndexed { i, (name, mirrorUrl) ->
+            if (!MmkvManager.decodeSettingsBool(KEY_CDN_SRC + i, true)) return@forEachIndexed
+            val url = if (mirror) mirrorUrl else RAW_SUBS[i]
             if (url !in existing) {
                 MmkvManager.encodeSubscription(
                     Utils.getUuid(),
@@ -246,6 +300,20 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         private const val KEY_LAST_GUID = "silco_last_guid"
         private const val KEY_LAST_PING = "silco_last_ping"
         private const val WARP_REMARKS = "SilcoNG WARP"
+        const val EXTRA_SECTION = "silco_section"
+        const val SECTION_TOOLS = "tools"
+        const val SECTION_WARP = "warp"
+        const val SECTION_CDN = "cdn"
+        private const val KEY_CDN_MIRROR = "silco_cdn_mirror"
+        private const val KEY_CDN_SRC = "silco_cdn_src_"
+        const val KEY_AUTO_OPEN = "silco_auto_open"
+        private const val KEY_PING_TIMEOUT = "silco_ping_timeout"
+        private const val KEY_PING_SAMPLES = "silco_ping_samples"
+        private val RAW_SUBS = listOf(
+            "https://raw.githubusercontent.com/morpheusadam/free-vpn/main/best.txt",
+            "https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscription/v2ray/super-sub.txt",
+            "https://raw.githubusercontent.com/ebrasha/free-v2ray-public-list/main/vless_configs.txt"
+        )
         // jsDelivr mirrors: raw.githubusercontent.com is filtered in Iran.
         private val BUILTIN_SUBS = listOf(
             "SilcoNG آماده ۱" to "https://cdn.jsdelivr.net/gh/morpheusadam/free-vpn@main/best.txt",

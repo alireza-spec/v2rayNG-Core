@@ -17,6 +17,7 @@ import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.enums.PermissionType
 import com.v2ray.ang.extension.toast
 import com.v2ray.ang.handler.SettingsChangeManager
+import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.helper.QRCodeScanContract
 import com.v2ray.ang.ui.mobile.AboutActivity
@@ -98,6 +99,13 @@ open class MainActivity : HelperBaseComponentActivity() {
 
         checkAndRequestPermission(PermissionType.POST_NOTIFICATIONS) {}
         handleRefreshIntent(intent)
+        // SilcoNG: opt-in auto-connect on open (default off), last selected server only.
+        if (MmkvManager.decodeSettingsBool(SilcoExtrasActivity.KEY_AUTO_OPEN, false)
+            && !MmkvManager.getSelectServer().isNullOrEmpty()
+            && !mainViewModel.uiState.value.isRunning
+        ) {
+            requestServiceStart()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -160,6 +168,10 @@ open class MainActivity : HelperBaseComponentActivity() {
             MainDestination.BackupRestore -> Intent(this, BackupActivity::class.java)
             MainDestination.About -> Intent(this, AboutActivity::class.java)
             MainDestination.SilcoExtras -> Intent(this, SilcoExtrasActivity::class.java)
+            MainDestination.SilcoWarp -> Intent(this, SilcoExtrasActivity::class.java)
+                .putExtra(SilcoExtrasActivity.EXTRA_SECTION, SilcoExtrasActivity.SECTION_WARP)
+            MainDestination.SilcoCdn -> Intent(this, SilcoExtrasActivity::class.java)
+                .putExtra(SilcoExtrasActivity.EXTRA_SECTION, SilcoExtrasActivity.SECTION_CDN)
             MainDestination.Promotion -> {
                 Utils.openUri(
                     this,

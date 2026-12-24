@@ -624,4 +624,11 @@
     <string name="silco_tool_speed">Speed test</string>
     <string name="silco_tool_ping">Manual ping of current server</string>
     <string name="silco_tool_last">Reconnect last server</string>
+    <string name="silco_cdn_title">CDN</string>
+    <string name="silco_cdn_desc">Ready-server sources and their CDN mirror. Changes apply to one-tap connect.</string>
+    <string name="silco_cdn_mirror">jsDelivr CDN mirror</string>
+    <string name="silco_auto_open">Auto-connect on open</string>
+    <string name="silco_delay_settings">Real delay test</string>
+    <string name="silco_delay_timeout">Timeout</string>
+    <string name="silco_delay_samples">Samples</string>
 </resources>

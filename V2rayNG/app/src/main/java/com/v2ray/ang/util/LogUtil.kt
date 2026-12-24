@@ -53,6 +53,11 @@ object LogUtil {
     }
 
     private fun log(priority: Int, tag: String, message: String, throwable: Throwable? = null) {
+        // In-app log viewer captures info-and-above even when the logcat
+        // level setting (default warning) would hide it from logcat.
+        if (priority >= Log.INFO || isEnabled(priority)) {
+            SilcoLog.append(priority, tag, message, throwable)
+        }
         if (!isEnabled(priority)) return
 
         when {

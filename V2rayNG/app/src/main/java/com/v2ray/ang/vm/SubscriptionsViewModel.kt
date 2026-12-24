@@ -11,6 +11,7 @@ import com.v2ray.ang.R
 import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.extension.moveItem
+import com.v2ray.ang.handler.DataChangeBus
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsChangeManager
 import com.v2ray.ang.handler.SettingsManager
@@ -21,7 +22,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -47,6 +51,21 @@ class SubscriptionsViewModel private constructor(application: Application, loadI
     private val _subsFlow = MutableStateFlow(subscriptions.toList())
     val subsFlow: StateFlow<List<SubscriptionCache>> = _subsFlow.asStateFlow()
     private val storage = Mutex()
+
+    init {
+        // Live refresh: sub/server writes from any section (Emergency sync,
+        // import, main-screen tab menu) update this list immediately.
+        val initialRevision = DataChangeBus.changes.value.revision
+        viewModelScope.launch {
+            DataChangeBus.changes
+                .dropWhile { it.revision <= initialRevision }
+                .collectLatest { change ->
+                    if (change.reason == DataChangeBus.Reason.SELECTION) return@collectLatest
+                    delay(350)
+                    reloadInBackground()
+                }
+        }
+    }
 
     internal fun reloadInBackground() = editStoredList("reload") { reload() }
 

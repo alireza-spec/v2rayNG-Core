@@ -99,5 +99,16 @@ for abi in $ABIS; do
   cp "$TMPDIR/libs-exec/$abi/hevsockstun" "$__dir/libs/$abi/libhevsockstun.so"
 done
 
+# Fail the build loudly if any ABI artifact is missing/empty; a silently
+# incomplete libs/ tree ships an APK that crashes on connect.
+for abi in $ABIS; do
+  for lib in libhev-socks5-tunnel.so libhevsockstun.so; do
+    if [[ ! -s "$__dir/libs/$abi/$lib" ]]; then
+      echo "ERROR: $__dir/libs/$abi/$lib missing or empty after hevtun build" >&2
+      exit 1
+    fi
+  done
+done
+
 popd
 rm -rf $TMPDIR

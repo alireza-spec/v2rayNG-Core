@@ -8,11 +8,9 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,7 +23,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -114,14 +115,22 @@ fun LogcatScreen(
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
 
     var showSearch by remember { mutableStateOf(false) }
+    var followTail by remember { mutableStateOf(true) }
 
     val listState = rememberLazyListState()
+
+    // Live tail: keep the newest line in view while following.
+    LaunchedEffect(logs.size, followTail) {
+        if (followTail && logs.isNotEmpty()) {
+            listState.scrollToItem(logs.lastIndex)
+        }
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
         topBar = {
             AppTopBar(
-                title = stringResource(R.string.title_logcat),
+                title = stringResource(R.string.silco_logs_title),
                 onBackClick = onBackClick,
                 isLoading = isLoading,
                 isSearchActive = showSearch,
@@ -161,6 +170,14 @@ fun LogcatScreen(
                             contentDescription = stringResource(R.string.acc_clear_log)
                         )
                     }
+                    TextButton(onClick = { followTail = !followTail }) {
+                        Text(
+                            stringResource(
+                                if (followTail) R.string.silco_logs_pause
+                                else R.string.silco_logs_follow
+                            )
+                        )
+                    }
                 }
             )
         },
@@ -181,6 +198,13 @@ fun LogcatScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            if (logs.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.silco_logs_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -200,25 +224,16 @@ fun LogcatScreen(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LogcatItem(log: String, onLongClick: () -> Unit) {
-    val (tag, content) = if (log.isEmpty()) {
-        "" to ""
-    } else {
-        val parts = log.split("):", limit = 2)
-        val tagPart = parts.first().split("(", limit = 2).first().trim()
-        val contentPart = if (parts.size > 1) parts.last().trim() else ""
-        tagPart to contentPart
-    }
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(onClick = {}, onLongClick = onLongClick)
-            .padding(8.dp)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
-        Text(text = tag, style = MaterialTheme.typography.bodySmall)
-        if (content.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(text = content, style = MaterialTheme.typography.bodySmall)
-        }
+        Text(
+            text = log,
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace
+        )
     }
 }

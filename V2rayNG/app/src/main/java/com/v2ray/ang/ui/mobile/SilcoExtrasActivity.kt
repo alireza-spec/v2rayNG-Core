@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.mobile
 
+import android.content.Intent
 import android.net.VpnService
 import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.core.PsiphonManager
@@ -45,14 +49,15 @@ import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.handler.AngConfigManager
+import com.v2ray.ang.handler.DataChangeBus
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SpeedtestManager
 import com.v2ray.ang.ui.mobile.base.BaseComponentActivity
 import com.v2ray.ang.ui.mobile.compose.AppTopBar
+import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.URL
@@ -69,8 +74,10 @@ class SilcoExtrasActivity : BaseComponentActivity() {
     }
 
     private fun startVpn() {
-        val intent = VpnService.prepare(this)
-        if (intent == null) LauncherManager.startService(this) else vpnPermission.launch(intent)
+        runCatching {
+            val intent = VpnService.prepare(this)
+            if (intent == null) LauncherManager.startService(this) else vpnPermission.launch(intent)
+        }
     }
 
     @Composable
@@ -83,16 +90,32 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         var pingSamples by remember { mutableStateOf(MmkvManager.decodeSettingsInt(KEY_PING_SAMPLES, 1)) }
         val busy = remember { mutableStateOf(false) }
         var toolInput by remember { mutableStateOf("") }
+        var emergencyCount by remember { mutableIntStateOf(0) }
+        val dataChange by DataChangeBus.changes.collectAsState()
+        LaunchedEffect(dataChange.revision) {
+            emergencyCount = withContext(Dispatchers.IO) {
+                MmkvManager.decodeSubscriptions()
+                    .firstOrNull { it.subscription.remarks == SilcoConnect.EMERGENCY_NAME }
+                    ?.let { MmkvManager.decodeServerList(it.guid).size } ?: 0
+            }
+        }
         var qrBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
 
         fun run(block: suspend () -> String) {
             if (busy.value) return
             busy.value = true
             scope.launch {
-                status = withContext(Dispatchers.IO) {
-                    runCatching { block() }.getOrElse { "خطا: ${it.message}" }
+                try {
+                    status = withContext(Dispatchers.IO) {
+                        // Overall cap (Psiphon legitimately waits up to ~3 min):
+                        // no action may leave the screen busy/testing forever.
+                        kotlinx.coroutines.withTimeoutOrNull(240_000L) {
+                            runCatching { block() }.getOrElse { getString(R.string.silco_error_detail, it.message) }
+                        } ?: getString(R.string.silco_error_detail, "timeout")
+                    }
+                } finally {
+                    busy.value = false
                 }
-                busy.value = false
             }
         }
 
@@ -106,7 +129,7 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                         Text(stringResource(R.string.silco_auto_title), style = MaterialTheme.typography.titleMedium)
                         Text(stringResource(R.string.silco_auto_desc))
                         Button(onClick = {
-                            status = "در حال گرفتن سرورها و تست پینگ…"
+                            status = getString(R.string.silco_auto_fetching)
                             run { autoConnect { startVpn() } }
                         }, enabled = !busy.value, modifier = Modifier.fillMaxWidth()) {
                             Text(stringResource(R.string.silco_auto_connect))
@@ -117,35 +140,50 @@ class SilcoExtrasActivity : BaseComponentActivity() {
     GlassCard {
                         Text(stringResource(R.string.silco_warp_title), style = MaterialTheme.typography.titleMedium)
                         Text(stringResource(R.string.silco_warp_desc))
-                        Button(onClick = { run { SilcoConnect.connectWarp { startVpn() } } },
+                        Button(onClick = { run { SilcoConnect.connectWarp(this@SilcoExtrasActivity) { startVpn() } } },
                             enabled = !busy.value, modifier = Modifier.fillMaxWidth()) {
                             Text(stringResource(R.string.silco_warp_connect))
                         }
+                        OutlinedButton(onClick = {
+                            SilcoConnect.disconnectWarp(this@SilcoExtrasActivity)
+                            status = getString(R.string.silco_psiphon_disconnected_msg)
+                        }, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.silco_disconnect))
+                        }
                     }
+                    WarpSettingsSection { status = it }
                 }
                 if (section == SECTION_PSIPHON) {
     GlassCard {
                         Text(stringResource(R.string.silco_psiphon_title), style = MaterialTheme.typography.titleMedium)
                         Text(stringResource(R.string.silco_psiphon_desc))
                         val psiState by PsiphonManager.state.collectAsState()
-                        Text(when (psiState) {
-                            is PsiphonManager.State.Connected -> stringResource(R.string.silco_psiphon_connected)
-                            PsiphonManager.State.Connecting -> stringResource(R.string.silco_psiphon_connecting)
+                        val silcoStatus by SilcoConnect.status.collectAsState()
+                        Text(when {
+                            // Only the proof-gated SilcoConnect claim counts as
+                            // connected; a bare Psiphon tunnel carries no
+                            // device traffic until the VPN core is proven.
+                            silcoStatus.lane == SilcoConnect.Lane.PSIPHON && silcoStatus.connected ->
+                                stringResource(R.string.silco_psiphon_connected)
+                            psiState is PsiphonManager.State.Connected ->
+                                stringResource(R.string.silco_psiphon_connecting)
+                            psiState == PsiphonManager.State.Connecting -> stringResource(R.string.silco_psiphon_connecting)
                             else -> stringResource(R.string.silco_psiphon_disconnected)
                         })
                         Button(onClick = {
-                            status = "در حال اتصال به سایفون…"
+                            status = getString(R.string.silco_psiphon_connecting)
                             run { SilcoConnect.connectPsiphon(this@SilcoExtrasActivity) { startVpn() } }
                         }, enabled = !busy.value, modifier = Modifier.fillMaxWidth()) {
                             Text(stringResource(R.string.silco_psiphon_connect))
                         }
                         OutlinedButton(onClick = {
                             SilcoConnect.disconnectPsiphon(this@SilcoExtrasActivity)
-                            status = "سایفون قطع شد."
+                            status = getString(R.string.silco_psiphon_disconnected_msg)
                         }, modifier = Modifier.fillMaxWidth()) {
                             Text(stringResource(R.string.silco_disconnect))
                         }
                     }
+                    PsiphonSettingsSection()
                 }
                 if (section == SECTION_TOOLS) {
     GlassCard {
@@ -188,7 +226,7 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                             modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_b64dec)) }
                         OutlinedButton(onClick = {
                             qrBitmap = runCatching { QRCodeDecoder.createQRCode(toolInput, 512) }.getOrNull()
-                            status = if (qrBitmap != null) "QR ساخته شد" else "متن خالی است"
+                            status = if (qrBitmap != null) getString(R.string.silco_qr_created) else getString(R.string.silco_text_empty)
                         }, enabled = !busy.value, modifier = Modifier.fillMaxWidth()) {
                             Text(stringResource(R.string.silco_tool_qr))
                         }
@@ -211,17 +249,28 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                             modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_location)) }
                         OutlinedButton(onClick = { run { selfTest() } }, enabled = !busy.value,
                             modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_selftest)) }
+                        OutlinedButton(onClick = {
+                            startActivity(Intent(this@SilcoExtrasActivity, LogcatActivity::class.java))
+                        }, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.silco_logs_open))
+                        }
                     }
                 }
                 if (section == SECTION_EMERGENCY) {
                     GlassCard {
                         Text(stringResource(R.string.silco_emergency_title), style = MaterialTheme.typography.titleMedium)
                         Text(stringResource(R.string.silco_emergency_desc))
+                        Text(stringResource(R.string.silco_emergency_count, emergencyCount))
                         Button(onClick = {
-                            status = "در حال گرفتن سرورهای اضطراری…"
-                            run { SilcoConnect.syncEmergency() }
+                            status = getString(R.string.silco_emergency_fetching)
+                            run { SilcoConnect.syncEmergency(this@SilcoExtrasActivity) }
                         }, enabled = !busy.value, modifier = Modifier.fillMaxWidth()) {
                             Text(stringResource(R.string.silco_emergency_sync))
+                        }
+                        OutlinedButton(onClick = {
+                            startActivity(Intent(this@SilcoExtrasActivity, LogcatActivity::class.java))
+                        }, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.silco_logs_open))
                         }
                     }
                 }
@@ -243,45 +292,64 @@ class SilcoExtrasActivity : BaseComponentActivity() {
     }
 
     private suspend fun autoConnect(start: () -> Unit): String {
+        LogUtil.i(AppConfig.TAG, "SilcoExtras: one-tap auto connect started")
         SilcoConnect.cleanupReadySubs()
-        SilcoConnect.syncEmergency()
+        SilcoConnect.syncEmergency(this)
         val guids = MmkvManager.decodeAllServerList().take(400)
-        if (guids.isEmpty()) return "سروری از Emergency نیامد؛ اینترنت را بررسی کن و دوباره بزن."
+        if (guids.isEmpty()) return getString(R.string.silco_auto_no_emergency)
+        // Bounded ping phase: socketConnectTime resolves DNS inside
+        // InetSocketAddress with no timeout, so one dead hostname used to
+        // hang the whole test forever ("testing stuck"). Collect whatever
+        // finished by the deadline instead of awaiting every chunk.
         val results = withContext(Dispatchers.IO) {
-            guids.chunked(40).flatMap { chunk ->
-                chunk.map { guid ->
-                    async {
-                        val p = MmkvManager.decodeServerConfig(guid)
-                        val host = p?.server.orEmpty()
-                        val port = p?.serverPort?.toIntOrNull() ?: 443
-                        val delay = if (host.isBlank()) -1
-                        else {
-                            val timeout = MmkvManager.decodeSettingsInt(KEY_PING_TIMEOUT, 1200)
-                            val samples = MmkvManager.decodeSettingsInt(KEY_PING_SAMPLES, 1).coerceIn(1, 3)
-                            val vals = (1..samples).map { SpeedtestManager.socketConnectTime(host, port, timeout) }.filter { it > 0 }.sorted()
-                            if (vals.isEmpty()) -1 else vals[vals.size / 2]
-                        }
-                        if (delay > 0) MmkvManager.encodeServerTestDelayMillis(guid, delay)
-                        guid to delay
+            val deferreds = guids.map { guid ->
+                async {
+                    val p = MmkvManager.decodeServerConfig(guid)
+                    val host = p?.server.orEmpty()
+                    val port = p?.serverPort?.toIntOrNull() ?: 443
+                    val delay = if (host.isBlank()) -1
+                    else {
+                        val timeout = MmkvManager.decodeSettingsInt(KEY_PING_TIMEOUT, 1200)
+                        val samples = MmkvManager.decodeSettingsInt(KEY_PING_SAMPLES, 1).coerceIn(1, 3)
+                        val vals = (1..samples).map { SpeedtestManager.socketConnectTime(host, port, timeout) }.filter { it > 0 }.sorted()
+                        if (vals.isEmpty()) -1 else vals[vals.size / 2]
                     }
-                }.awaitAll()
+                    if (delay > 0) MmkvManager.encodeServerTestDelayMillis(guid, delay)
+                    guid to delay
+                }
+            }
+            val deadline = System.currentTimeMillis() + 45_000
+            while (System.currentTimeMillis() < deadline && deferreds.any { !it.isCompleted }) {
+                kotlinx.coroutines.delay(500)
+            }
+            deferreds.filter { it.isCompleted && !it.isCancelled }
+                .mapNotNull { runCatching { it.await() }.getOrNull() }
+        }
+        val candidates = results.filter { it.second > 0 }.sortedBy { it.second }.take(3)
+        if (candidates.isEmpty()) return getString(R.string.silco_auto_no_answer)
+        // TCP-open is not traffic: claim connected only after the VPN core
+        // proves a real request through the chosen server. Fall through to
+        // the next candidate when one proves dead.
+        for ((guid, _) in candidates) {
+            MmkvManager.setSelectServer(guid)
+            val corePing = SilcoConnect.startCoreAndProve(this, start, timeoutMs = 30_000)
+            if (corePing != null) {
+                MmkvManager.encodeSettings(KEY_LAST_GUID, guid)
+                MmkvManager.encodeSettings(KEY_LAST_PING, corePing)
+                val name = MmkvManager.decodeServerConfig(guid)?.remarks.orEmpty()
+                return getString(R.string.silco_auto_connected, name, corePing)
             }
         }
-        val best = results.filter { it.second > 0 }.minByOrNull { it.second }
-            ?: return "هیچ سروری جواب نداد؛ دوباره تلاش کن."
-        MmkvManager.setSelectServer(best.first)
-        MmkvManager.encodeSettings(KEY_LAST_GUID, best.first)
-        MmkvManager.encodeSettings(KEY_LAST_PING, best.second)
-        val name = MmkvManager.decodeServerConfig(best.first)?.remarks.orEmpty()
-        withContext(Dispatchers.Main) { start() }
-        return "وصل شد به بهترین سرور: $name — پینگ واقعی ${best.second}ms"
+        return getString(R.string.silco_auto_no_answer)
     }
 
 
     private fun ipInfo(): String {
         val info = SpeedtestManager.getRemoteIPInfo()
-        return if (info?.ipAddress != null) "آی‌پی: ${info.ipAddress} — کشور: ${info.country ?: "نامشخص"}"
-        else "آی‌پی گرفته نشد؛ اول وصل شو بعد دوباره بزن."
+        return if (info?.ipAddress != null) getString(
+            R.string.silco_ip_info, info.ipAddress,
+            info.country ?: getString(R.string.silco_unknown)
+        ) else getString(R.string.silco_ip_failed)
     }
 
     private fun speedTest(): String {
@@ -298,31 +366,34 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         }
         val secs = (System.currentTimeMillis() - start) / 1000.0
         val mbps = if (secs > 0) bytes * 8 / secs / 1_000_000 else 0.0
-        return "سرعت دانلود: ${"%.1f".format(mbps)} Mbps"
+        return getString(R.string.silco_speed_result, "%.1f".format(mbps))
     }
 
     private fun manualPing(): String {
-        val guid = MmkvManager.getSelectServer() ?: return "سروری انتخاب نشده."
-        val p = MmkvManager.decodeServerConfig(guid) ?: return "سرور پیدا نشد."
+        val guid = MmkvManager.getSelectServer() ?: return getString(R.string.silco_no_server_selected)
+        val p = MmkvManager.decodeServerConfig(guid) ?: return getString(R.string.silco_server_not_found)
         val delay = SpeedtestManager.socketConnectTime(
             p.server.orEmpty(), p.serverPort?.toIntOrNull() ?: 443, 2000
         )
         if (delay > 0) {
             MmkvManager.encodeServerTestDelayMillis(guid, delay)
             MmkvManager.encodeSettings(KEY_LAST_PING, delay)
-            return "پینگ ${p.remarks}: ${delay}ms"
+            return getString(R.string.silco_ping_result, p.remarks, delay)
         }
-        return "پینگ ${p.remarks}: جواب نداد"
+        return getString(R.string.silco_ping_no_answer, p.remarks)
     }
 
     private suspend fun lastConnection(start: () -> Unit): String {
         val guid = MmkvManager.decodeSettingsString(KEY_LAST_GUID)
-            ?: MmkvManager.getSelectServer() ?: return "اتصال قبلی ثبت نشده."
-        val p = MmkvManager.decodeServerConfig(guid) ?: return "سرور قبلی دیگر نیست."
-        val ping = MmkvManager.decodeSettingsLong(KEY_LAST_PING, -1)
+            ?: MmkvManager.getSelectServer() ?: return getString(R.string.silco_last_none)
+        val p = MmkvManager.decodeServerConfig(guid) ?: return getString(R.string.silco_last_gone)
         MmkvManager.setSelectServer(guid)
-        withContext(Dispatchers.Main) { start() }
-        return "اتصال قبلی برگشت: ${p.remarks}" + if (ping > 0) " — آخرین پینگ ${ping}ms" else ""
+        // No claim without through-core proof (same gate as every lane).
+        val corePing = SilcoConnect.startCoreAndProve(this, start, timeoutMs = 30_000)
+            ?: return getString(R.string.silco_auto_no_answer)
+        MmkvManager.encodeSettings(KEY_LAST_PING, corePing)
+        return getString(R.string.silco_last_restored, p.remarks) +
+            getString(R.string.silco_last_ping_suffix, corePing)
     }
 
 
@@ -337,8 +408,8 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         val results = candidates.map { ip ->
             ip to SpeedtestManager.socketConnectTime(ip, 443, 1500)
         }.filter { it.second > 0 }.sortedBy { it.second }.take(5)
-        if (results.isEmpty()) return "آی‌پی تمیزی جواب نداد؛ دوباره تلاش کن."
-        return "بهترین آی‌پی‌های تمیز:\n" + results.joinToString("\n") { "${it.first} — ${it.second}ms" }
+        if (results.isEmpty()) return getString(R.string.silco_ipscan_none)
+        return getString(R.string.silco_ipscan_best, results.joinToString("\n") { "${it.first} — ${it.second}ms" })
     }
 
     /** MahsaNG-style DNS latency test: real UDP query time per resolver. */
@@ -364,30 +435,32 @@ class SilcoExtrasActivity : BaseComponentActivity() {
             } catch (e: Exception) { false }
             dns to if (ok) System.currentTimeMillis() - t0 else -1L
         }.filter { it.second > 0 }.sortedBy { it.second }
-        if (results.isEmpty()) return "هیچ DNSی جواب نداد."
-        return "تأخیر DNS:\n" + results.joinToString("\n") { "${it.first} — ${it.second}ms" }
+        if (results.isEmpty()) return getString(R.string.silco_dns_none)
+        return getString(R.string.silco_dns_latency, results.joinToString("\n") { "${it.first} — ${it.second}ms" })
     }
 
 
     private fun base64Tool(input: String, encode: Boolean): String {
-        val text = input.trim(); if (text.isEmpty()) return "متن خالی است"
+        val text = input.trim(); if (text.isEmpty()) return getString(R.string.silco_text_empty)
         return if (encode) android.util.Base64.encodeToString(text.toByteArray(), android.util.Base64.NO_WRAP)
         else runCatching { String(android.util.Base64.decode(text, android.util.Base64.DEFAULT)) }
-            .getOrElse { "دیکود نشد: ${it.message}" }
+            .getOrElse { getString(R.string.silco_decode_failed, it.message) }
     }
 
     private fun portCheck(input: String): String {
         val host = input.trim().ifEmpty { "1.1.1.1" }
         val ports = listOf(80, 443, 53, 8080, 8443, 2053, 2083, 2087, 2096, 8880)
         val open = ports.filter { SpeedtestManager.socketConnectTime(host, it, 1200) > 0 }
-        return if (open.isEmpty()) "$host: هیچ پورتی جواب نداد" else "$host پورت‌های باز: ${open.joinToString()}"
+        return if (open.isEmpty()) getString(R.string.silco_port_none, host)
+        else getString(R.string.silco_port_open, host, open.joinToString())
     }
 
     private fun domainCheck(): String {
         val sites = listOf("google.com", "youtube.com", "telegram.org", "instagram.com", "github.com", "cloudflare.com")
         return sites.joinToString("\n") { site ->
             val ms = SpeedtestManager.socketConnectTime(site, 443, 2000)
-            if (ms > 0) "$site — در دسترس ($ms ms)" else "$site — در دسترس نیست"
+            if (ms > 0) getString(R.string.silco_domain_reachable, site, ms)
+            else getString(R.string.silco_domain_unreachable, site)
         }
     }
 
@@ -395,7 +468,8 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         val hosts = listOf("speed.cloudflare.com", "www.cloudflare.com", "cdn.cloudflare.net", "workers.dev", "pages.dev")
         return hosts.joinToString("\n") { host ->
             val ms = SpeedtestManager.socketConnectTime(host, 443, 2000)
-            if (ms > 0) "$host — جواب داد ($ms ms)" else "$host — جواب نداد"
+            if (ms > 0) getString(R.string.silco_host_answered, host, ms)
+            else getString(R.string.silco_host_no_answer, host)
         }
     }
 
@@ -404,9 +478,9 @@ class SilcoExtrasActivity : BaseComponentActivity() {
     private fun vlessModifier(input: String): String {
         val lines = input.lines().map { it.trim() }.filter { it.isNotEmpty() }
         val config = lines.firstOrNull { it.startsWith("vless://") || it.startsWith("trojan://") }
-            ?: return "کانفیگ vless/trojan در خط اول بگذار و آی‌پی‌ها را خط‌های بعدی."
+            ?: return getString(R.string.silco_vless_hint)
         val ips = lines.drop(1)
-        if (ips.isEmpty()) return "آی‌پی تمیز را خط‌های بعدی بگذار."
+        if (ips.isEmpty()) return getString(R.string.silco_vless_ips_hint)
         return ips.joinToString("\n") { ip ->
             config.replace(Regex("@[^:/]+"), "@$ip")
         }
@@ -415,24 +489,26 @@ class SilcoExtrasActivity : BaseComponentActivity() {
     private fun extractConfigs(input: String): String {
         val found = Regex("(vless|vmess|ss|trojan|hysteria2|hy2)://[^\\s\"'<>]+")
             .findAll(input).map { it.value }.distinct().toList()
-        if (found.isEmpty()) return "کانفیگی در متن پیدا نشد."
+        if (found.isEmpty()) return getString(R.string.silco_extract_none)
         val (count, _) = com.v2ray.ang.handler.AngConfigManager
             .importBatchConfig(found.joinToString("\n"), "", true)
-        return "${found.size} کانفیگ پیدا شد، $count تا وارد شد."
+        LogUtil.i(AppConfig.TAG, "SilcoExtras: extracted ${found.size} configs, imported $count")
+        DataChangeBus.notify(DataChangeBus.Reason.SERVERS)
+        return getString(R.string.silco_extract_done, found.size, count)
     }
 
     private fun downloadFile(input: String): String {
-        val url = input.trim(); if (!url.startsWith("http")) return "لینک دانلود را وارد کن."
+        val url = input.trim(); if (!url.startsWith("http")) return getString(R.string.silco_download_hint)
         val name = url.substringAfterLast('/').substringBefore('?').ifEmpty { "silco-download" }
         val dir = android.os.Environment.getExternalStoragePublicDirectory(
             android.os.Environment.DIRECTORY_DOWNLOADS)
         val file = java.io.File(dir, name)
         val client = okhttp3.OkHttpClient()
         client.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { res ->
-            if (!res.isSuccessful) return "دانلود نشد: ${res.code}"
+            if (!res.isSuccessful) return getString(R.string.silco_download_failed, res.code)
             file.outputStream().use { out -> res.body?.byteStream()?.copyTo(out) }
         }
-        return "دانلود شد: ${file.absolutePath} (${file.length() / 1024} KB)"
+        return getString(R.string.silco_download_done, file.absolutePath, file.length() / 1024)
     }
 
     private fun locationFinder(input: String): String {
@@ -441,17 +517,25 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         val body = client.newCall(okhttp3.Request.Builder()
             .url("http://ip-api.com/json/$ip?fields=country,city,isp,query").build())
             .execute().use { it.body?.string().orEmpty() }
-        return body.ifEmpty { "لوکیشن پیدا نشد" }
+        return body.ifEmpty { getString(R.string.silco_location_none) }
     }
 
     private fun selfTest(): String {
         val checks = mutableListOf<String>()
-        checks += "هسته: " + runCatching {
-            com.v2ray.ang.core.CoreNativeManager.initCoreEnv(this)
-            "آماده"
-        }.getOrElse { "خطا ${it.message}" }
+        checks += getString(R.string.silco_selftest_core, runCatching {
+            if (com.v2ray.ang.core.CoreNativeManager.initCoreEnv(this)) {
+                getString(R.string.silco_selftest_ready)
+            } else {
+                getString(R.string.silco_selftest_error, "native core unavailable")
+            }
+        }.getOrElse { getString(R.string.silco_selftest_error, it.message) })
         checks += "DNS: " + dnsLatency().lines().firstOrNull().orEmpty()
-        checks += "اینترنت: " + if (SpeedtestManager.socketConnectTime("1.1.1.1", 443, 2000) > 0) "وصل" else "قطع"
+        checks += getString(
+            R.string.silco_selftest_internet,
+            if (SpeedtestManager.socketConnectTime("1.1.1.1", 443, 2000) > 0)
+                getString(R.string.silco_selftest_connected)
+            else getString(R.string.silco_selftest_disconnected)
+        )
         return checks.joinToString("\n")
     }
 

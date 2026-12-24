@@ -53,7 +53,10 @@ class CoreTestService : Service() {
      */
     override fun onCreate() {
         super.onCreate()
-        CoreNativeManager.initCoreEnv(this)
+        // Guarded: a missing native core must not kill the :tasks process here,
+        // or the UI never receives FINISH/CANCEL and "Testing" sticks forever.
+        runCatching { CoreNativeManager.initCoreEnv(this) }
+            .onFailure { LogUtil.e(AppConfig.TAG, "CoreTestService: core init failed", it) }
     }
 
     /**
@@ -70,8 +73,8 @@ class CoreTestService : Service() {
      */
     override fun onDestroy() {
         LogUtil.i(AppConfig.TAG, "CoreTestService is being destroyed, cancelling ${activeWorkers.size} active workers")
-        cancelWorkers()
-        NotificationHelper.stopForeground(this)
+        runCatching { cancelWorkers() }
+        runCatching { NotificationHelper.stopForeground(this) }
         super.onDestroy()
     }
 
@@ -83,28 +86,42 @@ class CoreTestService : Service() {
      * @return The start mode.
      */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        NotificationHelper.startForeground(
-            this,
-            NotificationChannelType.CORE_TEST,
-            getString(R.string.app_name),
-            getString(R.string.title_real_ping_all_server),
-            cancelAction
-        )
-        val message = intent?.serializable<TestServiceMessage>("content")
-        if (message == null) {
-            stopSelf(startId)
-            return START_NOT_STICKY
-        }
-
-        when (message.key) {
-            AppConfig.MSG_MEASURE_CONFIG_START -> handleMeasureStart(
-                message, startId, intent.getStringExtra(MessageHelper.EXTRA_REQUEST_ID).orEmpty()
+        val requestId = intent?.getStringExtra(MessageHelper.EXTRA_REQUEST_ID).orEmpty()
+        try {
+            NotificationHelper.startForeground(
+                this,
+                NotificationChannelType.CORE_TEST,
+                getString(R.string.app_name),
+                getString(R.string.title_real_ping_all_server),
+                cancelAction
             )
-
-            AppConfig.MSG_MEASURE_CONFIG_CANCEL -> handleMeasureCancel()
-            else -> {
-                NotificationHelper.stopForeground(this); stopSelf(startId)
+            val message = intent?.serializable<TestServiceMessage>("content")
+            if (message == null) {
+                if (requestId.isNotEmpty()) {
+                    MessageHelper.sendMsg2UI(this, AppConfig.MSG_MEASURE_CONFIG_CANCEL, "", requestId)
+                }
+                stopSelf(startId)
+                return START_NOT_STICKY
             }
+
+            when (message.key) {
+                AppConfig.MSG_MEASURE_CONFIG_START -> handleMeasureStart(message, startId, requestId)
+
+                AppConfig.MSG_MEASURE_CONFIG_CANCEL -> handleMeasureCancel()
+                else -> {
+                    NotificationHelper.stopForeground(this); stopSelf(startId)
+                }
+            }
+        } catch (t: Throwable) {
+            // Always answer the UI, even on native/FGS failure, so testing ends.
+            LogUtil.e(AppConfig.TAG, "CoreTestService: start failed", t)
+            if (requestId.isNotEmpty()) {
+                runCatching {
+                    MessageHelper.sendMsg2UI(this, AppConfig.MSG_MEASURE_CONFIG_CANCEL, "", requestId)
+                }
+            }
+            runCatching { NotificationHelper.stopForeground(this) }
+            stopSelf(startId)
         }
         return START_NOT_STICKY
     }
@@ -131,7 +148,17 @@ class CoreTestService : Service() {
                 }
             )
             activeWorkers[worker] = requestId
-            worker.start()
+            try {
+                worker.start()
+            } catch (t: Throwable) {
+                LogUtil.e(AppConfig.TAG, "CoreTestService: worker start failed", t)
+                activeWorkers.remove(worker)
+                MessageHelper.sendMsg2UI(this, AppConfig.MSG_MEASURE_CONFIG_CANCEL, "", requestId)
+                if (activeWorkers.isEmpty()) {
+                    runCatching { NotificationHelper.stopForeground(this) }
+                    stopSelf(startId)
+                }
+            }
         } else {
             MessageHelper.sendMsg2UI(this, AppConfig.MSG_MEASURE_CONFIG_CANCEL, "", requestId)
             NotificationHelper.stopForeground(this)

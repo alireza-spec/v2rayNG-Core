@@ -71,11 +71,19 @@ class CoreVpnService : VpnService(), ServiceControl {
         }
 
         unlockStart()
-        NotificationManager.cancelNotification()
+        runCatching { NotificationManager.cancelNotification() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        NotificationManager.ensureForeground()
+        // Foreground first (FGS contract), but a notification/native failure here
+        // must stop this service cleanly instead of crashing the daemon process.
+        try {
+            NotificationManager.ensureForeground()
+        } catch (t: Throwable) {
+            LogUtil.e(AppConfig.TAG, "StartCore-VPN: ensureForeground failed", t)
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         // Always-on VPN restarts from OS deliver intent.action == SERVICE_INTERFACE or null intent.
         // Reset any stuck start lock left by a killed process to allow setupVpnService() to run.
         val isSystemVpnStart = intent == null || intent.action == SERVICE_INTERFACE
@@ -87,13 +95,26 @@ class CoreVpnService : VpnService(), ServiceControl {
             return START_NOT_STICKY
         }
         LogUtil.i(AppConfig.TAG, "StartCore-VPN: Service command received, systemVpnStart=$isSystemVpnStart")
-        if (!setupVpnService()) {
+        val setupOk = try {
+            setupVpnService()
+        } catch (t: Throwable) {
+            // e.g. UnsatisfiedLinkError from a missing tun2socks/core library.
+            LogUtil.e(AppConfig.TAG, "StartCore-VPN: setup failed", t)
+            false
+        }
+        if (!setupOk) {
             unlockStart()
             // Stop service if setup fails to avoid infinite restart loops (START_STICKY)
             stopSelf()
             return START_NOT_STICKY
         }
-        startService()
+        try {
+            startService()
+        } catch (t: Throwable) {
+            LogUtil.e(AppConfig.TAG, "StartCore-VPN: startService failed", t)
+            runCatching { stopAllService() }
+            return START_NOT_STICKY
+        }
         return START_STICKY
     }
 
@@ -303,6 +324,19 @@ class CoreVpnService : VpnService(), ServiceControl {
      * Starts the tun2socks process with the appropriate parameters.
      */
     private fun runTun2socks() {
+        if (SettingsManager.isUsingHevTun() && !TProxyService.isLibraryLoaded) {
+            // Graceful degradation, never a crash: without libhev-socks5-tunnel.so
+            // turn HEV off so launchCore passes the TUN fd to Xray's own TUN
+            // inbound (tunFd is zeroed only while HEV is enabled).
+            LogUtil.e(
+                AppConfig.TAG,
+                "StartCore-VPN: HEV library missing, falling back to Xray TUN",
+                TProxyService.loadError ?: IllegalStateException("libhev-socks5-tunnel.so unavailable")
+            )
+            runCatching { MmkvManager.encodeSettings(AppConfig.PREF_USE_HEV_TUNNEL, false) }
+            tun2SocksService = null
+            return
+        }
         if (SettingsManager.isUsingHevTun()) {
             tun2SocksService = TProxyService(
                 context = applicationContext,
@@ -314,7 +348,12 @@ class CoreVpnService : VpnService(), ServiceControl {
             tun2SocksService = null
         }
 
-        tun2SocksService?.startTun2Socks()
+        try {
+            tun2SocksService?.startTun2Socks()
+        } catch (t: Throwable) {
+            LogUtil.e(AppConfig.TAG, "StartCore-VPN: tun2socks start failed", t)
+            tun2SocksService = null
+        }
     }
 
     private fun stopAllService(isForced: Boolean = true) {
@@ -325,12 +364,13 @@ class CoreVpnService : VpnService(), ServiceControl {
         unlockStart()
         isRunning = false
 
-        tun2SocksService?.stopTun2Socks()
+        runCatching { tun2SocksService?.stopTun2Socks() }
         tun2SocksService = null
 
-        RootLanSharing.stopClientSharing(this)
+        runCatching { RootLanSharing.stopClientSharing(this) }
 
-        CoreServiceManager.stopCoreLoop()
+        runCatching { CoreServiceManager.stopCoreLoop() }
+            .onFailure { LogUtil.e(AppConfig.TAG, "StartCore-VPN: stopCoreLoop failed", it) }
 
         if (isForced) {
             //stopSelf has to be called ahead of mInterface.close(). otherwise v2ray core cannot be stooped

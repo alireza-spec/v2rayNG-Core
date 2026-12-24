@@ -28,9 +28,9 @@ object LauncherManager {
         }
         try {
             startContextService(context)
-        } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "LauncherManager: ${e.message}", e)
-            context.toast(e.message ?: e.javaClass.simpleName)
+        } catch (t: Throwable) {
+            LogUtil.e(AppConfig.TAG, "LauncherManager: ${t.message}", t)
+            runCatching { context.toast(t.message ?: t.javaClass.simpleName) }
             return false
         }
         return true
@@ -45,9 +45,10 @@ object LauncherManager {
 
         try {
             startContextService(context)
-        } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "LauncherManager: ${e.message}", e)
-            context.toast(e.message ?: e.javaClass.simpleName)
+        } catch (t: Throwable) {
+            // Connect must never crash the UI process, whatever the native/MMKV layer throws.
+            LogUtil.e(AppConfig.TAG, "LauncherManager: ${t.message}", t)
+            runCatching { context.toast(t.message ?: t.javaClass.simpleName) }
         }
     }
 

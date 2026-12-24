@@ -20,97 +20,120 @@ jobs:
     runs-on: ubuntu-latest
     env:
       NDK_VERSION: '30.0.16248370'
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-        with:
-          submodules: 'recursive'
-          fetch-depth: '0'
-          persist-credentials: false
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          log-accepted-android-sdk-licenses: false
-          cmdline-tools-version: '14742923'
-          packages: 'platforms;android-37.1 build-tools;37.0.0 platform-tools'
-      - name: Install NDK
-        run: |
-          echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            --channel=0 \
-            --install "ndk;$NDK_VERSION"
-          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> $GITHUB_ENV
-      - name: Restore cached libhevtun
-        id: cache-libhevtun-restore
-        uses: actions/cache/restore@v6
-        with:
-          path: ${{ github.workspace }}/libs
-          key: libhevtun-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/hev-socks5-tunnel/HEAD') }}-${{ hashFiles('compile-hevtun.sh') }}
-      - name: Build libhevtun
-        if: steps.cache-libhevtun-restore.outputs.cache-hit != 'true'
-        run: |
-          bash compile-hevtun.sh
-      - name: Save libhevtun
-        if: steps.cache-libhevtun-restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: ${{ github.workspace }}/libs
-          key: libhevtun-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/hev-socks5-tunnel/HEAD') }}-${{ hashFiles('compile-hevtun.sh') }}
-      - name: Setup Java JDK
-        uses: actions/setup-java@v5
-        with:
-          java-version: '21'
-          distribution: 'temurin'
-          cache: gradle
-      - name: Install Android SDK packages
-        run: |
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.1" "build-tools;37.0.0" "platform-tools"
-      - name: Setup Go
-        uses: actions/setup-go@v6
-        with:
-          go-version-file: AndroidLibXrayLite/go.mod
-      - name: Build libv2ray.aar with gomobile
-        run: |
-          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261117202452-47699113848a
-          go install golang.org/x/mobile/cmd/gobind@v0.0.0-20261117202452-47699113848a
-          export PATH="$PATH:$(go env GOPATH)/bin"
-          export ANDROID_NDK_HOME="$NDK_HOME"
-          gomobile init
-          mkdir -p V2rayNG/app/libs
-          cd AndroidLibXrayLite
-          gomobile bind -v -ldflags=-checklinkname=0 -target=android -androidapi=24 -o ../V2rayNG/app/libs/libv2ray.aar .
-          ls -lh ../V2rayNG/app/libs/
-      - name: Build debug APKs (debug signing, no secrets)
-        run: |
-          cd ${{ github.workspace }}/V2rayNG
-          ./gradlew assemblePlaystoreDebug
-      - name: List built APKs
-        run: |
-          find ${{ github.workspace }}/V2rayNG/app/build/outputs/apk -name "*.apk" -type f -exec ls -lh {} \;
-      - name: Upload APKs as artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: SilcoNG-APKs
-          path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/**/*.apk
-          retention-days: 30
 
-  release:
-    needs: build
-    runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
-    permissions:
-      contents: write
     steps:
-      - name: Download artifacts
-        uses: actions/download-artifact@v8
-        with:
-          name: SilcoNG-APKs
-          path: release
-      - name: List release files
-        run: |
-          find release -type f -exec ls -lh {} \;
-      - name: Upload APKs to release
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ inputs.release_tag }}
-          files: release/**/*.apk
-          prerelease: false
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        submodules: 'recursive'
+        fetch-depth: '0'
+        persist-credentials: false
+
+    - name: Setup Android SDK
+      uses: android-actions/setup-android@v4
+      with:
+        log-accepted-android-sdk-licenses: false
+        cmdline-tools-version: '14742923'
+        packages: 'platforms;android-37.1 build-tools;37.0.0 platform-tools'
+
+    - name: Install NDK
+      run: |
+        echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+          --channel=0 \
+          --install "ndk;$NDK_VERSION"
+        echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> $GITHUB_ENV
+
+    - name: Restore cached libhevtun
+      id: cache-libhevtun-restore
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ github.workspace }}/libs
+        key: libhevtun-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/hev-socks5-tunnel/HEAD') }}-${{ hashFiles('compile-hevtun.sh') }}
+
+    - name: Build libhevtun
+      if: steps.cache-libhevtun-restore.outputs.cache-hit != 'true'
+      run: |
+        bash compile-hevtun.sh
+
+    - name: Save libhevtun
+      if: steps.cache-libhevtun-restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ github.workspace }}/libs
+        key: libhevtun-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/hev-socks5-tunnel/HEAD') }}-${{ hashFiles('compile-hevtun.sh') }}
+
+    - name: Copy libhevtun
+      run: |
+        mkdir -p ${{ github.workspace }}/V2rayNG/app/libs
+        cp -r ${{ github.workspace }}/libs/. ${{ github.workspace }}/V2rayNG/app/libs/
+        find ${{ github.workspace }}/V2rayNG/app/libs -type f | sort
+
+    - name: Setup Go
+      uses: actions/setup-go@v6
+      with:
+        go-version-file: AndroidLibXrayLite/go.mod
+
+    - name: Build libv2ray.aar with gomobile
+      run: |
+        go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261117202452-47699113848a
+        export PATH="$PATH:$(go env GOPATH)/bin"
+        export ANDROID_NDK_HOME="$NDK_HOME"
+        cd AndroidLibXrayLite
+        gomobile init
+        mkdir -p assets data && bash gen_assets.sh download && cp -v data/*.dat assets/ || true
+        go mod tidy
+        gomobile bind -v -androidapi 24 -trimpath -ldflags='-s -w -buildid= -checklinkname=0' -o ../V2rayNG/app/libs/libv2ray.aar ./
+
+    - name: Setup Java
+      uses: actions/setup-java@v6
+      with:
+        distribution: 'temurin'
+        java-version: '21'
+
+    - name: Build SilcoNG APK
+      run: |
+        cd ${{ github.workspace }}/V2rayNG
+        echo "sdk.dir=${ANDROID_HOME}" > local.properties
+        chmod 755 gradlew
+        ./gradlew assemblePlaystoreDebug -PNDK_VERSION="$NDK_VERSION"
+
+    - name: Verify native libraries inside APKs
+      run: |
+        fail=0
+        for apk in ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/debug/*.apk; do
+          echo "== $apk"
+          listing=$(unzip -l "$apk")
+          for lib in libgojni.so libhev-socks5-tunnel.so libhevsockstun.so; do
+            if echo "$listing" | grep -q "$lib"; then
+              echo "OK $lib"
+            else
+              echo "::error::$lib missing in $apk"
+              fail=1
+            fi
+          done
+        done
+        exit $fail
+
+    - name: Upload APK artifacts
+      uses: actions/upload-artifact@v7
+      if: ${{ success() }}
+      with:
+        name: SilcoNG-APKs
+        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/debug/*.apk
+
+    - name: Publish SilcoNG release
+      if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+      uses: softprops/action-gh-release@v2
+      with:
+        tag_name: ${{ inputs.release_tag || github.ref_name }}
+        name: SilcoNG ${{ inputs.release_tag || github.ref_name }}
+        body: |
+          # SilcoNG ${{ inputs.release_tag || github.ref_name }}
+
+          رفع کرش و وصل‌نشدن نسخه قبل (کتابخانه tun2socks داخل APK نبود)، سایفون واقعی مثل V2rayAG، ثبت‌نام واقعی WARP، بخش‌های جدا در سایدبار: WARP، CDN، Psiphon، ابزارها و سرورهای اضطراری Silco Emergency، وارد کردن ساب از لینک‌ها و ساخت پروفایل، و منوی اتصال وقتی کانفیگی انتخاب نشده (وارد کردن سرور، وارد کردن ساب، اتصال سایفون، اتصال وارپ).
+
+          برای بیشتر گوشی‌ها نسخه arm64-v8a را نصب کنید. اگر نصب روی نسخه قبلی رد شد، اول نسخه قبلی را حذف کنید.
+
+          SilcoNG بر پایه v2rayNG ساخته 2dust است و تحت مجوز GPL-3.0 منتشر می‌شود.
+        files: |
+          ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/debug/*.apk

@@ -418,7 +418,7 @@ class MainViewModel(
             MainAction.ImportConfigLocal,
             is MainAction.ImportManually,
             MainAction.RestartService,
-            MainAction.LocateSelectedServer,
+            MainAction.LocateSelectedServer, MainAction.ImportSubscriptionLinks, MainAction.ConnectPsiphon, MainAction.ConnectWarp, MainAction.DisconnectSilco,
             is MainAction.EditServer -> {
                 // Handled by Activity via its onAction lambda
             }

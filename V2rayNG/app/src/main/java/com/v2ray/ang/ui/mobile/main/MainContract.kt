@@ -64,6 +64,8 @@ sealed interface MainAction {
 
     data class SelectGroup(val groupId: String) : MainAction
     data class ReorderGroups(val orderedGroupIds: List<String>) : MainAction
+    data class DeleteSubscription(val groupId: String) : MainAction
+    data class EditSubscription(val groupId: String, val remarks: String, val url: String) : MainAction
     data class SelectServer(val guid: String) : MainAction
     data class RemoveServer(val guid: String) : MainAction
     data class EditServer(val guid: String, val profile: ProfileItem) : MainAction

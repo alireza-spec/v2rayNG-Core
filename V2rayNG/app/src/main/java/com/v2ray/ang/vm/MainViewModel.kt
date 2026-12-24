@@ -391,6 +391,8 @@ class MainViewModel(
             MainAction.ExportAll -> exportAllAsync()
             is MainAction.SelectGroup -> subscriptionIdChanged(action.groupId)
             is MainAction.ReorderGroups -> reorderGroups(action.orderedGroupIds)
+            is MainAction.DeleteSubscription -> deleteSubscription(action.groupId)
+            is MainAction.EditSubscription -> editSubscription(action)
             is MainAction.SelectServer -> updateSelectedGuid(action.guid)
             is MainAction.RemoveServer -> removeServerAndRefresh(action.guid)
             is MainAction.Search -> filterConfig(action.query)
@@ -852,6 +854,41 @@ class MainViewModel(
                 throw cancelled
             } catch (error: Exception) {
                 LogUtil.e(AppConfig.TAG, "Failed to persist subscription tab order", error)
+            }
+        }
+    }
+
+    /** Deletes a subscription from the tab long-hold menu, then refreshes the tabs. */
+    private fun deleteSubscription(groupId: String) {
+        if (groupId.isEmpty() || groupId == AppConfig.DEFAULT_SUBSCRIPTION_ID) return
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                com.v2ray.ang.handler.SettingsManager.removeSubscriptionWithDefault(groupId)
+                com.v2ray.ang.handler.SettingsChangeManager.makeSetupGroupTab()
+                setupGroupTab(forceRefresh = true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                LogUtil.e(AppConfig.TAG, "Failed to delete subscription: $groupId", error)
+            }
+        }
+    }
+
+    /** Saves name/link edits from the tab long-hold menu and refreshes the tabs. */
+    private fun editSubscription(action: MainAction.EditSubscription) {
+        if (action.groupId.isEmpty() || action.groupId == AppConfig.DEFAULT_SUBSCRIPTION_ID) return
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                val current = MmkvManager.decodeSubscription(action.groupId) ?: return@launch
+                current.remarks = action.remarks
+                current.url = action.url
+                MmkvManager.encodeSubscription(action.groupId, current)
+                com.v2ray.ang.handler.SettingsChangeManager.makeSetupGroupTab()
+                setupGroupTab(forceRefresh = true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                LogUtil.e(AppConfig.TAG, "Failed to edit subscription: ${action.groupId}", error)
             }
         }
     }

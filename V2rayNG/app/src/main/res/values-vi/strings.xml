@@ -673,4 +673,7 @@
     <string name="silco_warp_settings">Cài đặt Warp</string>
     <string name="silco_import_emergency">Nhập máy chủ khẩn cấp</string>
     <string name="silco_reset_default">Đặt lại về mặc định</string>
+    <string name="silco_sub_delete_title">Xóa đăng ký?</string>
+    <string name="silco_sub_delete_message">Xóa "%1$s" và tất cả máy chủ của nó?</string>
+    <string name="silco_sub_edit_title">Chỉnh sửa đăng ký</string>
 </resources>

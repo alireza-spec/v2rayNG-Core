@@ -677,4 +677,7 @@
     <string name="silco_warp_settings">Warp parametrləri</string>
     <string name="silco_import_emergency">Təcili serverləri idxal et</string>
     <string name="silco_reset_default">Standarta qaytar</string>
+    <string name="silco_sub_delete_title">Abunəlik silinsin?</string>
+    <string name="silco_sub_delete_message">"%1$s" və bütün serverləri silinsin?</string>
+    <string name="silco_sub_edit_title">Abunəliyi redaktə et</string>
 </resources>

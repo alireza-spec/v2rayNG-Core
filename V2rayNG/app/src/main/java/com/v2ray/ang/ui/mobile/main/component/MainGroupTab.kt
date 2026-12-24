@@ -21,7 +21,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +35,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.changedToUpOrCanceled
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -46,10 +57,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.R
 import com.v2ray.ang.dto.GroupMapItem
+import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.dto.entities.ServersCache
 import com.v2ray.ang.vm.MainViewModel
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
@@ -79,6 +94,8 @@ fun GroupTabBar(
     mainViewModel: MainViewModel,
     onTabClick: (String) -> Unit,
     onReorder: (List<String>) -> Unit,
+    onDeleteSubscription: (String) -> Unit,
+    onEditSubscription: (String, String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
@@ -88,6 +105,9 @@ fun GroupTabBar(
     // Local order while dragging; committed through onReorder when the drag ends.
     var visualGroups by remember { mutableStateOf(groups) }
     var dragging by remember { mutableStateOf(false) }
+    var menuGroup by remember { mutableStateOf<GroupMapItem?>(null) }
+    var deleteGroup by remember { mutableStateOf<GroupMapItem?>(null) }
+    var editGroup by remember { mutableStateOf<GroupMapItem?>(null) }
     LaunchedEffect(groups, dragging) {
         if (!dragging) visualGroups = groups
     }
@@ -184,6 +204,13 @@ fun GroupTabBar(
                                     if (pinned) {
                                         Modifier
                                     } else {
+                                        Modifier.longHoldObserver { menuGroup = group }
+                                    }
+                                )
+                                .then(
+                                    if (pinned) {
+                                        Modifier
+                                    } else {
                                         Modifier.longPressDraggableHandle(
                                             onDragStarted = {
                                                 dragging = true
@@ -206,6 +233,120 @@ fun GroupTabBar(
                 }
             }
         }
+    }
+
+    menuGroup?.let { group ->
+        AlertDialog(
+            onDismissRequest = { menuGroup = null },
+            title = { Text(group.remarks) },
+            text = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        menuGroup = null
+                        editGroup = group
+                    }) { Text(stringResource(R.string.action_edit)) }
+                    TextButton(onClick = {
+                        menuGroup = null
+                        deleteGroup = group
+                    }) {
+                        Icon(
+                            painterResource(R.drawable.ic_delete_24dp),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.height(18.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            stringResource(R.string.action_delete),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { menuGroup = null }) {
+                    Text(stringResource(R.string.silco_cancel))
+                }
+            }
+        )
+    }
+
+    deleteGroup?.let { group ->
+        AlertDialog(
+            onDismissRequest = { deleteGroup = null },
+            title = { Text(stringResource(R.string.silco_sub_delete_title)) },
+            text = { Text(stringResource(R.string.silco_sub_delete_message, group.remarks)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteGroup = null
+                    onDeleteSubscription(group.id)
+                }) {
+                    Icon(
+                        painterResource(R.drawable.ic_delete_24dp),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.height(18.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        stringResource(R.string.action_delete),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteGroup = null }) {
+                    Text(stringResource(R.string.silco_cancel))
+                }
+            }
+        )
+    }
+
+    editGroup?.let { group ->
+        val currentUrl = remember(group.id) {
+            MmkvManager.decodeSubscription(group.id)?.url.orEmpty()
+        }
+        var name by remember(group.id) { mutableStateOf(group.remarks) }
+        var link by remember(group.id) { mutableStateOf(currentUrl) }
+        AlertDialog(
+            onDismissRequest = { editGroup = null },
+            title = { Text(stringResource(R.string.silco_sub_edit_title)) },
+            text = {
+                androidx.compose.foundation.layout.Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text(stringResource(R.string.silco_sub_name)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = link,
+                        onValueChange = { link = it },
+                        label = { Text(stringResource(R.string.silco_sub_link)) },
+                        singleLine = false,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = name.isNotBlank(),
+                    onClick = {
+                        editGroup = null
+                        onEditSubscription(group.id, name.trim(), link.trim())
+                    }
+                ) { Text(stringResource(R.string.acc_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { editGroup = null }) {
+                    Text(stringResource(R.string.silco_cancel))
+                }
+            }
+        )
     }
 }
 
@@ -268,3 +409,49 @@ private fun GroupTabItem(
         }
     }
 }
+
+/**
+ * Fires [onLongHold] when the tab is held still for more than 3 seconds.
+ * Observes in the initial pass without consuming, so the long-press drag
+ * reorder handle keeps working; moving beyond touch slop cancels the hold.
+ */
+private fun Modifier.longHoldObserver(onLongHold: () -> Unit): Modifier =
+    pointerInput(Unit) {
+        val slop = viewConfiguration.touchSlop
+        awaitPointerEventScope {
+            while (true) {
+                val downEvent = awaitPointerEvent(PointerEventPass.Initial)
+                val down = downEvent.changes.firstOrNull { it.changedToDown() } ?: continue
+                var totalX = 0f
+                var totalY = 0f
+                var moved = false
+                var fired = false
+                var lastUptime = down.uptimeMillis
+                var pressed = true
+                while (pressed) {
+                    val remaining = 3000L - (lastUptime - down.uptimeMillis)
+                    val event = if (!fired && !moved && remaining > 0) {
+                        withTimeoutOrNull(remaining) { awaitPointerEvent(PointerEventPass.Initial) }
+                    } else {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                    }
+                    if (event == null) {
+                        // Held still for 3 seconds.
+                        fired = true
+                        onLongHold()
+                        continue
+                    }
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: continue
+                    lastUptime = change.uptimeMillis
+                    if (change.changedToUpOrCanceled()) {
+                        pressed = false
+                    } else {
+                        val delta = change.positionChange()
+                        totalX += delta.x
+                        totalY += delta.y
+                        if (abs(totalX) > slop || abs(totalY) > slop) moved = true
+                    }
+                }
+            }
+        }
+    }

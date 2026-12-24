@@ -319,6 +319,12 @@ fun MainScreen(
                                 },
                                 onReorder = { orderedIds ->
                                     onAction(MainAction.ReorderGroups(orderedIds))
+                                },
+                                onDeleteSubscription = { groupId ->
+                                    onAction(MainAction.DeleteSubscription(groupId))
+                                },
+                                onEditSubscription = { groupId, remarks, url ->
+                                    onAction(MainAction.EditSubscription(groupId, remarks, url))
                                 }
                             )
                         }

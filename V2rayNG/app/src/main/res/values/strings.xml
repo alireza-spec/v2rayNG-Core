@@ -677,4 +677,7 @@
     <string name="silco_warp_settings">Warp Settings</string>
     <string name="silco_import_emergency">Import Emergency Servers</string>
     <string name="silco_reset_default">Reset to Default</string>
+    <string name="silco_sub_delete_title">Delete subscription?</string>
+    <string name="silco_sub_delete_message">Delete "%1$s" and all its servers?</string>
+    <string name="silco_sub_edit_title">Edit subscription</string>
 </resources>

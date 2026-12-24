@@ -675,4 +675,7 @@
     <string name="silco_warp_settings">Warp সেটিংস</string>
     <string name="silco_import_emergency">জরুরি সার্ভার আমদানি</string>
     <string name="silco_reset_default">ডিফল্টে রিসেট</string>
+    <string name="silco_sub_delete_title">সাবস্ক্রিপশন মুছবেন?</string>
+    <string name="silco_sub_delete_message">"%1$s" এবং এর সব সার্ভার মুছবেন?</string>
+    <string name="silco_sub_edit_title">সাবস্ক্রিপশন সম্পাদনা</string>
 </resources>

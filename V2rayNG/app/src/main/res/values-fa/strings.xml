@@ -675,4 +675,7 @@
     <string name="silco_warp_settings">تنظیمات وارپ</string>
     <string name="silco_import_emergency">وارد کردن سرورهای اضطراری</string>
     <string name="silco_reset_default">بازنشانی به پیش‌فرض</string>
+    <string name="silco_sub_delete_title">حذف اشتراک؟</string>
+    <string name="silco_sub_delete_message">«%1$s» و همه سرورهایش حذف شوند؟</string>
+    <string name="silco_sub_edit_title">ویرایش اشتراک</string>
 </resources>

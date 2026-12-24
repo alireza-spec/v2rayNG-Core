@@ -679,4 +679,7 @@
     <string name="silco_warp_settings">Настройки Warp</string>
     <string name="silco_import_emergency">Импорт Emergency-серверов</string>
     <string name="silco_reset_default">Сбросить к умолчанию</string>
+    <string name="silco_sub_delete_title">Удалить подписку?</string>
+    <string name="silco_sub_delete_message">Удалить «%1$s» и все её серверы?</string>
+    <string name="silco_sub_edit_title">Изменить подписку</string>
 </resources>

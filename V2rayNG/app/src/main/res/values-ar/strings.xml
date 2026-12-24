@@ -683,4 +683,7 @@
     <string name="silco_warp_settings">إعدادات وارب</string>
     <string name="silco_import_emergency">استيراد خوادم الطوارئ</string>
     <string name="silco_reset_default">إعادة التعيين إلى الافتراضي</string>
+    <string name="silco_sub_delete_title">حذف الاشتراك؟</string>
+    <string name="silco_sub_delete_message">حذف "%1$s" وجميع خوادمه؟</string>
+    <string name="silco_sub_edit_title">تعديل الاشتراك</string>
 </resources>

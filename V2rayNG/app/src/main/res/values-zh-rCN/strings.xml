@@ -673,4 +673,7 @@
     <string name="silco_warp_settings">Warp 设置</string>
     <string name="silco_import_emergency">导入紧急服务器</string>
     <string name="silco_reset_default">重置为默认</string>
+    <string name="silco_sub_delete_title">删除订阅？</string>
+    <string name="silco_sub_delete_message">删除“%1$s”及其所有服务器？</string>
+    <string name="silco_sub_edit_title">编辑订阅</string>
 </resources>

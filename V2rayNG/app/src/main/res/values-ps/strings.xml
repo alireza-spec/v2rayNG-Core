@@ -583,4 +583,7 @@
     <string name="silco_warp_settings">د Warp تنظیمات</string>
     <string name="silco_import_emergency">بیړني سرورونه وارد کړه</string>
     <string name="silco_reset_default">ډیفالټ ته بیا تنظیم</string>
+    <string name="silco_sub_delete_title">ګډون حذف شي؟</string>
+    <string name="silco_sub_delete_message">"%1$s" او ټول سرورونه یې حذف شي؟</string>
+    <string name="silco_sub_edit_title">ګډون سمول</string>
 </resources>

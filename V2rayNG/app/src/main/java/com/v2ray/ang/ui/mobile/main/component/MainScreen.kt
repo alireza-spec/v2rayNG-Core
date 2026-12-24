@@ -264,6 +264,7 @@ fun MainScreen(
                     onSearchToggle = { show: Boolean -> showSearch = show },
                     onMenuClick = { scope.launch { drawerState.open() } },
                     onModesClick = { showModes = true },
+                    connectMode = connectMode,
                     onAction = wrappedOnAction,
                     onMoreMenuAction = { action ->
                         when (action) {

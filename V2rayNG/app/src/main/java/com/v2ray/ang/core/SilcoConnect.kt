@@ -7,6 +7,7 @@ import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -152,6 +153,7 @@ object SilcoConnect {
 
     suspend fun connectWarp(startVpn: () -> Unit): String {
         _status.value = Status(Lane.WARP, connecting = true, message = "در حال اتصال به وارپ…")
+        removeKeylessWarpProfiles()
         val existing = MmkvManager.decodeAllServerList().firstOrNull {
             val p = MmkvManager.decodeServerConfig(it)
             p?.remarks == WARP_REMARKS && !p.secretKey.isNullOrBlank()
@@ -179,9 +181,38 @@ object SilcoConnect {
         }
         MmkvManager.setSelectServer(guid)
         withContext(Dispatchers.Main) { startVpn() }
-        val msg = "اتصال وارپ برقرار شد"
-        _status.value = Status(Lane.WARP, connected = true, message = msg)
+        // Prove real traffic through the core's local SOCKS inbound before
+        // claiming connected; a keyless/broken profile never passes this.
+        val deadline = System.currentTimeMillis() + 45_000
+        while (System.currentTimeMillis() < deadline) {
+            val ping = probeThroughCoreSocks()
+            if (ping != null) {
+                val msg = "اتصال وارپ برقرار شد — پینگ ${ping}ms"
+                _status.value = Status(Lane.WARP, connected = true, message = msg)
+                return msg
+            }
+            delay(2_000)
+        }
+        val msg = "وارپ وصل نشد؛ دوباره تلاش کن."
+        _status.value = Status(Lane.WARP, message = msg)
         return msg
+    }
+
+    /** Real request through the running core (SOCKS inbound) = tunnel proof. */
+    private fun probeThroughCoreSocks(): Long? {
+        val client = OkHttpClient.Builder()
+            .proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", SettingsManager.getSocksPort())))
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .build()
+        return try {
+            val t0 = System.currentTimeMillis()
+            client.newCall(Request.Builder().url("http://cp.cloudflare.com/generate_204").build())
+                .execute().use { if (it.code != 204 && !it.isSuccessful) return null }
+            System.currentTimeMillis() - t0
+        } catch (e: Exception) {
+            null
+        }
     }
 
     fun disconnectWarp(context: Context) {
@@ -413,6 +444,19 @@ object SilcoConnect {
         MmkvManager.decodeSubscriptions()
             .filter { it.subscription.remarks in names || it.subscription.url in urls }
             .forEach { MmkvManager.removeSubscription(it.guid) }
+        removeKeylessWarpProfiles()
+    }
+
+    /** v1.0.0 left a keyless MASQUE "SilcoNG WARP" profile that could never
+     *  connect; delete it so only the real registered WireGuard one remains. */
+    fun removeKeylessWarpProfiles() {
+        MmkvManager.decodeAllServerList()
+            .filter { guid ->
+                val profile = MmkvManager.decodeServerConfig(guid)
+                profile?.remarks == WARP_REMARKS &&
+                    (profile.configType != EConfigType.WIREGUARD || profile.secretKey.isNullOrBlank())
+            }
+            .forEach { MmkvManager.removeServer(it) }
     }
 
     // ── Subscription import helpers ──────────────────────────────────────

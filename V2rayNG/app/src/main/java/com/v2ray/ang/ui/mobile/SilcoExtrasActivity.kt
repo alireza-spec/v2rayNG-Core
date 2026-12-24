@@ -277,25 +277,6 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         return "وصل شد به بهترین سرور: $name — پینگ واقعی ${best.second}ms"
     }
 
-    private suspend fun warpConnect(start: () -> Unit): String {
-        val existing = MmkvManager.decodeAllServerList().firstOrNull {
-            MmkvManager.decodeServerConfig(it)?.remarks == WARP_REMARKS
-        }
-        val guid = existing ?: run {
-            val profile = ProfileItem(configType = EConfigType.MASQUE).apply {
-                remarks = WARP_REMARKS
-                server = "engage.cloudflareclient.com"
-                serverPort = "443"
-                network = "masque"
-                host = "engage.cloudflareclient.com"
-            }
-            MmkvManager.encodeServerConfig("", profile)
-        }
-        MmkvManager.setSelectServer(guid)
-        MmkvManager.encodeSettings(KEY_LAST_GUID, guid)
-        withContext(Dispatchers.Main) { start() }
-        return "حالت WARP (MASQUE) فعال شد."
-    }
 
     private fun ipInfo(): String {
         val info = SpeedtestManager.getRemoteIPInfo()

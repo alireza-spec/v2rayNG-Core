@@ -1,6 +1,7 @@
 package com.v2ray.ang.ui.mobile.main.component
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.heightIn
@@ -27,6 +28,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
+import com.v2ray.ang.core.SilcoConnect
 import com.v2ray.ang.ui.mobile.compose.AppTopBar
 import com.v2ray.ang.ui.mobile.compose.verticalScrollbar
 import com.v2ray.ang.ui.mobile.main.MainAction
@@ -41,6 +43,7 @@ fun MainTopBar(
     onSearchToggle: (Boolean) -> Unit,
     onMenuClick: () -> Unit,
     onModesClick: () -> Unit,
+    connectMode: SilcoConnect.Mode = SilcoConnect.Mode.DEFAULT,
     onAction: (MainAction) -> Unit,
     onMoreMenuAction: (MainMoreMenuAction) -> Unit
 ) {
@@ -76,12 +79,27 @@ fun MainTopBar(
             if (!showSearch) {
                 // SilcoNG modes: bold S logo, no background.
                 IconButton(onClick = onModesClick) {
-                    Text(
-                        text = "S",
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 20.sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "S",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 20.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        when (connectMode) {
+                            SilcoConnect.Mode.PSIPHON -> Text(
+                                text = "Psiphon",
+                                fontSize = 7.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            SilcoConnect.Mode.WARP -> Text(
+                                text = "Warp",
+                                fontSize = 7.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            SilcoConnect.Mode.DEFAULT -> {}
+                        }
+                    }
                 }
                 IconButton(onClick = { onSearchToggle(true) }) {
                     Icon(painterResource(R.drawable.ic_search_24dp), contentDescription = stringResource(R.string.acc_search))

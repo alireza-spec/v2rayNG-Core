@@ -13,6 +13,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.layout.size
+import com.v2ray.ang.util.QRCodeDecoder
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.collectAsState
@@ -79,6 +84,8 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         var pingTimeout by remember { mutableStateOf(MmkvManager.decodeSettingsInt(KEY_PING_TIMEOUT, 1200)) }
         var pingSamples by remember { mutableStateOf(MmkvManager.decodeSettingsInt(KEY_PING_SAMPLES, 1)) }
         val busy = remember { mutableStateOf(false) }
+        var toolInput by remember { mutableStateOf("") }
+        var qrBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
 
         fun run(block: suspend () -> String) {
             if (busy.value) return
@@ -195,6 +202,38 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                             modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_ipscan)) }
                         OutlinedButton(onClick = { run { dnsLatency() } }, enabled = !busy.value,
                             modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_dns)) }
+                        OutlinedTextField(value = toolInput, onValueChange = { toolInput = it },
+                            label = { Text(stringResource(R.string.silco_tool_input)) },
+                            modifier = Modifier.fillMaxWidth())
+                        OutlinedButton(onClick = { run { base64Tool(toolInput, true) } }, enabled = !busy.value,
+                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_b64enc)) }
+                        OutlinedButton(onClick = { run { base64Tool(toolInput, false) } }, enabled = !busy.value,
+                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_b64dec)) }
+                        OutlinedButton(onClick = {
+                            qrBitmap = runCatching { QRCodeDecoder.createQRCode(toolInput, 512) }.getOrNull()
+                            status = if (qrBitmap != null) "QR ساخته شد" else "متن خالی است"
+                        }, enabled = !busy.value, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.silco_tool_qr))
+                        }
+                        qrBitmap?.let { Image(it.asImageBitmap(), null, Modifier.size(220.dp)) }
+                        OutlinedButton(onClick = { run { portCheck(toolInput) } }, enabled = !busy.value,
+                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_port)) }
+                        OutlinedButton(onClick = { run { domainCheck() } }, enabled = !busy.value,
+                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_domain)) }
+                        OutlinedButton(onClick = { run { hostFinder() } }, enabled = !busy.value,
+                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_host)) }
+                        OutlinedButton(onClick = { run { leakTest() } }, enabled = !busy.value,
+                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_leak)) }
+                        OutlinedButton(onClick = { run { vlessModifier(toolInput) } }, enabled = !busy.value,
+                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_vlessmod)) }
+                        OutlinedButton(onClick = { run { extractConfigs(toolInput) } }, enabled = !busy.value,
+                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_extract)) }
+                        OutlinedButton(onClick = { run { downloadFile(toolInput) } }, enabled = !busy.value,
+                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_download)) }
+                        OutlinedButton(onClick = { run { locationFinder(toolInput) } }, enabled = !busy.value,
+                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_location)) }
+                        OutlinedButton(onClick = { run { selfTest() } }, enabled = !busy.value,
+                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_selftest)) }
                     }
                 }
                 if (section == SECTION_EMERGENCY) {
@@ -384,6 +423,93 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         }.filter { it.second > 0 }.sortedBy { it.second }
         if (results.isEmpty()) return "هیچ DNSی جواب نداد."
         return "تأخیر DNS:\n" + results.joinToString("\n") { "${it.first} — ${it.second}ms" }
+    }
+
+
+    private fun base64Tool(input: String, encode: Boolean): String {
+        val text = input.trim(); if (text.isEmpty()) return "متن خالی است"
+        return if (encode) android.util.Base64.encodeToString(text.toByteArray(), android.util.Base64.NO_WRAP)
+        else runCatching { String(android.util.Base64.decode(text, android.util.Base64.DEFAULT)) }
+            .getOrElse { "دیکود نشد: ${it.message}" }
+    }
+
+    private fun portCheck(input: String): String {
+        val host = input.trim().ifEmpty { "1.1.1.1" }
+        val ports = listOf(80, 443, 53, 8080, 8443, 2053, 2083, 2087, 2096, 8880)
+        val open = ports.filter { SpeedtestManager.socketConnectTime(host, it, 1200) > 0 }
+        return if (open.isEmpty()) "$host: هیچ پورتی جواب نداد" else "$host پورت‌های باز: ${open.joinToString()}"
+    }
+
+    private fun domainCheck(): String {
+        val sites = listOf("google.com", "youtube.com", "telegram.org", "instagram.com", "github.com", "cloudflare.com")
+        return sites.joinToString("\n") { site ->
+            val ms = SpeedtestManager.socketConnectTime(site, 443, 2000)
+            if (ms > 0) "$site — در دسترس ($ms ms)" else "$site — در دسترس نیست"
+        }
+    }
+
+    private fun hostFinder(): String {
+        val hosts = listOf("speed.cloudflare.com", "www.cloudflare.com", "cdn.cloudflare.net", "workers.dev", "pages.dev")
+        return hosts.joinToString("\n") { host ->
+            val ms = SpeedtestManager.socketConnectTime(host, 443, 2000)
+            if (ms > 0) "$host — جواب داد ($ms ms)" else "$host — جواب نداد"
+        }
+    }
+
+    private fun leakTest(): String = ipInfo() + "\n" + dnsLatency()
+
+    private fun vlessModifier(input: String): String {
+        val lines = input.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val config = lines.firstOrNull { it.startsWith("vless://") || it.startsWith("trojan://") }
+            ?: return "کانفیگ vless/trojan در خط اول بگذار و آی‌پی‌ها را خط‌های بعدی."
+        val ips = lines.drop(1)
+        if (ips.isEmpty()) return "آی‌پی تمیز را خط‌های بعدی بگذار."
+        return ips.joinToString("\n") { ip ->
+            config.replace(Regex("@[^:/]+"), "@$ip")
+        }
+    }
+
+    private fun extractConfigs(input: String): String {
+        val found = Regex("(vless|vmess|ss|trojan|hysteria2|hy2)://[^\\s\"'<>]+")
+            .findAll(input).map { it.value }.distinct().toList()
+        if (found.isEmpty()) return "کانفیگی در متن پیدا نشد."
+        val (count, _) = com.v2ray.ang.handler.AngConfigManager
+            .importBatchConfig(found.joinToString("\n"), "", true)
+        return "${found.size} کانفیگ پیدا شد، $count تا وارد شد."
+    }
+
+    private fun downloadFile(input: String): String {
+        val url = input.trim(); if (!url.startsWith("http")) return "لینک دانلود را وارد کن."
+        val name = url.substringAfterLast('/').substringBefore('?').ifEmpty { "silco-download" }
+        val dir = android.os.Environment.getExternalStoragePublicDirectory(
+            android.os.Environment.DIRECTORY_DOWNLOADS)
+        val file = java.io.File(dir, name)
+        val client = okhttp3.OkHttpClient()
+        client.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { res ->
+            if (!res.isSuccessful) return "دانلود نشد: ${res.code}"
+            file.outputStream().use { out -> res.body?.byteStream()?.copyTo(out) }
+        }
+        return "دانلود شد: ${file.absolutePath} (${file.length() / 1024} KB)"
+    }
+
+    private fun locationFinder(input: String): String {
+        val ip = input.trim(); if (ip.isEmpty()) return ipInfo()
+        val client = okhttp3.OkHttpClient()
+        val body = client.newCall(okhttp3.Request.Builder()
+            .url("http://ip-api.com/json/$ip?fields=country,city,isp,query").build())
+            .execute().use { it.body?.string().orEmpty() }
+        return body.ifEmpty { "لوکیشن پیدا نشد" }
+    }
+
+    private fun selfTest(): String {
+        val checks = mutableListOf<String>()
+        checks += "هسته: " + runCatching {
+            com.v2ray.ang.core.CoreNativeManager.initCoreEnv(this)
+            "آماده"
+        }.getOrElse { "خطا ${it.message}" }
+        checks += "DNS: " + dnsLatency().lines().firstOrNull().orEmpty()
+        checks += "اینترنت: " + if (SpeedtestManager.socketConnectTime("1.1.1.1", 443, 2000) > 0) "وصل" else "قطع"
+        return checks.joinToString("\n")
     }
 
     companion object {

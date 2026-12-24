@@ -652,4 +652,17 @@
     <string name="silco_connect_warp">اتصال وارپ</string>
     <string name="silco_tool_ipscan">اسکنر آی‌پی تمیز</string>
     <string name="silco_tool_dns">تست تأخیر DNS</string>
+    <string name="silco_tool_input">متن / لینک / هاست / آی‌پی</string>
+    <string name="silco_tool_b64enc">انکود Base64</string>
+    <string name="silco_tool_b64dec">دیکود Base64</string>
+    <string name="silco_tool_qr">ساخت QR کد</string>
+    <string name="silco_tool_port">بررسی پورت</string>
+    <string name="silco_tool_domain">بررسی دامنه‌ها</string>
+    <string name="silco_tool_host">یابنده هاست / SNI</string>
+    <string name="silco_tool_leak">تست نشت</string>
+    <string name="silco_tool_vlessmod">تغییر آی‌پی کانفیگ</string>
+    <string name="silco_tool_extract">استخراج کانفیگ از متن</string>
+    <string name="silco_tool_download">دانلود از لینک</string>
+    <string name="silco_tool_location">لوکیشن‌یاب</string>
+    <string name="silco_tool_selftest">آزمون هسته</string>
 </resources>

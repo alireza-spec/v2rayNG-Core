@@ -654,4 +654,17 @@
     <string name="silco_connect_warp">Connect Warp</string>
     <string name="silco_tool_ipscan">Clean IP scanner</string>
     <string name="silco_tool_dns">DNS latency test</string>
+    <string name="silco_tool_input">Text / link / host / IP</string>
+    <string name="silco_tool_b64enc">Base64 encode</string>
+    <string name="silco_tool_b64dec">Base64 decode</string>
+    <string name="silco_tool_qr">Make QR code</string>
+    <string name="silco_tool_port">Port checker</string>
+    <string name="silco_tool_domain">Domain checker</string>
+    <string name="silco_tool_host">Host / SNI finder</string>
+    <string name="silco_tool_leak">Leak test</string>
+    <string name="silco_tool_vlessmod">Config IP modifier</string>
+    <string name="silco_tool_extract">Extract configs from text</string>
+    <string name="silco_tool_download">Download from link</string>
+    <string name="silco_tool_location">Location finder</string>
+    <string name="silco_tool_selftest">Core self-test</string>
 </resources>

@@ -105,7 +105,7 @@ jobs:
         cd ${{ github.workspace }}/V2rayNG
         echo "sdk.dir=${ANDROID_HOME}" > local.properties
         chmod 755 gradlew
-        ./gradlew :app:tasks --all | grep -i assemble || true
+        ./gradlew :app:tasks --all
         ./gradlew :app:assemblePlaystoreDebug -PNDK_VERSION="$NDK_VERSION"
 
     - name: Verify native libraries inside APKs

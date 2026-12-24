@@ -25,21 +25,29 @@ object CoreNativeManager {
      * Subsequent calls will be ignored silently.
      *
      */
-    fun initCoreEnv(context: Context?) {
-        if (initialized.compareAndSet(false, true)) {
-            try {
-                Seq.setContext(context?.applicationContext)
-                val assetPath = Utils.userAssetPath(context)
-                val deviceId = Utils.getDeviceIdForXUDPBaseKey()
-                Libv2ray.initCoreEnv(assetPath, deviceId)
-                LogUtil.i(AppConfig.TAG, "V2Ray core environment initialized successfully")
-            } catch (e: Exception) {
-                LogUtil.e(AppConfig.TAG, "Failed to initialize V2Ray core environment", e)
-                initialized.set(false)
-                throw e
-            }
-        } else {
+    /**
+     * Returns false instead of throwing when the native core cannot load.
+     * A missing libgojni.so surfaces as UnsatisfiedLinkError /
+     * NoClassDefFoundError (Errors); rethrowing either crashed the daemon
+     * and test processes ("keeps stopping", testing stuck forever).
+     * Callers that need the core check the result / a null controller.
+     */
+    fun initCoreEnv(context: Context?): Boolean {
+        if (!initialized.compareAndSet(false, true)) {
             LogUtil.d(AppConfig.TAG, "V2Ray core environment already initialized, skipping")
+            return true
+        }
+        return try {
+            Seq.setContext(context?.applicationContext)
+            val assetPath = Utils.userAssetPath(context)
+            val deviceId = Utils.getDeviceIdForXUDPBaseKey()
+            Libv2ray.initCoreEnv(assetPath, deviceId)
+            LogUtil.i(AppConfig.TAG, "V2Ray core environment initialized successfully")
+            true
+        } catch (t: Throwable) {
+            LogUtil.e(AppConfig.TAG, "Failed to initialize V2Ray core environment", t)
+            initialized.set(false)
+            false
         }
     }
 
@@ -47,8 +55,8 @@ object CoreNativeManager {
         try {
             Libv2ray.reconcileBrowserDialer(dialerAddr)
             LogUtil.i(AppConfig.TAG, "Browser dialer reconciled successfully with address: $dialerAddr")
-        } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "Failed to reconcile browser dialer with address: $dialerAddr", e)
+        } catch (t: Throwable) {
+            LogUtil.e(AppConfig.TAG, "Failed to reconcile browser dialer with address: $dialerAddr", t)
         }
     }
 
@@ -61,8 +69,8 @@ object CoreNativeManager {
     fun getLibVersion(): String {
         return try {
             Libv2ray.checkVersionX()
-        } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "Failed to check V2Ray version", e)
+        } catch (t: Throwable) {
+            LogUtil.e(AppConfig.TAG, "Failed to check V2Ray version", t)
             "Unknown"
         }
     }
@@ -77,8 +85,8 @@ object CoreNativeManager {
     fun measureOutboundDelay(config: String, testUrl: String): Long {
         return try {
             Libv2ray.measureOutboundDelay(config, testUrl)
-        } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "Failed to measure outbound delay", e)
+        } catch (t: Throwable) {
+            LogUtil.e(AppConfig.TAG, "Failed to measure outbound delay", t)
             -1L
         }
     }
@@ -89,12 +97,13 @@ object CoreNativeManager {
      * @param handler The callback handler for core events
      * @return A new CoreController instance
      */
-    fun newCoreController(handler: CoreCallbackHandler): CoreController {
+    /** Null when the native core library is missing/unloadable; never throws. */
+    fun newCoreController(handler: CoreCallbackHandler): CoreController? {
         return try {
             Libv2ray.newCoreController(handler)
-        } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "Failed to create core controller", e)
-            throw e
+        } catch (t: Throwable) {
+            LogUtil.e(AppConfig.TAG, "Failed to create core controller (native core unavailable)", t)
+            null
         }
     }
 }

@@ -46,7 +46,12 @@ import java.net.InetSocketAddress
 
 object CoreServiceManager {
 
-    private val coreController: CoreController = CoreNativeManager.newCoreController(CoreCallback())
+    // Lazy + nullable: creating the controller in the object initializer meant a
+    // missing libgojni.so threw ExceptionInInitializerError on first touch
+    // (CoreVpnService.onCreate) and crashed the daemon before any guard could run.
+    private val coreController: CoreController? by lazy {
+        CoreNativeManager.newCoreController(CoreCallback())
+    }
     private val mMsgReceive = ReceiveMessageHandler()
     private var currentConfig: ProfileItem? = null
     private var processFinder: XrayProcessFinder? = null
@@ -64,10 +69,14 @@ object CoreServiceManager {
         set(value) {
             field = value
             val service = value?.get()?.getService()
-            CoreNativeManager.initCoreEnv(service)
-            if (service != null && processFinder == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                processFinder = XrayProcessFinder(service)
-                coreController.registerProcessFinder(processFinder)
+            try {
+                CoreNativeManager.initCoreEnv(service)
+                if (service != null && processFinder == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    processFinder = XrayProcessFinder(service)
+                    coreController?.registerProcessFinder(processFinder)
+                }
+            } catch (t: Throwable) {
+                LogUtil.e(AppConfig.TAG, "StartCore-Manager: native core init failed", t)
             }
         }
 
@@ -75,7 +84,12 @@ object CoreServiceManager {
      * Checks if the V2Ray service is running.
      * @return True if the service is running, false otherwise.
      */
-    fun isRunning() = coreController.isRunning
+    fun isRunning(): Boolean = try {
+        coreController?.isRunning == true
+    } catch (t: Throwable) {
+        LogUtil.e(AppConfig.TAG, "StartCore-Manager: isRunning check failed", t)
+        false
+    }
 
     /**
      * Gets the name of the currently running server.
@@ -100,14 +114,22 @@ object CoreServiceManager {
             return false
         }
 
+        if (coreController == null) {
+            val message = "Native core library missing in this APK; reinstall the arm64-v8a build"
+            LogUtil.e(AppConfig.TAG, "StartCore-Manager: $message")
+            MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)
+            runCatching { NotificationManager.cancelNotification() }
+            return false
+        }
         try {
             doStartCoreLoop(service, vpnInterface)
             return true
-        } catch (e: Exception) {
-            val message = e.message?.takeUnless { it.isBlank() } ?: e.javaClass.simpleName
-            LogUtil.e(AppConfig.TAG, "StartCore-Manager: $message", e)
+        } catch (t: Throwable) {
+            // Native load failures are Errors; catching only Exception crashed the app.
+            val message = t.message?.takeUnless { it.isBlank() } ?: t.javaClass.simpleName
+            LogUtil.e(AppConfig.TAG, "StartCore-Manager: $message", t)
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)
-            NotificationManager.cancelNotification()
+            runCatching { NotificationManager.cancelNotification() }
             return false
         }
     }
@@ -153,7 +175,8 @@ object CoreServiceManager {
         if (dialerAddr.isNotNullEmpty()) {
             CoreNativeManager.reconcileBrowserDialer(dialerAddr)
         }
-        coreController.startLoop(result.content, tunFd)
+        val controller = coreController ?: error("Native core library missing in this APK")
+        controller.startLoop(result.content, tunFd)
 
         if (!isRunning()) {
             error("Core failed to start")
@@ -200,9 +223,9 @@ object CoreServiceManager {
         if (isRunning()) {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    coreController.stopLoop()
-                } catch (e: Exception) {
-                    LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to stop V2Ray loop", e)
+                    coreController?.stopLoop()
+                } catch (t: Throwable) {
+                    LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to stop V2Ray loop", t)
                 }
             }
         }
@@ -219,8 +242,8 @@ object CoreServiceManager {
 
         try {
             service.unregisterReceiver(mMsgReceive)
-        } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to unregister receiver", e)
+        } catch (t: Throwable) {
+            LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to unregister receiver", t)
         }
 
         return true
@@ -264,14 +287,14 @@ object CoreServiceManager {
             connectionTestScope.coroutineContext.cancelChildren()
             LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload start...")
 
-            coreController.stopLoop()
+            coreController?.stopLoop()
             launchCore(service, tunFd, isReload = true)
 
             LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload finished")
             true
-        } catch (e: Exception) {
-            val message = e.message?.takeUnless { it.isBlank() } ?: e.javaClass.simpleName
-            LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to reload core: $message", e)
+        } catch (t: Throwable) {
+            val message = t.message?.takeUnless { it.isBlank() } ?: t.javaClass.simpleName
+            LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to reload core: $message", t)
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)
             false
         } finally {
@@ -287,7 +310,12 @@ object CoreServiceManager {
         // The stats manager is gone once the core stops, querying it then reaches into freed state.
         if (!isRunning()) return emptyList()
 
-        val payload = coreController.queryAllOutboundTrafficStats()
+        val payload = try {
+            coreController?.queryAllOutboundTrafficStats().orEmpty()
+        } catch (t: Throwable) {
+            LogUtil.e(AppConfig.TAG, "StartCore-Manager: traffic stats query failed", t)
+            return emptyList()
+        }
 
         val result = ArrayList<OutboundTrafficStat>()
 
@@ -329,18 +357,18 @@ object CoreServiceManager {
             var errorStr = ""
 
             try {
-                time = coreController.measureDelay(SettingsManager.getDelayTestUrl())
-            } catch (e: Exception) {
-                LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to measure delay", e)
-                errorStr = e.message?.substringAfter("\":").orEmpty()
+                time = coreController?.measureDelay(SettingsManager.getDelayTestUrl()) ?: -1L
+            } catch (t: Throwable) {
+                LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to measure delay", t)
+                errorStr = t.message?.substringAfter("\":").orEmpty()
             }
             if (time == -1L) {
                 ensureActive()
                 try {
-                    time = coreController.measureDelay(SettingsManager.getDelayTestUrl(true))
-                } catch (e: Exception) {
-                    LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to measure delay", e)
-                    errorStr = e.message?.substringAfter("\":").orEmpty()
+                    time = coreController?.measureDelay(SettingsManager.getDelayTestUrl(true)) ?: -1L
+                } catch (t: Throwable) {
+                    LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to measure delay", t)
+                    errorStr = t.message?.substringAfter("\":").orEmpty()
                 }
             }
 

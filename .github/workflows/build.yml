@@ -64,6 +64,21 @@ jobs:
       - name: Install Android SDK packages
         run: |
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.1" "build-tools;37.0.0" "platform-tools"
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: AndroidLibXrayLite/go.mod
+      - name: Build libv2ray.aar with gomobile
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261117202452-47699113848a
+          go install golang.org/x/mobile/cmd/gobind@v0.0.0-20261117202452-47699113848a
+          export PATH="$PATH:$(go env GOPATH)/bin"
+          export ANDROID_NDK_HOME="$NDK_HOME"
+          gomobile init
+          mkdir -p V2rayNG/app/libs
+          cd AndroidLibXrayLite
+          gomobile bind -v -target=android -androidapi=24 -o ../V2rayNG/app/libs/libv2ray.aar .
+          ls -lh ../V2rayNG/app/libs/
       - name: Build debug APKs (debug signing, no secrets)
         run: |
           cd ${{ github.workspace }}/V2rayNG

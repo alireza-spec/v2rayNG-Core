@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SilcoNG logo S, traced from the launcher foreground (mipmap ic_launcher_foreground) so the in-app letter is the exact logo silhouette, not a font glyph.
+     Viewport matches the logo bounding box (203x191); tint at the call site. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="22.6dp"
+    android:viewportWidth="203"
+    android:viewportHeight="191">
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M47.1,0.0 L3.9,63.5 L0.8,69.5 L0.0,77.5 L139.1,132.4 L120.6,190.5 L144.1,189.8 L157.1,185.7 L165.4,177.5 L198.3,126.5 L202.3,116.5 L202.2,111.5 L63.3,56.5 L75.1,44.3 L142.1,44.3 L159.1,57.7 L201.5,0.5 Z M69.1,131.4 L46.1,133.1 L1.1,191.1 L114.1,191.2 L127.4,150.5 L64.1,151.1 L76.4,131.5 Z"/>
+</vector>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- P in the SilcoNG logo style: same sharp flat-cut italic strokes as the logo S (ic_silco_s).
+     Viewport matches the logo bounding box (203x191); tint at the call site. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="22.6dp"
+    android:viewportWidth="203"
+    android:viewportHeight="191">
+    <path
+        android:fillColor="@android:color/white"
+        android:fillType="evenOdd"
+        android:pathData="M77.0,0.0 L199.0,0.0 L172.0,112.0 L84.0,112.0 L56.0,191.0 L10.0,191.0 Z M110.0,38.0 L150.0,38.0 L141.0,76.0 L96.0,76.0 Z"/>
+</vector>

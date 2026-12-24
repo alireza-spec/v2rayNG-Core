@@ -210,8 +210,14 @@ open class MainActivity : HelperBaseComponentActivity() {
 
     private fun connectPsiphon() {
         lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
-                SilcoConnect.connectPsiphon(this@MainActivity) { requestServiceStart() }
+            // A lane failure must surface as status, never crash the UI process.
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    SilcoConnect.connectPsiphon(this@MainActivity) { requestServiceStart() }
+                }
+            }.onFailure {
+                LogUtil.e(AppConfig.TAG, "MainActivity: Psiphon connect failed", it)
+                SilcoConnect.clear()
             }
             mainViewModel.onAction(MainAction.RefreshGroups)
         }
@@ -219,20 +225,27 @@ open class MainActivity : HelperBaseComponentActivity() {
 
     private fun connectWarp() {
         lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
-                SilcoConnect.connectWarp { requestServiceStart() }
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    SilcoConnect.connectWarp(this@MainActivity) { requestServiceStart() }
+                }
+            }.onFailure {
+                LogUtil.e(AppConfig.TAG, "MainActivity: WARP connect failed", it)
+                SilcoConnect.clear()
             }
             mainViewModel.onAction(MainAction.RefreshGroups)
         }
     }
 
     private fun requestServiceStart() {
-        if (!SettingsManager.isVpnMode()) {
-            startV2Ray()
-            return
-        }
-        val intent = VpnService.prepare(this)
-        if (intent == null) startV2Ray() else requestVpnPermission.launch(intent)
+        runCatching {
+            if (!SettingsManager.isVpnMode()) {
+                startV2Ray()
+                return
+            }
+            val intent = VpnService.prepare(this)
+            if (intent == null) startV2Ray() else requestVpnPermission.launch(intent)
+        }.onFailure { LogUtil.e(AppConfig.TAG, "MainActivity: service start request failed", it) }
     }
 
     private fun handleLayoutTestClick() {
@@ -242,7 +255,10 @@ open class MainActivity : HelperBaseComponentActivity() {
     }
 
     private fun startV2Ray() {
-        if (mainViewModel.uiState.value.selectedGuid.isNullOrEmpty()) {
+        // SilcoConnect lanes select their profile directly in MMKV; the
+        // ViewModel copy can be stale/empty, which silently no-opped the
+        // VPN start while Psiphon/WARP claimed connected. MMKV is truth.
+        if (MmkvManager.getSelectServer().isNullOrEmpty()) {
             toast(R.string.title_file_chooser)
             return
         }

@@ -179,7 +179,10 @@ android {
             useLegacyPackaging = true
             // Both gomobile AARs ship libgojni.so; keep libv2ray's, matching
             // the retained go.* classes (see StripGoClassesTransform).
-            pickFirsts += "**/libgojni.so"
+            pickFirsts += "lib/arm64-v8a/libgojni.so"
+            pickFirsts += "lib/armeabi-v7a/libgojni.so"
+            pickFirsts += "lib/x86/libgojni.so"
+            pickFirsts += "lib/x86_64/libgojni.so"
         }
     }
 

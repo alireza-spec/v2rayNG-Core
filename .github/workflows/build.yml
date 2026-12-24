@@ -67,6 +67,16 @@ jobs:
         mkdir -p ${{ github.workspace }}/V2rayNG/app/libs
         cp -r ${{ github.workspace }}/libs/. ${{ github.workspace }}/V2rayNG/app/libs/
         find ${{ github.workspace }}/V2rayNG/app/libs -type f | sort
+        # Fail here, not on the phone: every declared ABI needs both HEV files
+        # staged where Gradle's jniLibs source set (app/libs) picks them up.
+        for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+          for lib in libhev-socks5-tunnel.so libhevsockstun.so; do
+            test -s "${{ github.workspace }}/V2rayNG/app/libs/$abi/$lib" || {
+              echo "::error::$lib missing for $abi in app/libs"
+              exit 1
+            }
+          done
+        done
 
     - name: Setup Go
       uses: actions/setup-go@v6
@@ -82,7 +92,7 @@ jobs:
         gomobile init
         mkdir -p assets data && bash gen_assets.sh download && cp -v data/*.dat assets/ || true
         go mod tidy
-        gomobile bind -v -androidapi 24 -trimpath -ldflags='-s -w -buildid= -checklinkname=0' -o ../V2rayNG/app/libs/libv2ray.aar ./ && python3 "$GITHUB_WORKSPACE/.github/scripts/fix_libv2ray.py" "$GITHUB_WORKSPACE/V2rayNG/app/libs/libv2ray.aar"
+        gomobile bind -v -androidapi 24 -trimpath -ldflags='-s -w -buildid= -checklinkname=0' -o ../V2rayNG/app/libs/libv2ray.aar ./
 
     - name: Setup Java
       uses: actions/setup-java@v6
@@ -99,17 +109,30 @@ jobs:
 
     - name: Verify native libraries inside APKs
       run: |
+        # Per-ABI check: a bare filename grep passes when a lib exists only
+        # for the wrong ABI, which is exactly how a phone ends up with
+        # UnsatisfiedLinkError on connect. Universal APK needs all ABIs.
         fail=0
         for apk in ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/debug/*.apk; do
           echo "== $apk"
-          listing=$(unzip -l "$apk")
-          for lib in libgojni.so libgojn2.so libhev-socks5-tunnel.so libhevsockstun.so; do
-            if echo "$listing" | grep -q "$lib"; then
-              echo "OK $lib"
-            else
-              echo "::error::$lib missing in $apk"
-              fail=1
-            fi
+          listing=$(unzip -l "$apk" | awk '{print $4}')
+          case "$apk" in
+            *arm64-v8a*) abis="arm64-v8a" ;;
+            *armeabi-v7a*) abis="armeabi-v7a" ;;
+            *x86_64*) abis="x86_64" ;;
+            *_x86.apk) abis="x86" ;;
+            *universal*) abis="arm64-v8a armeabi-v7a x86_64 x86" ;;
+            *) echo "::error::cannot tell ABI from $apk"; fail=1; continue ;;
+          esac
+          for abi in $abis; do
+            for lib in libgojni.so libhev-socks5-tunnel.so libhevsockstun.so; do
+              if echo "$listing" | grep -qx "lib/$abi/$lib"; then
+                echo "OK lib/$abi/$lib"
+              else
+                echo "::error::lib/$abi/$lib missing in $apk"
+                fail=1
+              fi
+            done
           done
         done
         exit $fail

@@ -163,18 +163,4 @@ jobs:
             file_glob: true
             prerelease: true
   
-      - name: Publish SilcoNG release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          name: SilcoNG ${{ github.ref_name }}
-          body: |
-            # SilcoNG ${{ github.ref_name }}
-  
-            نسخه شخصی‌سازی‌شده و فارسی SilcoNG با اتصال یک‌کلیکی خودکار (سرورهای آماده با میرور jsDelivr و انتخاب بهترین با پینگ واقعی)، حالت WARP، ابزار آی‌پی/لوکیشن و تست سرعت و پینگ دستی، یادآوری آخرین اتصال و پینگ‌های ذخیره‌شده.
-  
-            برای بیشتر گوشی‌ها نسخه arm64-v8a را نصب کنید.
-  
-            SilcoNG بر پایه v2rayNG ساخته 2dust است و تحت مجوز GPL-3.0 منتشر می‌شود.
-          files: |
-            ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/debug/*.apk
+      

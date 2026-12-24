@@ -60,6 +60,12 @@ object SilcoConnect {
         MmkvManager.encodeSettings(KEY_MODE, mode.name)
     }
 
+    /** Back to Default; the stored choice is cleared. */
+    fun resetMode() {
+        _mode.value = Mode.DEFAULT
+        MmkvManager.removeSettings(KEY_MODE)
+    }
+
     fun setStatus(status: Status) { _status.value = status }
     fun clear() { _status.value = Status() }
 

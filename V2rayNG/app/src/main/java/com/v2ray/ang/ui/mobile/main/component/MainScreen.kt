@@ -190,6 +190,7 @@ fun MainScreen(
         ConnectionModesDialog(
             mode = connectMode,
             onModeChange = { SilcoConnect.setMode(it) },
+            onResetMode = { SilcoConnect.resetMode() },
             onDismiss = { showModes = false },
             onImportServers = { showImportServers = true },
             onImportSubscription = { showSubImport = true },

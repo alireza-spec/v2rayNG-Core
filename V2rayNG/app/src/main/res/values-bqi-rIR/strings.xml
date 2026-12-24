@@ -674,4 +674,5 @@
     <string name="silco_psiphon_settings">تنظیمات سایفون</string>
     <string name="silco_warp_settings">تنظیمات وارپ</string>
     <string name="silco_import_emergency">وارد کردن سرورهای اضطراری</string>
+    <string name="silco_reset_default">بازنشانی به پیش‌فرض</string>
 </resources>

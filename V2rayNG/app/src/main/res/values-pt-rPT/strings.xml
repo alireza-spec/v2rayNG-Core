@@ -671,4 +671,5 @@
     <string name="silco_psiphon_settings">Definições do Psiphon</string>
     <string name="silco_warp_settings">Definições do Warp</string>
     <string name="silco_import_emergency">Importar servidores de emergência</string>
+    <string name="silco_reset_default">Repor predefinição</string>
 </resources>

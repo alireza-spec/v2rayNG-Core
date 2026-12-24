@@ -674,4 +674,5 @@
     <string name="silco_psiphon_settings">Psiphon সেটিংস</string>
     <string name="silco_warp_settings">Warp সেটিংস</string>
     <string name="silco_import_emergency">জরুরি সার্ভার আমদানি</string>
+    <string name="silco_reset_default">ডিফল্টে রিসেট</string>
 </resources>

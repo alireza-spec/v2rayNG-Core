@@ -672,4 +672,5 @@
     <string name="silco_psiphon_settings">Cài đặt Psiphon</string>
     <string name="silco_warp_settings">Cài đặt Warp</string>
     <string name="silco_import_emergency">Nhập máy chủ khẩn cấp</string>
+    <string name="silco_reset_default">Đặt lại về mặc định</string>
 </resources>

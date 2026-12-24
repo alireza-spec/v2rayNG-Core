@@ -678,4 +678,5 @@
     <string name="silco_psiphon_settings">Настройки Psiphon</string>
     <string name="silco_warp_settings">Настройки Warp</string>
     <string name="silco_import_emergency">Импорт Emergency-серверов</string>
+    <string name="silco_reset_default">Сбросить к умолчанию</string>
 </resources>

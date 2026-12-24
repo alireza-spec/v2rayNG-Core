@@ -672,4 +672,5 @@
     <string name="silco_psiphon_settings">Psiphon 設定</string>
     <string name="silco_warp_settings">Warp 設定</string>
     <string name="silco_import_emergency">匯入緊急伺服器</string>
+    <string name="silco_reset_default">重置為預設</string>
 </resources>

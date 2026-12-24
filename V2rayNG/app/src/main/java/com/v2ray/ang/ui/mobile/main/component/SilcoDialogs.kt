@@ -161,6 +161,7 @@ fun ConnectMenuDialog(
 fun ConnectionModesDialog(
     mode: com.v2ray.ang.core.SilcoConnect.Mode,
     onModeChange: (com.v2ray.ang.core.SilcoConnect.Mode) -> Unit,
+    onResetMode: () -> Unit,
     onDismiss: () -> Unit,
     onImportServers: () -> Unit,
     onImportSubscription: () -> Unit,
@@ -234,6 +235,10 @@ fun ConnectionModesDialog(
                 )
                 SettingsLink(stringResource(R.string.silco_warp_settings)) {
                     onDismiss(); onSettings(MainDestination.SilcoWarp)
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                TextButton(onClick = onResetMode) {
+                    Text(stringResource(R.string.silco_reset_default))
                 }
             }
         },

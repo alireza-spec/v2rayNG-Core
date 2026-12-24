@@ -897,6 +897,10 @@ object MmkvManager {
      * @param key The settings key.
      * @return The settings value.
      */
+    fun removeSettings(key: String) {
+        settingsStorage.remove(key)
+    }
+
     fun decodeSettingsString(key: String): String? {
         return settingsStorage.decodeString(key)
     }

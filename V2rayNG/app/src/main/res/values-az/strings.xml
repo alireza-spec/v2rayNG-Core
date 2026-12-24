@@ -676,4 +676,5 @@
     <string name="silco_psiphon_settings">Psiphon parametrləri</string>
     <string name="silco_warp_settings">Warp parametrləri</string>
     <string name="silco_import_emergency">Təcili serverləri idxal et</string>
+    <string name="silco_reset_default">Standarta qaytar</string>
 </resources>

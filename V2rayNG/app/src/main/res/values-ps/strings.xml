@@ -582,4 +582,5 @@
     <string name="silco_psiphon_settings">د Psiphon تنظیمات</string>
     <string name="silco_warp_settings">د Warp تنظیمات</string>
     <string name="silco_import_emergency">بیړني سرورونه وارد کړه</string>
+    <string name="silco_reset_default">ډیفالټ ته بیا تنظیم</string>
 </resources>

@@ -77,7 +77,7 @@ jobs:
           gomobile init
           mkdir -p V2rayNG/app/libs
           cd AndroidLibXrayLite
-          gomobile bind -v -target=android -androidapi=24 -o ../V2rayNG/app/libs/libv2ray.aar .
+          gomobile bind -v -ldflags=-checklinkname=0 -target=android -androidapi=24 -o ../V2rayNG/app/libs/libv2ray.aar .
           ls -lh ../V2rayNG/app/libs/
       - name: Build debug APKs (debug signing, no secrets)
         run: |

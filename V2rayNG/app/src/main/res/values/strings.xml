@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">v2rayNG</string>
+    <string name="app_name" translatable="false">SilcoNG</string>
     <string name="app_widget_name">Switch</string>
     <string name="app_tile_name">Switch</string>
     <string name="app_tile_first_use">Add a profile in the app before using this feature.</string>
@@ -14,7 +14,7 @@
     <string name="pull_down_to_refresh">Please pull down to refresh!</string>
 
     <!-- Notifications -->
-    <string name="notification_channel_service">v2rayNG service</string>
+    <string name="notification_channel_service">SilcoNG service</string>
     <string name="notification_channel_subscription_updates">Subscription updates</string>
     <string name="notification_channel_connection_checks">Connection checks</string>
     <string name="notification_action_stop_v2ray">Stop</string>
@@ -609,4 +609,19 @@
     <string name="action_clear">Clear</string>
     <string name="connection_connected_tv">Connected</string>
     <string name="server_lab_summary_mux_enabled">Lowers handshake latency, but may reduce throughput for streaming, downloads, or speed tests</string>
+    <string name="silcong_credit">SilcoNG is a customized fork of v2rayNG by 2dust, licensed under GPL-3.0.</string>
+    <string name="silco_extras_title">SilcoNG Extras</string>
+    <string name="silco_auto_title">One-tap auto connect</string>
+    <string name="silco_auto_desc">Fetches ready servers, measures real ping and connects to the best.</string>
+    <string name="silco_auto_connect">Connect</string>
+    <string name="silco_warp_title">WARP mode</string>
+    <string name="silco_warp_desc">Separate Cloudflare WARP (MASQUE) connection.</string>
+    <string name="silco_warp_connect">Connect with WARP</string>
+    <string name="silco_psiphon_title">Psiphon</string>
+    <string name="silco_psiphon_desc">Psiphon needs its official sponsor config to work reliably, so it is not included in this version.</string>
+    <string name="silco_tools_title">Tools</string>
+    <string name="silco_tool_ip">Real IP and location</string>
+    <string name="silco_tool_speed">Speed test</string>
+    <string name="silco_tool_ping">Manual ping of current server</string>
+    <string name="silco_tool_last">Reconnect last server</string>
 </resources>

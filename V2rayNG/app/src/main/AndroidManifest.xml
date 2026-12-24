@@ -271,6 +271,9 @@
             android:windowSoftInputMode="stateUnchanged|adjustResize"
             android:exported="false" />
         <activity
+            android:name=".ui.mobile.SilcoExtrasActivity"
+            android:exported="false" />
+        <activity
             android:name=".ui.mobile.AboutActivity"
             android:exported="false" />
         <activity

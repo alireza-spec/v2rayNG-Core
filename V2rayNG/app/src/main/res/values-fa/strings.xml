@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">v2rayNG</string>
+    <string name="app_name" translatable="false">SilcoNG</string>
     <string name="app_widget_name">تعویض</string>
     <string name="app_tile_name">تعویض</string>
     <string name="app_tile_first_use">برای اولین استفاده از این قابلیت، لطفاً ابتدا از داخل برنامه یک سرور اضافه کنید</string>
@@ -14,7 +14,7 @@
     <string name="pull_down_to_refresh">برای بروزرسانی، صفحه را به پایین بکشید!</string>
 
     <!-- Notifications -->
-    <string name="notification_channel_service">سرویس v2rayNG</string>
+    <string name="notification_channel_service">سرویس SilcoNG</string>
     <string name="notification_channel_subscription_updates">به‌روزرسانی اشتراک‌ها</string>
     <string name="notification_channel_connection_checks">بررسی اتصال</string>
     <string name="notification_action_stop_v2ray">توقف</string>
@@ -607,4 +607,19 @@
     <string name="action_more">بیشتر</string>
     <string name="action_clear">پاک کردن</string>
     <string name="connection_connected_tv">متصل است</string>
+    <string name="silcong_credit">SilcoNG نسخه شخصی‌سازی‌شده v2rayNG ساخته 2dust است و تحت مجوز GPL-3.0 منتشر می‌شود.</string>
+    <string name="silco_extras_title">امکانات SilcoNG</string>
+    <string name="silco_auto_title">اتصال یک‌کلیکی خودکار</string>
+    <string name="silco_auto_desc">سرورهای آماده را می‌گیرد، پینگ واقعی همه را می‌سنجد و به بهترین وصل می‌شود.</string>
+    <string name="silco_auto_connect">وصل شو</string>
+    <string name="silco_warp_title">حالت WARP</string>
+    <string name="silco_warp_desc">اتصال جدا با WARP کلادفلر (MASQUE).</string>
+    <string name="silco_warp_connect">وصل شو با WARP</string>
+    <string name="silco_psiphon_title">سایفون وحشی</string>
+    <string name="silco_psiphon_desc">سایفون برای کار درست به کانفیگ رسمی خودش نیاز دارد و بدون آن قابل اتکا نیست؛ برای همین در این نسخه نیامده.</string>
+    <string name="silco_tools_title">ابزارها</string>
+    <string name="silco_tool_ip">آی‌پی و لوکیشن واقعی</string>
+    <string name="silco_tool_speed">تست سرعت</string>
+    <string name="silco_tool_ping">پینگ دستی سرور فعلی</string>
+    <string name="silco_tool_last">برگرد به اتصال قبلی</string>
 </resources>

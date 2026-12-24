@@ -15,6 +15,13 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+    id("com.jaredsburrows.license")
+}
+
+
 /**
  * libv2ray.aar (gomobile, in libs/) and ca.psiphon:psiphontunnel (also
  * gomobile-based) both bundle the gomobile runtime classes under go.*,
@@ -69,12 +76,6 @@ abstract class StripGoClassesTransform : TransformAction<TransformParameters.Non
 }
 
 val stripGoClasses = Attribute.of("silcong.stripGoClasses", Boolean::class.javaObjectType)
-
-plugins {
-    alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.compose)
-    id("com.jaredsburrows.license")
-}
 
 android {
     namespace = "com.v2ray.ang"

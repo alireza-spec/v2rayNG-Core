@@ -9,6 +9,7 @@ import com.v2ray.ang.handler.AppLocaleManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.ui.mobile.compose.ThemeManager
+import com.v2ray.ang.util.SilcoLog
 
 class AngApplication : Application() {
     companion object {
@@ -36,6 +37,10 @@ class AngApplication : Application() {
         super.onCreate()
 
         MmkvManager.initialize(this)
+
+        // In-app log capture (ring buffer + file) in every process,
+        // including the daemon that runs the core.
+        SilcoLog.init(this)
 
         AppLocaleManager.initialize(this)
 

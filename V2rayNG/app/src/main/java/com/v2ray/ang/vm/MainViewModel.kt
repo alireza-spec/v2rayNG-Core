@@ -30,6 +30,7 @@ import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.matchesPattern
 import com.v2ray.ang.extension.serializable
 import com.v2ray.ang.handler.AngConfigManager
+import com.v2ray.ang.handler.DataChangeBus
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.SubscriptionUpdater
@@ -54,6 +55,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -84,6 +87,20 @@ private fun applyTestDelayResults(
     } else {
         server.copy(testDelayMillis = delayMillis)
     }
+}
+
+/**
+ * Upper bound for a bulk test before the UI gives up waiting. The test
+ * service runs in another process; if it crashes or is killed, no
+ * FINISH/CANCEL ever arrives and "Testing" used to stick forever.
+ * Mirrors RealPingWorkerService's per-config caps (TCP 4s, real 15s).
+ */
+internal fun bulkTestWatchdogMs(count: Int, onlyTcp: Boolean, concurrency: Int): Long {
+    if (count <= 0) return 0L
+    val parallel = (if (onlyTcp) concurrency * 2 else concurrency).coerceAtLeast(1)
+    val waves = (count + parallel - 1) / parallel
+    val perConfigMs = if (onlyTcp) 4_000L else 15_000L
+    return waves * perConfigMs + 20_000L
 }
 
 private fun applyTestDelayResultsToRows(
@@ -220,7 +237,34 @@ class MainViewModel(
     init {
         registerServiceReceiver()
         collectServiceEvents()
+        collectDataChanges()
         setupGroupTab()
+    }
+
+    /**
+     * Live refresh: any server/subscription write anywhere in the app
+     * (Emergency sync, WARP/Psiphon profile, sub add/update/delete, config
+     * add/delete, import) reloads group tabs and lists immediately, even
+     * while another section is on top. Bursts are coalesced: a bulk import
+     * emits per write, the reload runs once the writes go quiet.
+     */
+    private fun collectDataChanges() {
+        // Writes after this point must reload even if they land before the
+        // collector starts; the initial setupGroupTab covers earlier ones.
+        val initialRevision = DataChangeBus.changes.value.revision
+        viewModelScope.launch {
+            DataChangeBus.changes
+                .dropWhile { it.revision <= initialRevision }
+                .collectLatest { change ->
+                    if (change.reason == DataChangeBus.Reason.SELECTION) {
+                        refreshSelectedGuid()
+                        return@collectLatest
+                    }
+                    delay(DATA_CHANGE_DEBOUNCE_MS)
+                    refreshSelectedGuid()
+                    setupGroupTab(forceRefresh = true)
+                }
+        }
     }
 
     private fun collectServiceEvents() {
@@ -421,7 +465,7 @@ class MainViewModel(
             MainAction.ImportConfigLocal,
             is MainAction.ImportManually,
             MainAction.RestartService,
-            MainAction.LocateSelectedServer, MainAction.ImportSubscriptionLinks, MainAction.ConnectPsiphon, MainAction.ConnectWarp, MainAction.DisconnectSilco,
+            MainAction.LocateSelectedServer,
             is MainAction.EditServer -> {
                 // Handled by Activity via its onAction lambda
             }
@@ -1071,6 +1115,20 @@ class MainViewModel(
                 }
             }
             sendMsg2TestService(message, request.id)
+            // Watchdog: if the :tasks test process died without replying,
+            // finish locally instead of showing "Testing" forever.
+            delay(
+                bulkTestWatchdogMs(
+                    count = serverGuids.size,
+                    onlyTcp = onlyTcp,
+                    concurrency = SettingsManager.getRealPingConcurrency()
+                )
+            )
+            if (testRequests.bulk?.id == request.id) {
+                LogUtil.e(AppConfig.TAG, "Bulk test watchdog fired; test service did not finish")
+                cancelAllPingService()
+                onTestsFinished(request.id, cancelled = true)
+            }
         }
     }
 
@@ -1084,6 +1142,12 @@ class MainViewModel(
         if (!uiState.value.isRunning) return
         _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }
         testCurrentServerRealPingService("")
+        viewModelScope.launch {
+            delay(CURRENT_TEST_WATCHDOG_MS)
+            if (uiState.value.isTesting && testRequests.bulk == null) {
+                resetTestStatus()
+            }
+        }
     }
 
     private fun onTestsFinished(requestId: String, cancelled: Boolean = false) {
@@ -1278,5 +1342,7 @@ class MainViewModel(
     private companion object {
         const val SEARCH_QUERY_KEY = "main_search_query"
         const val TEST_RESULT_FLUSH_INTERVAL_MS = 500L
+        const val CURRENT_TEST_WATCHDOG_MS = 30_000L
+        const val DATA_CHANGE_DEBOUNCE_MS = 350L
     }
 }

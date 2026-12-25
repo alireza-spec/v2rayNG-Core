@@ -1281,6 +1281,7 @@
     <string name="silco_export_selected">خروجی انتخاب‌شده‌ها در کلیپ‌بورد</string>
     <string name="silco_delete_selected">حذف کانفیگ‌های انتخاب‌شده</string>
     <string name="silco_test_selected">تست پینگ واقعی انتخاب‌شده‌ها</string>
+    <string name="silco_select_all">انتخاب همه</string>
     <string name="silco_cancel_selection">لغو انتخاب</string>
     <string name="silco_selected_count">%1$d انتخاب شد</string>
     <string name="silco_delete_selected_confirm">%1$d کانفیگ انتخاب‌شده حذف شود؟</string>

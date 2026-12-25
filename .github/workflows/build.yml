@@ -152,6 +152,18 @@ jobs:
         echo "SILCONG_KEYSTORE_PATH=$keystore" >> "$GITHUB_ENV"
         echo "Persistent signing keystore restored."
 
+    - name: Fetch Aether WARP core (pinned, SHA-256 verified)
+      run: |
+        bash scripts/fetch-aether.sh
+        for abi in arm64-v8a armeabi-v7a x86_64; do
+          test -s "V2rayNG/app/libs/$abi/libaether.so" || {
+            echo "::error::libaether.so missing for $abi"
+            exit 1
+          }
+        done
+        # No upstream 32-bit x86 binary: that split uses the fallback.
+        test ! -e "V2rayNG/app/libs/x86/libaether.so"
+
     - name: Build SilcoNG APK
       env:
         SILCONG_KEYSTORE_PASSWORD: ${{ secrets.SILCONG_KEYSTORE_PASSWORD }}
@@ -240,8 +252,12 @@ jobs:
             *universal*) abis="arm64-v8a armeabi-v7a x86_64 x86" ;;
             *) echo "::error::cannot tell ABI from $apk"; fail=1; continue ;;
           esac
+          ls -la "$apk"
           for abi in $abis; do
-            for lib in libgojni.so libpsiphon.so libhev-socks5-tunnel.so libhevsockstun.so; do
+            libs="libgojni.so libpsiphon.so libhev-socks5-tunnel.so libhevsockstun.so"
+            # Aether ships for every ABI except 32-bit x86 (no upstream binary).
+            if [ "$abi" != "x86" ]; then libs="$libs libaether.so"; fi
+            for lib in $libs; do
               if echo "$listing" | grep -qx "lib/$abi/$lib"; then
                 echo "OK lib/$abi/$lib"
               else

@@ -87,63 +87,262 @@ object SilcoConnect {
     fun setStatus(status: Status) { _status.value = status }
     fun clear() { _status.value = Status() }
 
+    /**
+     * Synchronously claim [lane] as the selected mode and as connecting,
+     * before any IO work starts. Called on the Connect tap itself (in
+     * settings, before returning to main, and again in MainActivity before
+     * launching the attempt) so the main screen's first frame already
+     * shows Connecting with the right mode instead of a disconnected flash.
+     * Idempotent: re-claiming the same lane just rewrites the same state.
+     */
+    fun beginConnecting(context: Context, lane: Lane) {
+        val (mode, messageRes) = when (lane) {
+            Lane.PSIPHON -> Mode.PSIPHON to R.string.silco_psiphon_connecting
+            Lane.WARP -> Mode.WARP to R.string.silco_warp_connecting
+            Lane.NONE -> return
+        }
+        setMode(mode)
+        _status.value = Status(lane, connecting = true, message = str(context, messageRes))
+    }
+
     // ── Psiphon ──────────────────────────────────────────────────────────
+
+    @Volatile private var psiGeneration = 0
+
+    private fun psiWildStrategyRes(strategy: SilcoLaneSettings.PsiWildStrategy): Int =
+        when (strategy) {
+            SilcoLaneSettings.PsiWildStrategy.USER_SETTINGS ->
+                R.string.silco_psi_wild_strategy_user
+            SilcoLaneSettings.PsiWildStrategy.ALL_INPROXY_FRAGMENT ->
+                R.string.silco_psi_wild_strategy_all_inproxy
+            SilcoLaneSettings.PsiWildStrategy.DIRECT_FRAGMENT ->
+                R.string.silco_psi_wild_strategy_direct_fragment
+            SilcoLaneSettings.PsiWildStrategy.QUIC ->
+                R.string.silco_psi_wild_strategy_quic
+            SilcoLaneSettings.PsiWildStrategy.SHADOWSOCKS_CONJURE ->
+                R.string.silco_psi_wild_strategy_ss_conjure
+            SilcoLaneSettings.PsiWildStrategy.MEEK_ALL ->
+                R.string.silco_psi_wild_strategy_meek_all
+            SilcoLaneSettings.PsiWildStrategy.ALL_MAX ->
+                R.string.silco_psi_wild_strategy_all_max
+            SilcoLaneSettings.PsiWildStrategy.NORMAL_FAMILY ->
+                R.string.silco_psi_wild_strategy_normal
+            SilcoLaneSettings.PsiWildStrategy.CONDUIT_FAMILY ->
+                R.string.silco_psi_wild_strategy_conduit
+            SilcoLaneSettings.PsiWildStrategy.CDN_FRONTING_FAMILY ->
+                R.string.silco_psi_wild_strategy_cdn_fronting
+        }
 
     /**
      * Starts Psiphon, waits for the tunnel, proves real traffic through its
      * local proxy, then points the app's own VPN layer at it via a SOCKS
      * profile. [startVpn] must request VPN permission and start the service.
+     *
+     * Wild Mode (default on) cycles every attempt in
+     * [SilcoLaneSettings.psiWildAttempts] -- user settings, then all
+     * transports/tactics with inproxy and fragment variants -- and an
+     * attempt only wins when BOTH proofs pass: traffic through Psiphon's
+     * proxy and traffic through the VPN core. A tunnel that comes up but
+     * carries nothing, or dies under the TUN (meek), moves to the next
+     * attempt instead of claiming connected. Wild off = the old single
+     * attempt with the user's settings and timeout.
      */
     suspend fun connectPsiphon(context: Context, startVpn: () -> Unit): String {
-        LogUtil.i(AppConfig.TAG, "SilcoConnect: Psiphon connect started")
-        _status.value = Status(Lane.PSIPHON, connecting = true, message = str(context, R.string.silco_psiphon_connecting))
+        val generation = ++psiGeneration
+        val wild = SilcoLaneSettings.psiWild()
+        LogUtil.i(AppConfig.TAG, "SilcoConnect: Psiphon connect started (wild=$wild)")
+        beginConnecting(context, Lane.PSIPHON)
         return try {
-            PsiphonManager.start(context)
-            val deadline = System.currentTimeMillis() +
-                (SilcoLaneSettings.psiTimeoutSec() + 60) * 1000L
-            while (System.currentTimeMillis() < deadline) {
-                when (val s = PsiphonManager.state.value) {
-                    is PsiphonManager.State.Connected -> {
-                        // Tunnel up is NOT device-connected: first prove traffic
-                        // through Psiphon's own proxy, using the ports it
-                        // actually bound (they differ if 10818/10819 were busy).
-                        val probe = probeThroughProxy(context, s.httpPort)
-                        if (probe != null) {
-                            // Psiphon only, or chain [Psiphon, config]
-                            // when the user chose "before config".
-                            SilcoLaneSettings.selectPsiphonProfile(s.socksPort)
-                            // Only claim connected after the VPN core is up AND
-                            // real traffic passes core -> Psiphon SOCKS -> net.
-                            // The old code claimed connected the instant the
-                            // start intent was fired, even when the core never
-                            // started (no permission, proxy-only mode, or the
-                            // already-running core tearing the TUN down).
-                            val corePing = startCoreAndProve(context, startVpn)
-                            if (corePing != null) {
-                                val msg = str(context, R.string.silco_psiphon_connected_msg, probe.flag, probe.country, corePing)
-                                LogUtil.i(AppConfig.TAG, "SilcoConnect: Psiphon connected, exit ${probe.country}, ping ${corePing}ms")
-                                _status.value = Status(Lane.PSIPHON, connected = true, message = msg)
-                                return msg
-                            }
-                            LogUtil.e(AppConfig.TAG, "SilcoConnect: Psiphon tunnel ok but VPN core proof failed")
-                            PsiphonManager.stop()
-                            val msg = str(context, R.string.silco_psiphon_failed)
-                            _status.value = Status(Lane.PSIPHON, message = msg)
-                            return msg
+            val attempts: List<SilcoLaneSettings.PsiWildAttempt?> =
+                if (wild) SilcoLaneSettings.psiWildAttempts() else listOf(null)
+            var lastFailure: String? = null
+            for ((index, attempt) in attempts.withIndex()) {
+                if (generation != psiGeneration) {
+                    // User disconnected mid-cycle; disconnect owns status.
+                    return str(context, R.string.silco_psiphon_failed)
+                }
+                val attemptNo = index + 1
+                if (wild && attempt != null) {
+                    val msg = str(
+                        context, R.string.silco_psi_wild_connecting,
+                        attemptNo, attempts.size,
+                        str(context, psiWildStrategyRes(attempt.strategy)),
+                        attempt.region.ifEmpty {
+                            str(context, R.string.silco_psi_wild_all_regions)
                         }
-                        delay(3_000)
+                    )
+                    _status.value = Status(Lane.PSIPHON, connecting = true, message = msg)
+                    LogUtil.i(
+                        AppConfig.TAG,
+                        "SilcoConnect: Psiphon wild attempt $attemptNo/${attempts.size} " +
+                            "${attempt.strategy} region=${attempt.region.ifEmpty { "ALL" }} " +
+                            "timeout=${attempt.timeoutSec}s"
+                    )
+                }
+                PsiphonManager.start(
+                    context,
+                    region = attempt?.region ?: SilcoLaneSettings.psiRegion(),
+                    attempt = attempt,
+                    attemptIndex = if (wild) attemptNo else 0,
+                    attemptTotal = if (wild) attempts.size else 0
+                )
+                val timeoutSec = attempt?.timeoutSec ?: SilcoLaneSettings.psiTimeoutSec()
+                // Tunnel establish budget + slack for the two traffic proofs.
+                val deadline = System.currentTimeMillis() + (timeoutSec + 45) * 1000L
+                var sawTunnel = false
+                var attemptDone = false
+                var tunnelUpSince = 0L
+                while (!attemptDone && System.currentTimeMillis() < deadline) {
+                    if (generation != psiGeneration) {
+                        return str(context, R.string.silco_psiphon_failed)
                     }
-                    is PsiphonManager.State.Failed -> {
-                        _status.value = Status(Lane.PSIPHON, message = str(context, R.string.silco_psiphon_failed_detail, s.message))
-                        return _status.value.message
+                    when (val s = PsiphonManager.state.value) {
+                        is PsiphonManager.State.Connected -> {
+                            sawTunnel = true
+                            // Tunnel up is NOT device-connected: first prove
+                            // traffic through Psiphon's own proxy, using the
+                            // ports it actually bound (they differ if
+                            // 10818/10819 were busy).
+                            val probe = probeThroughProxy(context, s.httpPort)
+                            if (probe != null) {
+                                // Psiphon only, or chain [Psiphon, config]
+                                // when the user chose "before config".
+                                SilcoLaneSettings.selectPsiphonProfile(s.socksPort)
+                                // Only claim connected after the VPN core is
+                                // up AND real traffic passes core -> Psiphon
+                                // SOCKS -> net.
+                                val corePing = startCoreAndProve(context, startVpn)
+                                if (generation != psiGeneration) {
+                                    runCatching { LauncherManager.stopService(context) }
+                                    runCatching { PsiphonManager.stop() }
+                                    return str(context, R.string.silco_psiphon_failed)
+                                }
+                                if (corePing != null) {
+                                    // Proven winner goes first next Wild run.
+                                    if (wild && attempt != null) {
+                                        SilcoLaneSettings.setPsiWildLastWin(
+                                            attempt.strategy, attempt.region
+                                        )
+                                    }
+                                    val msg = str(
+                                        context, R.string.silco_psiphon_connected_msg,
+                                        probe.flag, probe.country, corePing
+                                    )
+                                    LogUtil.i(
+                                        AppConfig.TAG,
+                                        "SilcoConnect: Psiphon connected, exit ${probe.country}, " +
+                                            "ping ${corePing}ms" +
+                                            if (wild) " (wild attempt $attemptNo/${attempts.size})" else ""
+                                    )
+                                    _status.value = Status(
+                                        Lane.PSIPHON, connected = true, message = msg
+                                    )
+                                    return msg
+                                }
+                                // Tunnel proved, device traffic did not (e.g.
+                                // meek dying under the TUN): next Wild
+                                // attempt, never a connected claim.
+                                LogUtil.w(
+                                    AppConfig.TAG,
+                                    "SilcoConnect: Psiphon tunnel ok but VPN core proof failed" +
+                                        if (wild) " (wild attempt $attemptNo/${attempts.size})" else ""
+                                )
+                                lastFailure = null
+                                attemptDone = true
+                            } else {
+                                // Tunnel up but carrying nothing: give the
+                                // proxy proof 35s, then next Wild attempt
+                                // instead of burning the whole deadline.
+                                if (tunnelUpSince == 0L) {
+                                    tunnelUpSince = System.currentTimeMillis()
+                                } else if (System.currentTimeMillis() - tunnelUpSince > 35_000) {
+                                    LogUtil.w(
+                                        AppConfig.TAG,
+                                        "SilcoConnect: Psiphon tunnel up, no traffic" +
+                                            if (wild) " (wild $attemptNo/${attempts.size})" else ""
+                                    )
+                                    attemptDone = true
+                                }
+                                if (!attemptDone) delay(3_000)
+                            }
+                        }
+                        is PsiphonManager.State.Failed -> {
+                            if (!sawTunnel) {
+                                // Stale failure from the previous attempt,
+                                // not yet overwritten by this start.
+                                delay(500)
+                                continue
+                            }
+                            LogUtil.w(
+                                AppConfig.TAG,
+                                "SilcoConnect: Psiphon attempt failed: ${s.message}" +
+                                    if (wild) " (wild $attemptNo/${attempts.size})" else ""
+                            )
+                            lastFailure = s.message
+                            attemptDone = true
+                        }
+                        is PsiphonManager.State.Connecting -> {
+                            sawTunnel = true
+                            delay(1_000)
+                        }
+                        is PsiphonManager.State.Idle -> {
+                            if (sawTunnel) {
+                                // Tunnel exited under us; retry, don't wait
+                                // out the whole deadline on a dead tunnel.
+                                LogUtil.w(
+                                    AppConfig.TAG,
+                                    "SilcoConnect: Psiphon tunnel exited during connect" +
+                                        if (wild) " (wild $attemptNo/${attempts.size})" else ""
+                                )
+                                attemptDone = true
+                            } else {
+                                delay(500)
+                            }
+                        }
                     }
-                    else -> delay(1_000)
+                }
+                if (!attemptDone) {
+                    LogUtil.w(
+                        AppConfig.TAG,
+                        "SilcoConnect: Psiphon attempt timed out" +
+                            if (wild) " (wild $attemptNo/${attempts.size})" else ""
+                    )
+                }
+                // Stop this attempt's tunnel before the next strategy; the
+                // final stop below also covers the single-attempt path.
+                // Wait for Idle so the next attempt never reads this
+                // attempt's stale Connecting/Failed state as its own.
+                if (attemptNo < attempts.size) {
+                    PsiphonManager.stop()
+                    val stopDeadline = System.currentTimeMillis() + 10_000
+                    while (PsiphonManager.state.value !is PsiphonManager.State.Idle &&
+                        System.currentTimeMillis() < stopDeadline &&
+                        generation == psiGeneration
+                    ) {
+                        delay(200)
+                    }
                 }
             }
+            if (generation != psiGeneration) {
+                return str(context, R.string.silco_psiphon_failed)
+            }
             PsiphonManager.stop()
-            _status.value = Status(Lane.PSIPHON, message = str(context, R.string.silco_psiphon_failed))
-            _status.value.message
+            val msg = if (lastFailure != null && !wild) {
+                str(context, R.string.silco_psiphon_failed_detail, lastFailure)
+            } else if (wild) {
+                str(context, R.string.silco_psi_wild_failed, attempts.size)
+            } else {
+                str(context, R.string.silco_psiphon_failed)
+            }
+            _status.value = Status(Lane.PSIPHON, message = msg)
+            msg
         } catch (e: CancellationException) {
+            // Caller timed out / screen gone: leave no tunnel or TUN behind
+            // still claiming Connecting.
+            psiGeneration++
+            runCatching { LauncherManager.stopService(context) }
+            runCatching { PsiphonManager.stop() }
+            if (_status.value.lane == Lane.PSIPHON && !_status.value.connected) clear()
             throw e
         } catch (e: Throwable) {
             // Never let a lane exception crash the app (MainActivity launches
@@ -161,13 +360,19 @@ object SilcoConnect {
      *  that now points at a dead SOCKS outbound (device blackhole). */
     fun onPsiphonTunnelLost(context: Context?) {
         if (_status.value.lane != Lane.PSIPHON) return
-        if (!_status.value.connected && !_status.value.connecting) return
+        // Only a proven claim is cleared here. While connecting (incl. a
+        // Wild cycle) the connect loop owns the state and moves to the
+        // next attempt itself; clearing here would fight it.
+        if (!_status.value.connected) return
         LogUtil.w(AppConfig.TAG, "SilcoConnect: Psiphon tunnel lost, clearing claim")
         _status.value = Status(Lane.PSIPHON, message = "")
         context?.let { runCatching { LauncherManager.stopService(it) } }
     }
 
     fun disconnectPsiphon(context: Context) {
+        // Bump the generation first so a running Wild cycle stops at its
+        // next check instead of reconnecting after the user disconnected.
+        psiGeneration++
         LogUtil.i(AppConfig.TAG, "SilcoConnect: Psiphon disconnect requested")
         LauncherManager.stopService(context)
         PsiphonManager.stop()
@@ -211,9 +416,12 @@ object SilcoConnect {
 
     // ── WARP ─────────────────────────────────────────────────────────────
 
+    @Volatile private var warpGeneration = 0
+
     suspend fun connectWarp(context: Context, startVpn: () -> Unit): String {
+        val generation = ++warpGeneration
         LogUtil.i(AppConfig.TAG, "SilcoConnect: WARP connect started")
-        _status.value = Status(Lane.WARP, connecting = true, message = str(context, R.string.silco_warp_connecting))
+        beginConnecting(context, Lane.WARP)
         return try {
             removeKeylessWarpProfiles()
             // Reuse only a complete, sane profile. A half-written one (blank
@@ -256,12 +464,37 @@ object SilcoConnect {
             // Endpoint/port/MTU/DNS/noise settings, then WARP only or
             // the chosen chain order around the selected config.
             SilcoLaneSettings.applyWarpSettings(guid)
-            SilcoLaneSettings.selectWarpProfile(guid)
-            // Same proof gate as Psiphon: fresh core (old one stopped first)
-            // + START_SUCCESS + real traffic through the core. Probing a
-            // still-running old core used to fake a WARP success, and
-            // starting over a running core tore the TUN down.
-            val ping = startCoreAndProve(context, startVpn)
+            // The core starting is not WARP working: on the phone the
+            // WireGuard core came up but no traffic ever passed (endpoint
+            // UDP filtered). Retry real candidates -- endpoint, port,
+            // MTU, DNS -- each gated by the same traffic proof, until one
+            // carries traffic. The winner is remembered for next time.
+            var ping = tryWarpCandidates(context, startVpn, guid, generation)
+            if (ping == null && generation == warpGeneration && existing != null) {
+                // Every candidate dead with a reused identity: the
+                // registration itself may be stale. Register fresh once
+                // and retry the strongest candidates with the new keys.
+                LogUtil.w(AppConfig.TAG, "SilcoConnect: WARP all candidates failed, re-registering identity")
+                val account = registerWarp()
+                if (account != null && generation == warpGeneration) {
+                    val p = MmkvManager.decodeServerConfig(guid)!!
+                    p.secretKey = account.privateKey
+                    p.publicKey = account.peerPublicKey
+                    p.localAddress = listOfNotNull(
+                        account.addressV4.takeIf { it.isNotBlank() }?.plus("/32"),
+                        account.addressV6.takeIf { it.isNotBlank() }?.plus("/128")
+                    ).joinToString(",")
+                    p.reserved = account.reserved.joinToString(",")
+                    MmkvManager.encodeServerConfig(guid, p)
+                    SilcoLaneSettings.applyWarpSettings(guid)
+                    ping = tryWarpCandidates(context, startVpn, guid, generation, limit = 6)
+                }
+            }
+            if (generation != warpGeneration) {
+                // User disconnected mid-retry; disconnectWarp owns status.
+                runCatching { LauncherManager.stopService(context) }
+                return str(context, R.string.silco_warp_failed)
+            }
             if (ping != null) {
                 val msg = str(context, R.string.silco_warp_connected_msg, ping)
                 LogUtil.i(AppConfig.TAG, "SilcoConnect: WARP connected, ping ${ping}ms")
@@ -282,6 +515,112 @@ object SilcoConnect {
             _status.value = Status(Lane.WARP, message = msg)
             msg
         }
+    }
+
+    data class WarpCandidate(val host: String, val port: Int, val mtu: Int, val dns: String) {
+        fun serialize(): String = "$host|$port|$mtu|$dns"
+        companion object {
+            fun parse(raw: String): WarpCandidate? {
+                val parts = raw.split("|")
+                if (parts.size != 4) return null
+                val port = parts[1].toIntOrNull() ?: return null
+                val mtu = parts[2].toIntOrNull() ?: return null
+                if (parts[0].isBlank() || port !in 1..65535 || mtu !in 576..1500) return null
+                return WarpCandidate(parts[0], port, mtu, parts[3])
+            }
+        }
+    }
+
+    /**
+     * Ordered WARP retry candidates: the user's own settings first, then
+     * the last proven combination, other ports on the same endpoint,
+     * known Cloudflare endpoint IPs, alternate ports, then MTU and DNS
+     * variants. Deduped and capped so a dead network fails in bounded
+     * time instead of proving one dead endpoint for a minute.
+     */
+    internal fun warpCandidates(primary: WarpCandidate, lastGood: WarpCandidate?): List<WarpCandidate> {
+        val endpoints = listOf(
+            primary.host, "engage.cloudflareclient.com",
+            "162.159.192.1", "162.159.193.1", "188.114.96.1",
+            "188.114.97.1", "162.159.195.1", "188.114.98.1"
+        ).distinct()
+        val ports = listOf(primary.port, 2408, 500, 1701, 4500).distinct()
+        val out = mutableListOf<WarpCandidate>()
+        fun add(c: WarpCandidate) { if (c !in out) out.add(c) }
+        add(primary)
+        lastGood?.let { add(it) }
+        // Same endpoint, other published ports (UDP 2408 is filtered first).
+        ports.drop(1).forEach { add(primary.copy(port = it)) }
+        // Endpoint IPs skip hostname resolution inside the tunnel entirely.
+        endpoints.drop(1).forEach { add(primary.copy(host = it, port = 2408)) }
+        // Smaller MTU for paths that blackhole full-size WireGuard packets.
+        // MTU/DNS variants come before the endpoint x port grid: with the
+        // grid first they fell past the 16 cap and were never tried.
+        listOf(1180, 1024).forEach { add(primary.copy(host = "162.159.192.1", port = 2408, mtu = it)) }
+        // DNS variants: handshake can succeed while the chosen resolver is dead.
+        listOf("8.8.8.8,8.8.4.4", "9.9.9.9,149.112.112.112").forEach {
+            add(primary.copy(host = "162.159.192.1", port = 2408, dns = it))
+        }
+        endpoints.drop(1).take(3).forEach { host ->
+            listOf(500, 1701).forEach { add(primary.copy(host = host, port = it)) }
+        }
+        return out.take(16)
+    }
+
+    /** Tries each candidate with a fresh core + real-traffic proof. */
+    private suspend fun tryWarpCandidates(
+        context: Context,
+        startVpn: () -> Unit,
+        guid: String,
+        generation: Int,
+        limit: Int = Int.MAX_VALUE
+    ): Long? {
+        val profile = MmkvManager.decodeServerConfig(guid) ?: return null
+        val primary = WarpCandidate(
+            host = profile.server.orEmpty().ifBlank { "engage.cloudflareclient.com" },
+            port = profile.serverPort?.toIntOrNull() ?: 2408,
+            mtu = profile.mtu ?: 1280,
+            dns = profile.remoteDNS.orEmpty().ifBlank { "1.1.1.1,1.0.0.1" }
+        )
+        val candidates = warpCandidates(
+            primary, WarpCandidate.parse(SilcoLaneSettings.warpLastGood())
+        ).take(limit)
+        candidates.forEachIndexed { index, candidate ->
+            if (generation != warpGeneration) return null
+            val p = MmkvManager.decodeServerConfig(guid) ?: return null
+            p.server = candidate.host
+            p.serverPort = candidate.port.toString()
+            p.mtu = candidate.mtu
+            p.remoteDNS = candidate.dns
+            MmkvManager.encodeServerConfig(guid, p)
+            SilcoLaneSettings.selectWarpProfile(guid)
+            _status.value = Status(
+                Lane.WARP, connecting = true,
+                message = str(context, R.string.silco_warp_connecting) +
+                    " (${index + 1}/${candidates.size} · ${candidate.host}:${candidate.port})"
+            )
+            LogUtil.i(
+                AppConfig.TAG,
+                "SilcoConnect: WARP attempt ${index + 1}/${candidates.size} " +
+                    "${candidate.host}:${candidate.port} mtu=${candidate.mtu} dns=${candidate.dns}"
+            )
+            // Same proof gate as Psiphon: fresh core (old one stopped
+            // first) + START_SUCCESS + real traffic through the core.
+            // First candidate gets longer (cold core + handshake).
+            val ping = startCoreAndProve(
+                context, startVpn,
+                timeoutMs = if (index == 0) 15_000 else 10_000,
+                probeDelayMs = 1_000
+            )
+            if (ping != null) {
+                if (generation != warpGeneration) return null
+                SilcoLaneSettings.setWarpLastGood(candidate.serialize())
+                LogUtil.i(AppConfig.TAG, "SilcoConnect: WARP candidate proved ${candidate.serialize()}")
+                return ping
+            }
+            LogUtil.w(AppConfig.TAG, "SilcoConnect: WARP candidate failed ${candidate.host}:${candidate.port}")
+        }
+        return null
     }
 
     private fun isUsableWarpProfile(p: ProfileItem): Boolean {
@@ -323,7 +662,7 @@ object SilcoConnect {
      * kills TUN+core. Starting over a running core therefore disconnects
      * everything while the old code still claimed "connected".
      */
-    suspend fun startCoreAndProve(context: Context, startVpn: () -> Unit, timeoutMs: Long = 60_000): Long? {
+    suspend fun startCoreAndProve(context: Context, startVpn: () -> Unit, timeoutMs: Long = 60_000, probeDelayMs: Long = 2_000): Long? {
         // These lanes are whole-device VPN lanes; proxy-only mode would start
         // a core with no TUN and carry no device traffic at all.
         if (!SettingsManager.isVpnMode() && !SettingsManager.isRootMode()) {
@@ -379,7 +718,7 @@ object SilcoConnect {
                     probesOk++
                     if (coreUp || !registered || probesOk >= 2) { proven = true; return ping }
                 }
-                delay(2_000)
+                delay(probeDelayMs)
             }
             LogUtil.e(AppConfig.TAG, "SilcoConnect: core proof timed out (coreUp=$coreUp probesOk=$probesOk)")
             return null
@@ -416,12 +755,27 @@ object SilcoConnect {
         false
     }
 
+    /**
+     * Waits for real traffic through the already-started core. Used to
+     * gate the green "Service started successfully" toast: core-up alone
+     * (WARP/Psiphon/Emergency) is not connected until traffic passes.
+     */
+    suspend fun awaitTrafficProof(timeoutMs: Long = 30_000): Long? {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            probeThroughCoreSocks()?.let { return it }
+            delay(2_000)
+        }
+        return null
+    }
+
     /** Real request through the running core (SOCKS inbound) = tunnel proof. */
     private fun probeThroughCoreSocks(): Long? {
         val client = OkHttpClient.Builder()
             .proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", SettingsManager.getSocksPort())))
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(5, TimeUnit.SECONDS)
+            .callTimeout(6, TimeUnit.SECONDS)
             .build()
         return try {
             val t0 = System.currentTimeMillis()
@@ -434,6 +788,7 @@ object SilcoConnect {
     }
 
     fun disconnectWarp(context: Context) {
+        warpGeneration++
         LogUtil.i(AppConfig.TAG, "SilcoConnect: WARP disconnect requested")
         LauncherManager.stopService(context)
         clear()
@@ -610,6 +965,9 @@ object SilcoConnect {
     fun emergencyRemarks(original: String, subNumber: Int): String {
         var name = original.trim()
         name = name.replace(Regex("""\s*\(SilcoNG Emergency [⁰¹²³⁴⁵⁶⁷⁸⁹]+\)\s*$"""), "")
+        // Everything after flag/emoji + dash is provider junk
+        // ("Tun PRO 🇩🇪-refgift_...|2GB|29D" -> "Tun PRO 🇩🇪").
+        name = name.replace(Regex("""(?<=[^\x00-\x7F])\s*-.*$"""), "").trim()
         name = name.replace(Regex("""-[A-Za-z]+_\d+_\d+\s*$"""), "").trim()
         if (name.isBlank()) name = original.trim()
         return "$name (SilcoNG Emergency ${superscript(subNumber)})"
@@ -645,14 +1003,11 @@ object SilcoConnect {
     }
 
     /**
-     * The mother subscription contains many subscription links. Every link
-     * is opened and all of its configs are collected under the single
-     * "Silco Emergency" subscription (10 links x 10 configs = 100 configs).
-     * The mother URL stays visible in the app's subscription settings, and
-     * re-syncing re-reads the repo, so repo changes flow into the app.
+     * Creates the Emergency subscription record if missing and returns its
+     * GUID, without any network work, so the UI can switch to the Emergency
+     * tab immediately on tap while [syncEmergency] fetches the servers.
      */
-    fun syncEmergency(context: Context): String {
-        LogUtil.i(AppConfig.TAG, "SilcoConnect: Emergency sync started")
+    fun ensureEmergencySubscription(): String {
         val existing = MmkvManager.decodeSubscriptions()
             .firstOrNull { it.subscription.remarks == EMERGENCY_NAME }
         val guid = existing?.guid ?: Utils.getUuid()
@@ -665,6 +1020,19 @@ object SilcoConnect {
                 autoUpdate = true
             )
         )
+        return guid
+    }
+
+    /**
+     * The mother subscription contains many subscription links. Every link
+     * is opened and all of its configs are collected under the single
+     * "Silco Emergency" subscription (10 links x 10 configs = 100 configs).
+     * The mother URL stays visible in the app's subscription settings, and
+     * re-syncing re-reads the repo, so repo changes flow into the app.
+     */
+    fun syncEmergency(context: Context): String {
+        LogUtil.i(AppConfig.TAG, "SilcoConnect: Emergency sync started")
+        val guid = ensureEmergencySubscription()
         // Mother file lists the subscription links; sub.txt is the merged
         // fallback the repo workflow rebuilds every 6 hours.
         val mother = fetchText(EMERGENCY_SOURCES_URL) ?: fetchText(EMERGENCY_URL)

@@ -729,7 +729,12 @@ object CoreOutboundBuilder {
     fun populateTlsSettings(streamSettings: OutboundBean.StreamSettingsBean, profileItem: ProfileItem, sniExt: String?) {
         val streamSecurity = profileItem.security.orEmpty()
         val allowInsecure = profileItem.insecure == true && profileItem.pinnedCA256.isNullOrEmpty()
-        val sni = if (profileItem.sni.isNullOrEmpty()) {
+        // CDN fronting no-SNI: the sentinel must not fall through to
+        // the host/server back-fill below, or "no SNI" would silently
+        // send the real name again.
+        val sni = if (profileItem.sni == SilcoCdnFronting.NO_SNI_SENTINEL) {
+            null
+        } else if (profileItem.sni.isNullOrEmpty()) {
             when {
                 sniExt.isNotNullEmpty() && Utils.isDomainName(sniExt) -> sniExt
                 profileItem.server.isNotNullEmpty() && Utils.isDomainName(profileItem.server) -> profileItem.server

@@ -22,7 +22,12 @@ object PsiphonManager : PsiphonTunnel.HostService {
 
     sealed interface State {
         data object Idle : State
-        data object Connecting : State
+        /** [attempt]/[total] are 1-based Wild Mode counters (0 = plain). */
+        data class Connecting(
+            val attempt: Int = 0,
+            val total: Int = 0,
+            val strategy: SilcoLaneSettings.PsiWildStrategy? = null
+        ) : State
         data class Connected(val socksPort: Int, val httpPort: Int) : State
         data class Failed(val message: String) : State
     }
@@ -44,6 +49,10 @@ object PsiphonManager : PsiphonTunnel.HostService {
     @Volatile private var actualSocksPort = 10818 // SOCKS_PORT
     @Volatile private var actualHttpPort = 10819 // HTTP_PORT
     @Volatile private var startedRegion: String? = null
+    @Volatile private var currentAttempt: SilcoLaneSettings.PsiWildAttempt? = null
+    @Volatile private var currentAttemptIndex = 0
+    @Volatile private var currentAttemptTotal = 0
+    @Volatile private var startedFingerprint: String? = null
 
     const val SOCKS_PORT = 10818
     const val HTTP_PORT = 10819
@@ -56,23 +65,60 @@ object PsiphonManager : PsiphonTunnel.HostService {
     private const val REMOTE_KEY =
         "MIICIDANBgkqhkiG9w0BAQEFAAOCAg0AMIICCAKCAgEAt7Ls+/39r+T6zNW7GiVpJfzq/xvL9SBH5rIFnk0RXYEYavax3WS6HOD35eTAqn8AniOwiH+DOkvgSKF2caqk/y1dfq47Pdymtwzp9ikpB1C5OfAysXzBiwVJlCdajBKvBZDerV1cMvRzCKvKwRmvDmHgphQQ7WfXIGbRbmmk6opMBh3roE42KcotLFtqp0RRwLtcBRNtCdsrVsjiI1Lqz/lH+T61sGjSjQ3CHMuZYSQJZo/KrvzgQXpkaCTdbObxHqb6/+i1qaVOfEsvjoiyzTxJADvSytVtcTjijhPEV6XskJVHE1Zgl+7rATr/pDQkw6DPCNBS1+Y6fy7GstZALQXwEDN/qhQI9kWkHijT8ns+i1vGg00Mk/6J75arLhqcodWsdeG/M/moWgqQAnlZAGVtJI1OgeF5fsPpXu4kctOfuZlGjVZXQNW34aOzm8r8S0eVZitPlbhcPiR4gT/aSMz/wd8lZlzZYsje/Jr8u/YtlwjjreZrGRmG8KMOzukV3lLmMppXFMvl4bxv6YFEmIuTsOhbLTwFgh7KYNjodLj/LsqRVfwz31PgWQFTEPICV7GCvgVlPRxnofqKSjgTWI4mxDhBpVcATvaoBl1L/6WLbFvBsoAUBItWwctO2xalKxF5szhGm8lccoc5MZr8kfE0uxMgsxz4er68iCID+rsCAQM="
 
-    fun start(context: Context, region: String = egressRegion) {
+    fun start(
+        context: Context,
+        region: String = egressRegion,
+        attempt: SilcoLaneSettings.PsiWildAttempt? = null,
+        attemptIndex: Int = 0,
+        attemptTotal: Int = 0
+    ) {
         appContext = context.applicationContext
         egressRegion = region
         executor.execute {
             try {
                 // Already tunnelled for this region: keep it. Restarting a
                 // working tunnel on every connect tap only drops traffic.
-                if (tunnel != null && _state.value is State.Connected && startedRegion == region) {
+                // A Wild retry (attemptIndex > 1) always restarts: the live
+                // tunnel is the one that just failed its traffic proof.
+                if (attemptIndex <= 1 && tunnel != null && _state.value is State.Connected
+                    && startedRegion == region
+                    && startedFingerprint == SilcoLaneSettings.psiConfigFingerprint()
+                ) {
                     return@execute
                 }
+                currentAttempt = attempt
+                currentAttemptIndex = attemptIndex
+                currentAttemptTotal = attemptTotal
                 tunnel?.let { expectedExits++; runCatching { it.stop() } }
                 tunnel = null
-                actualSocksPort = SOCKS_PORT
-                actualHttpPort = HTTP_PORT
+                actualSocksPort = SilcoLaneSettings.psiSocksPort()
+                actualHttpPort = SilcoLaneSettings.psiHttpPort()
                 startedRegion = region
-                LogUtil.i(AppConfig.TAG, "Psiphon: tunnel starting")
-                _state.value = State.Connecting
+                startedFingerprint = SilcoLaneSettings.psiConfigFingerprint()
+                LogUtil.i(
+                    AppConfig.TAG,
+                    "Psiphon: tunnel starting" +
+                        if (attemptTotal > 0) {
+                            " (wild $attemptIndex/$attemptTotal ${attempt?.strategy})"
+                        } else ""
+                )
+                _state.value = State.Connecting(attemptIndex, attemptTotal, attempt?.strategy)
+                // CI renames Psiphon's gomobile lib to libpsiphon.so (the
+                // libgojni.so name belongs to libv2ray; sharing it left
+                // psi.Psi without natives). Load it explicitly first so a
+                // missing/renamed lib fails here with a clear log instead
+                // of poisoning PsiphonTunnel's class initializer, after
+                // which every retry is NoClassDefFoundError.
+                try {
+                    System.loadLibrary("psiphon")
+                } catch (e: Throwable) {
+                    LogUtil.e(AppConfig.TAG, "Psiphon: libpsiphon.so load failed", e)
+                    _state.value = State.Failed(
+                        AppLocaleManager.localizedContext(context)
+                            .getString(R.string.silco_psiphon_start_failed)
+                    )
+                    return@execute
+                }
                 val t = PsiphonTunnel.newPsiphonTunnel(this)
                 tunnel = t
                 t.startTunneling("")
@@ -92,6 +138,9 @@ object PsiphonManager : PsiphonTunnel.HostService {
             runCatching { tunnel?.stop() }
             tunnel = null
             startedRegion = null
+            currentAttempt = null
+            currentAttemptIndex = 0
+            currentAttemptTotal = 0
             _state.value = State.Idle
         }
     }
@@ -125,14 +174,19 @@ object PsiphonManager : PsiphonTunnel.HostService {
             )
         if (egressRegion.isNotBlank()) config.put("EgressRegion", egressRegion)
         // User settings (region, transport, inproxy, fragment, ports,
-        // timeouts, upstream) override the defaults above.
-        SilcoLaneSettings.applyPsiphonConfig(config)
+        // timeouts, upstream) override the defaults above; a Wild attempt
+        // then overrides transport/inproxy/fragment/pool/workers/timeout.
+        SilcoLaneSettings.applyPsiphonConfig(config, currentAttempt)
         return config.toString()
     }
 
     override fun onConnecting() {
         if (tunnel == null) return // stale callback from a stopped tunnel
-        if (_state.value !is State.Connected) _state.value = State.Connecting
+        if (_state.value !is State.Connected) {
+            _state.value = State.Connecting(
+                currentAttemptIndex, currentAttemptTotal, currentAttempt?.strategy
+            )
+        }
     }
 
     override fun onConnected() {
@@ -176,6 +230,7 @@ object PsiphonManager : PsiphonTunnel.HostService {
         }
         tunnel = null
         startedRegion = null
+        currentAttempt = null
         LogUtil.w(AppConfig.TAG, "Psiphon: tunnel exited unexpectedly")
         if (_state.value is State.Connected || _state.value is State.Connecting) {
             _state.value = State.Idle

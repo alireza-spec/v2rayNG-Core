@@ -4,6 +4,7 @@ import android.content.Context
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.CoreConfigContext
 import com.v2ray.ang.dto.entities.ProfileEntry
+import com.v2ray.ang.dto.entities.RulesetItem
 import com.v2ray.ang.enums.BalancerStrategyType
 import com.v2ray.ang.enums.CoreResolvedType
 import com.v2ray.ang.enums.EConfigType
@@ -254,29 +255,42 @@ object CoreConfigContextBuilder {
     }
 
     private fun calculateRoutingRegionForDns(): String? {
-        val rulesetItems = MmkvManager.decodeRoutingRulesets()?.filter { it.appliesToAllApps } ?: return null
-        if (rulesetItems.size < 2) {
-            return null
-        }
+        val rulesetItems = MmkvManager.decodeRoutingRulesets() ?: return null
+        return routingRegionFromRules(rulesetItems)
+    }
 
-        val (secondLast, last) = rulesetItems.takeLast(2).let {
-            it.getOrNull(0) to it.getOrNull(1)
-        }
-        if (secondLast?.outboundTag != AppConfig.TAG_DIRECT
-            || last?.outboundTag != AppConfig.TAG_DIRECT
-        ) {
-            return null
-        }
-        val secondLastValue = secondLast.ip?.takeIf { it.size == 1 && it[0].startsWith("geoip:") }?.get(0)?.substringAfter("geoip:")
-        val lastValue = last.domain?.takeIf { it.size == 1 && it[0].startsWith("geosite:") }?.get(0)?.substringAfter("geosite:")
-        val region = if (secondLastValue != null && lastValue != null) {
-            if (secondLastValue == lastValue) {
-                secondLastValue
-            } else {
-                null
+    /**
+     * Region whose direct domains get domestic-DNS treatment with geoip
+     * validation, detected from an adjacent direct pair
+     * `geoip:<region>` followed by `geosite:<region>` or
+     * `geosite:category-<region>` (the Iran/Russia presets use the category
+     * form; there is no `geosite:ir` in the bundled geosite.dat). The pair
+     * may sit anywhere, so a final catch-all proxy rule or rules the user
+     * added after it do not disable region DNS. The last matching pair wins.
+     */
+    internal fun routingRegionFromRules(rulesetItems: List<RulesetItem>): String? {
+        val rules = rulesetItems.filter { it.appliesToAllApps }
+        var region: String? = null
+        for (i in 0 until rules.size - 1) {
+            val ipRule = rules[i]
+            val domainRule = rules[i + 1]
+            if (ipRule.outboundTag != AppConfig.TAG_DIRECT ||
+                domainRule.outboundTag != AppConfig.TAG_DIRECT
+            ) {
+                continue
             }
-        } else {
-            null
+            val ipValue = ipRule.ip?.singleOrNull()
+                ?.takeIf { it.startsWith("geoip:") }?.substringAfter("geoip:")
+                ?: continue
+            val domainValue = domainRule.domain?.singleOrNull()
+                ?.takeIf { it.startsWith("geosite:") }?.substringAfter("geosite:")
+                ?: continue
+            // geoip:private + geosite:private is the LAN pair in every preset, not a region.
+            if (ipValue != "private" &&
+                (domainValue == ipValue || domainValue == "category-$ipValue")
+            ) {
+                region = ipValue
+            }
         }
         return region
     }

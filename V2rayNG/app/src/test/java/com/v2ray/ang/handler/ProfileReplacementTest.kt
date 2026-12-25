@@ -166,6 +166,140 @@ class ProfileReplacementTest {
         assertEquals(listOf("hand-made", "hand-made-chain"), result)
     }
 
+    @Test
+    fun `refresh keeps the ping of an unchanged config under its new guid`() {
+        val result = ProfileReplacement.findPreservedTestDelays(
+            existingProfiles = mapOf(
+                "old" to profile(remarks = "node", server = "host", port = "443", password = "secret"),
+            ),
+            existingDelays = mapOf("old" to 123L),
+            profiles = mapOf(
+                "new" to profile(remarks = "node", server = "host", port = "443", password = "secret"),
+            ),
+        )
+
+        assertEquals(mapOf("new" to 123L), result)
+    }
+
+    @Test
+    fun `identical duplicate configs share the preserved ping`() {
+        val config = { profile(remarks = "node", server = "host", port = "443", password = "secret") }
+
+        val result = ProfileReplacement.findPreservedTestDelays(
+            existingProfiles = mapOf("old" to config()),
+            existingDelays = mapOf("old" to 88L),
+            profiles = mapOf("new-1" to config(), "new-2" to config()),
+        )
+
+        assertEquals(mapOf("new-1" to 88L, "new-2" to 88L), result)
+    }
+
+    @Test
+    fun `ping survives a rename, a password rotation and an endpoint move`() {
+        val stored = profile(remarks = "node", server = "host", port = "443", password = "secret")
+
+        fun preserved(incoming: ProfileItem) = ProfileReplacement.findPreservedTestDelays(
+            existingProfiles = mapOf("old" to stored),
+            existingDelays = mapOf("old" to 123L),
+            profiles = mapOf("new" to incoming),
+        )
+
+        assertEquals(
+            mapOf("new" to 123L),
+            preserved(profile(remarks = "renamed", server = "host", port = "443", password = "secret")),
+        )
+        assertEquals(
+            mapOf("new" to 123L),
+            preserved(profile(remarks = "node", server = "host", port = "443", password = "rotated")),
+        )
+        assertEquals(
+            mapOf("new" to 123L),
+            preserved(profile(remarks = "node", server = "moved", port = "8443", password = "secret")),
+        )
+        // Endpoint and password both changed: the unique name still identifies it.
+        assertEquals(
+            mapOf("new" to 123L),
+            preserved(profile(remarks = "node", server = "moved", port = "8443", password = "rotated")),
+        )
+    }
+
+    @Test
+    fun `a different config does not inherit a ping`() {
+        val result = ProfileReplacement.findPreservedTestDelays(
+            existingProfiles = mapOf(
+                "old" to profile(remarks = "node", server = "host", port = "443", password = "secret"),
+            ),
+            existingDelays = mapOf("old" to 123L),
+            profiles = mapOf(
+                "new" to profile(remarks = "other", server = "elsewhere", port = "443", password = "secret2"),
+            ),
+        )
+
+        assertEquals(emptyMap<String, Long>(), result)
+    }
+
+    @Test
+    fun `an ambiguous name does not spread one ping to several configs`() {
+        val result = ProfileReplacement.findPreservedTestDelays(
+            existingProfiles = mapOf(
+                "old" to profile(remarks = "node", server = "host", port = "443", password = "secret"),
+            ),
+            existingDelays = mapOf("old" to 123L),
+            profiles = mapOf(
+                "new-1" to profile(remarks = "node", server = "a", port = "443", password = "x"),
+                "new-2" to profile(remarks = "node", server = "b", port = "443", password = "y"),
+            ),
+        )
+
+        assertEquals(emptyMap<String, Long>(), result)
+    }
+
+    @Test
+    fun `a failed ping result is preserved and an untested one is not invented`() {
+        val config = { profile(remarks = "node", server = "host", port = "443", password = "secret") }
+
+        assertEquals(
+            mapOf("new" to -1L),
+            ProfileReplacement.findPreservedTestDelays(
+                existingProfiles = mapOf("old" to config()),
+                existingDelays = mapOf("old" to -1L),
+                profiles = mapOf("new" to config()),
+            ),
+        )
+        assertEquals(
+            emptyMap<String, Long>(),
+            ProfileReplacement.findPreservedTestDelays(
+                existingProfiles = mapOf("old" to config()),
+                existingDelays = mapOf("old" to 0L),
+                profiles = mapOf("new" to config()),
+            ),
+        )
+    }
+
+    @Test
+    fun `the replaced group wins over an identical config in another group`() {
+        val config = { profile(remarks = "node", server = "host", port = "443", password = "secret") }
+
+        val result = ProfileReplacement.findPreservedTestDelays(
+            existingProfiles = linkedMapOf("replaced" to config(), "other-group" to config()),
+            existingDelays = mapOf("replaced" to 111L, "other-group" to 222L),
+            profiles = mapOf("new" to config()),
+        )
+
+        assertEquals(mapOf("new" to 111L), result)
+    }
+
+    @Test
+    fun `a group profile keeps its ping by type and remarks`() {
+        val result = ProfileReplacement.findPreservedTestDelays(
+            existingProfiles = mapOf("old" to group(EConfigType.POLICYGROUP, "Auto")),
+            existingDelays = mapOf("old" to 99L),
+            profiles = mapOf("new" to group(EConfigType.POLICYGROUP, "Auto")),
+        )
+
+        assertEquals(mapOf("new" to 99L), result)
+    }
+
     private fun group(type: EConfigType, remarks: String) = ProfileItem.create(type).apply {
         this.remarks = remarks
     }

@@ -5,6 +5,7 @@ import android.util.Log
 import com.tencent.mmkv.MMKV
 import com.v2ray.ang.AppConfig.DEFAULT_SUBSCRIPTION_ID
 import com.v2ray.ang.dto.entities.ProfileItem
+import com.v2ray.ang.dto.entities.ServerAffiliationInfo
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.util.JsonUtil
@@ -26,10 +27,17 @@ class SubscriptionIndexTest {
     private val mainValues = mutableMapOf<String, String>()
     private val subValues = mutableMapOf<String, String>()
     private val profileValues = mutableMapOf<String, String>()
+    private val affiliationValues = mutableMapOf<String, String>()
 
     @BeforeEach
     fun prepareStorage() {
-        for ((storage, values) in listOf(main to mainValues, subs to subValues, profiles to profileValues)) {
+        affiliationValues.clear()
+        for ((storage, values) in listOf(
+            main to mainValues,
+            subs to subValues,
+            profiles to profileValues,
+            affiliations to affiliationValues,
+        )) {
             reset(storage)
             whenever(storage.decodeString(any())).thenAnswer { values[it.getArgument<String>(0)] }
             whenever(storage.encode(any<String>(), any<String>())).thenAnswer {
@@ -124,6 +132,45 @@ class SubscriptionIndexTest {
         assertEquals("""["$imported"]""", mainValues["SUB_SERVERS_a"])
         assertEquals(imported, mainValues["SELECTED_SERVER"])
         verify(profiles).removeValuesForKeys(arrayOf("p1", "p2"))
+    }
+
+    @Test
+    fun subscriptionRefreshKeepsThePingOfTheSameConfig() {
+        storeGroup("SUB_SERVERS_a", "a")
+        storeImportedConfigAs("p1", "a")
+        affiliationValues["p1"] = JsonUtil.toJson(ServerAffiliationInfo(123L))
+
+        assertEquals(1 to 0, importLink("a"))
+
+        val imported = profileValues.keys.single { it !in setOf("p1", "p2") }
+        assertEquals(123L, MmkvManager.decodeServerAffiliationInfo(imported)?.testDelayMillis)
+    }
+
+    @Test
+    fun clipboardImportInheritsThePingOfTheSameConfig() {
+        val group = "SUB_SERVERS_$DEFAULT_SUBSCRIPTION_ID"
+        storeGroup(group, "")
+        storeImportedConfigAs("p1", "")
+        affiliationValues["p1"] = JsonUtil.toJson(ServerAffiliationInfo(456L))
+
+        assertEquals(1 to 0, importLink(""))
+
+        val imported = profileValues.keys.single { it !in setOf("p1", "p2") }
+        assertEquals(456L, MmkvManager.decodeServerAffiliationInfo(imported)?.testDelayMillis)
+        // The config that was already there keeps its own result too.
+        assertEquals(456L, MmkvManager.decodeServerAffiliationInfo("p1")?.testDelayMillis)
+    }
+
+    /** Stores the config [LINK] parses to under [guid], as a previous import would have. */
+    private fun storeImportedConfigAs(guid: String, subscriptionId: String) {
+        val profile = ProfileItem.create(EConfigType.VLESS).apply {
+            this.subscriptionId = subscriptionId
+            remarks = "Imported"
+            server = "vless.example.com"
+            serverPort = "443"
+            password = "12345678-1234-1234-1234-1234567890ab"
+        }
+        profileValues[guid] = JsonUtil.toJson(profile)
     }
 
     private fun storeGroup(key: String, subscriptionId: String) {

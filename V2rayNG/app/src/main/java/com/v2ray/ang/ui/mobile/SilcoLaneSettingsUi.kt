@@ -1,6 +1,9 @@
 package com.v2ray.ang.ui.mobile
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,11 +11,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -20,19 +26,25 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
 import com.v2ray.ang.core.PsiphonManager
@@ -50,17 +62,55 @@ import kotlinx.coroutines.withContext
  * consumed on the next connect.
  */
 
+/**
+ * One settings section as a collapsible card, grouped like the Tools
+ * ToolGroup: bold header row, rotating chevron, animated expand. Every
+ * section starts closed; all controls stay inside, nothing is dropped.
+ */
 @Composable
 private fun SectionCard(title: String, content: @Composable () -> Unit) {
+    var expanded by rememberSaveable(title) { mutableStateOf(false) }
+    val chevron by animateFloatAsState(
+        if (expanded) 180f else 0f, label = "laneSectionChevron"
+    )
     Column(
         Modifier.fillMaxWidth().padding(bottom = 12.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                RoundedCornerShape(20.dp)
+            )
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        content()
+        Row(
+            Modifier.fillMaxWidth()
+                .clickable { expanded = !expanded }
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
+            )
+            Icon(
+                painterResource(R.drawable.ic_expand_more_24dp),
+                contentDescription = null,
+                modifier = Modifier.size(24.dp).rotate(chevron),
+                tint = MaterialTheme.colorScheme.secondary
+            )
+        }
+        AnimatedVisibility(expanded) {
+            Column(
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) { content() }
+        }
     }
 }
 
@@ -72,7 +122,14 @@ private fun Note(text: String) {
 @Composable
 private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f))
+        // Label takes only the space the switch leaves, ellipsised, so a
+        // long label can never run under or push out the switch.
+        Text(
+            label,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(end = 12.dp)
+        )
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }
@@ -89,10 +146,27 @@ private fun <T> PickerRow(
 ) {
     var open by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f))
-        OutlinedButton(onClick = { open = true }) {
+        // Label and button share the row by weight/cap, both ellipsised on
+        // one line: a long value (region, transport) shrinks inside its
+        // button instead of overlapping the label or widening the row.
+        Text(
+            label,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(end = 12.dp)
+        )
+        OutlinedButton(
+            onClick = { open = true },
+            modifier = Modifier.widthIn(max = 190.dp)
+        ) {
             flagCode?.invoke(value)?.let { FlagImage(it); Spacer(Modifier.width(8.dp)) }
-            Text(optionLabel(value))
+            Text(
+                optionLabel(value),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
         }
     }
     if (open) {
@@ -112,7 +186,10 @@ private fun <T> PickerRow(
                             Text(
                                 optionLabel(option),
                                 style = if (option == value) MaterialTheme.typography.titleMedium
-                                else MaterialTheme.typography.bodyLarge
+                                else MaterialTheme.typography.bodyLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     }
@@ -130,6 +207,11 @@ private fun <T> PickerRow(
 @Composable
 private fun NumberField(label: String, initial: Int, onValue: (Int) -> Unit) {
     var text by remember(initial) { mutableStateOf(initial.toString()) }
+    // Collapsing the section removes the field without a focus-loss
+    // event; commit a valid typed value on dispose so it is not lost.
+    DisposableEffect(Unit) {
+        onDispose { text.toIntOrNull()?.let { if (it != initial) onValue(it) } }
+    }
     OutlinedTextField(
         value = text,
         onValueChange = { text = it.filter { c -> c.isDigit() }.take(6) },
@@ -497,8 +579,19 @@ fun WarpSettingsSection(onStatus: (String) -> Unit) {
             )
         }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Text(stringResource(R.string.silco_warp_transport), Modifier.weight(1f))
-            Text(stringResource(R.string.silco_warp_transport_wg))
+            Text(
+                stringResource(R.string.silco_warp_transport),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 12.dp)
+            )
+            Text(
+                stringResource(R.string.silco_warp_transport_wg),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 190.dp)
+            )
         }
         Note(stringResource(R.string.silco_warp_transport_masque_note))
     }
@@ -588,7 +681,13 @@ fun WarpSettingsSection(onStatus: (String) -> Unit) {
                 }
             },
             modifier = Modifier.fillMaxWidth()
-        ) { Text(stringResource(R.string.silco_warp_license_apply)) }
+        ) {
+            Text(
+                stringResource(R.string.silco_warp_license_apply),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
         OutlinedButton(
             onClick = {
                 SilcoLaneSettings.resetWarpIdentity()
@@ -596,6 +695,12 @@ fun WarpSettingsSection(onStatus: (String) -> Unit) {
                 onStatus(resetText)
             },
             modifier = Modifier.fillMaxWidth()
-        ) { Text(stringResource(R.string.silco_warp_reset)) }
+        ) {
+            Text(
+                stringResource(R.string.silco_warp_reset),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }

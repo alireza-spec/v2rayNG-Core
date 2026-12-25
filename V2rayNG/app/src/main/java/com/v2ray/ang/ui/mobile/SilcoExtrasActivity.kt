@@ -86,6 +86,10 @@ import com.v2ray.ang.util.QRCodeDecoder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -161,8 +165,8 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         var autoOpen by remember { mutableStateOf(MmkvManager.decodeSettingsBool(KEY_AUTO_OPEN, false)) }
         var pingTimeout by rememberSaveable {
             mutableIntStateOf(
-                MmkvManager.decodeSettingsInt(KEY_PING_TIMEOUT, 1200)
-                    .let { if (it in TIMEOUT_OPTIONS) it else 1200 }
+                MmkvManager.decodeSettingsInt(KEY_PING_TIMEOUT, 3000)
+                    .let { if (it in TIMEOUT_OPTIONS) it else 3000 }
             )
         }
         var pingSamples by rememberSaveable {
@@ -171,6 +175,9 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         // Per-tool state: one tool running never greys out the others, and
         // each result stays visible inline under its own tool.
         val busyTools = remember { mutableStateMapOf<String, Boolean>() }
+        // Stored job per running tool so a running tool can be cancelled
+        // (one-tap auto connect); removed in runTool's finally.
+        val toolJobs = remember { mutableMapOf<String, Job>() }
         val results = remember { mutableStateMapOf<String, String>() }
         fun isBusy(id: String) = busyTools[id] == true
 
@@ -184,8 +191,8 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         var downloadInput by rememberSaveable { mutableStateOf("") }
         var qrBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
 
-        var connectionExpanded by rememberSaveable { mutableStateOf(true) }
-        var networkExpanded by rememberSaveable { mutableStateOf(true) }
+        var connectionExpanded by rememberSaveable { mutableStateOf(false) }
+        var networkExpanded by rememberSaveable { mutableStateOf(false) }
         var textExpanded by rememberSaveable { mutableStateOf(false) }
         var configExpanded by rememberSaveable { mutableStateOf(false) }
         var diagnosticsExpanded by rememberSaveable { mutableStateOf(false) }
@@ -207,7 +214,7 @@ class SilcoExtrasActivity : BaseComponentActivity() {
             val keys = listOf(id) + alsoBusy
             keys.forEach { busyTools[it] = true }
             status = getString(R.string.silco_tool_running, getString(titleRes))
-            scope.launch {
+            val job = scope.launch {
                 try {
                     val result = withTimeoutOrNull(timeoutMs) {
                         withContext(Dispatchers.IO) {
@@ -225,10 +232,25 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                     } ?: getString(R.string.silco_tool_timeout, getString(titleRes))
                     results[id] = result
                     status = result
+                } catch (e: CancellationException) {
+                    // User cancel (or leaving the screen): never leave the
+                    // pinned status stuck on "running". Selection/core
+                    // cleanup for auto connect lives in autoConnect's
+                    // own finally.
+                    val cancelled = getString(R.string.silco_cancel)
+                    results[id] = cancelled
+                    status = cancelled
+                    throw e
                 } finally {
                     keys.forEach { busyTools[it] = false }
+                    if (toolJobs[id] == coroutineContext[Job]) toolJobs.remove(id)
                 }
             }
+            toolJobs[id] = job
+        }
+
+        fun cancelTool(id: String) {
+            toolJobs[id]?.cancel()
         }
 
         Scaffold(
@@ -268,6 +290,16 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                                         maxLines = 3,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                }
+                                if (isBusy("auto")) {
+                                    TextButton(onClick = { cancelTool("auto") }) {
+                                        Text(
+                                            stringResource(R.string.silco_cancel),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                                 TextButton(onClick = { status = "" }) {
                                     Text(stringResource(R.string.action_close))
@@ -452,9 +484,10 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                                     busy = isBusy("auto"),
                                     result = results["auto"],
                                     onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onCancel = { cancelTool("auto") },
                                     onRun = {
                                         runTool(
-                                            "auto", R.string.silco_auto_title, 240_000,
+                                            "auto", R.string.silco_auto_title, 90_000,
                                             alsoBusy = listOf("last")
                                         ) { autoConnect { startVpn() } }
                                     }
@@ -1072,9 +1105,17 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         busy: Boolean,
         buttonText: String,
         onRun: () -> Unit,
-        modifier: Modifier = Modifier
+        modifier: Modifier = Modifier,
+        onCancel: (() -> Unit)? = null
     ) {
-        OutlinedButton(onClick = onRun, enabled = !busy, modifier = modifier) {
+        // While a cancellable tool runs its button becomes Cancel (still
+        // enabled); other tools keep the disabled Running state.
+        val cancellable = busy && onCancel != null
+        OutlinedButton(
+            onClick = if (busy && onCancel != null) onCancel else onRun,
+            enabled = !busy || cancellable,
+            modifier = modifier
+        ) {
             if (busy) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(8.dp))
@@ -1082,9 +1123,14 @@ class SilcoExtrasActivity : BaseComponentActivity() {
             // One line: the longer busy label must not wrap the button taller
             // and squeeze the title beside it on a narrow screen.
             Text(
-                if (busy) stringResource(R.string.silco_tool_running_short) else buttonText,
+                when {
+                    cancellable -> stringResource(R.string.silco_cancel)
+                    busy -> stringResource(R.string.silco_tool_running_short)
+                    else -> buttonText
+                },
                 maxLines = 1,
-                softWrap = false
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -1105,6 +1151,7 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         result: String?,
         onCopy: () -> Unit,
         onRun: () -> Unit,
+        onCancel: (() -> Unit)? = null,
         divider: Boolean = true,
         inputContent: (@Composable () -> Unit)? = null,
         extraContent: (@Composable () -> Unit)? = null
@@ -1131,7 +1178,7 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                     modifier = Modifier.weight(1f).padding(end = 8.dp)
                 )
                 if (inputContent == null) {
-                    RunButton(busy, buttonText, onRun)
+                    RunButton(busy, buttonText, onRun, onCancel = onCancel)
                 }
             }
             if (!desc.isNullOrEmpty()) {
@@ -1146,7 +1193,7 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                 Spacer(Modifier.height(10.dp))
                 inputContent()
                 Spacer(Modifier.height(8.dp))
-                RunButton(busy, buttonText, onRun, Modifier.fillMaxWidth())
+                RunButton(busy, buttonText, onRun, Modifier.fillMaxWidth(), onCancel)
             }
             ResultBox(result, onCopy)
             extraContent?.invoke()
@@ -1163,77 +1210,151 @@ class SilcoExtrasActivity : BaseComponentActivity() {
 
     private suspend fun autoConnect(start: () -> Unit): String {
         LogUtil.i(AppConfig.TAG, "SilcoExtras: one-tap auto connect started")
-        SilcoConnect.cleanupReadySubs()
-        SilcoConnect.syncEmergency(this)
-        val guids = MmkvManager.decodeAllServerList().take(400)
-        if (guids.isEmpty()) return getString(R.string.silco_auto_no_emergency)
-        // Bounded ping phase: socketConnectTime resolves DNS inside
-        // InetSocketAddress with no timeout, so one dead hostname used to
-        // hang the whole test forever ("testing stuck"). Ping each distinct
-        // endpoint once, at most 32 at a time (400 unbounded sockets/DNS
-        // lookups exhaust file descriptors), in a detached scope: at the
-        // deadline whatever finished is collected and the rest are
-        // cancelled without structured concurrency waiting on a stuck
-        // blocking DNS call. A late finisher only writes its delay value.
-        val timeout = MmkvManager.decodeSettingsInt(KEY_PING_TIMEOUT, 1200).coerceIn(200, 10_000)
-        val samples = MmkvManager.decodeSettingsInt(KEY_PING_SAMPLES, 1).coerceIn(1, 3)
-        val endpoints = LinkedHashMap<Pair<String, Int>, MutableList<String>>()
-        for (guid in guids) {
-            val profile = MmkvManager.decodeServerConfig(guid) ?: continue
-            val host = profile.server.orEmpty().trim()
-            val port = profile.serverPort?.toIntOrNull()
-            if (host.isEmpty() || port == null || port !in 1..65535 ||
-                !SilcoToolLogic.isValidHostOrIp(host)
-            ) continue
-            endpoints.getOrPut(host to port) { mutableListOf() } += guid
-        }
-        if (endpoints.isEmpty()) return getString(R.string.silco_auto_no_answer)
-        val pingScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val gate = Semaphore(32)
-        val deferreds = endpoints.map { (endpoint, endpointGuids) ->
-            pingScope.async {
-                gate.withPermit {
-                    val vals = (1..samples)
-                        .map { tcpMs(endpoint.first, endpoint.second, timeout) }
-                        .filter { it > 0 }.sorted()
-                    val delayMs = if (vals.isEmpty()) -1L else vals[vals.size / 2]
-                    if (delayMs > 0) {
-                        endpointGuids.forEach {
-                            MmkvManager.encodeServerTestDelayMillis(it, delayMs)
+        // Selection is restored in finally on every non-success exit
+        // (failure, timeout, user cancel): a cancelled/failed attempt must
+        // never silently move the user onto a dead candidate.
+        val previousGuid = MmkvManager.getSelectServer()
+        var connectedGuid: String? = null
+        var coreTouched = false
+        var pingScope: CoroutineScope? = null
+        try {
+            currentCoroutineContext().ensureActive()
+            SilcoConnect.cleanupReadySubs()
+            SilcoConnect.syncEmergency(this)
+            currentCoroutineContext().ensureActive()
+            val guids = MmkvManager.decodeAllServerList().take(400)
+            if (guids.isEmpty()) return getString(R.string.silco_auto_no_emergency)
+            // Bounded ping phase: socketConnectTime resolves DNS inside
+            // InetSocketAddress with no timeout, so one dead hostname used
+            // to hang the whole test forever ("testing stuck"). Ping each
+            // distinct endpoint once, at most 32 at a time (400 unbounded
+            // sockets/DNS lookups exhaust file descriptors), in a detached
+            // scope: at the deadline whatever finished is collected and
+            // the rest are cancelled without structured concurrency
+            // waiting on a stuck blocking DNS call. A late finisher must
+            // not write: each probe checks isActive after its blocking
+            // calls, and finally cancels the whole pingScope.
+            val timeout = MmkvManager.decodeSettingsInt(KEY_PING_TIMEOUT, 3000).coerceIn(200, 10_000)
+            val samples = MmkvManager.decodeSettingsInt(KEY_PING_SAMPLES, 1).coerceIn(1, 3)
+            val endpoints = LinkedHashMap<Pair<String, Int>, MutableList<String>>()
+            for (guid in guids) {
+                val profile = MmkvManager.decodeServerConfig(guid) ?: continue
+                val host = profile.server.orEmpty().trim()
+                val port = profile.serverPort?.toIntOrNull()
+                if (host.isEmpty() || port == null || port !in 1..65535 ||
+                    !SilcoToolLogic.isValidHostOrIp(host)
+                ) continue
+                endpoints.getOrPut(host to port) { mutableListOf() } += guid
+            }
+            if (endpoints.isEmpty()) return getString(R.string.silco_auto_no_answer)
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            pingScope = scope
+            val gate = Semaphore(32)
+            val deferreds = endpoints.map { (endpoint, endpointGuids) ->
+                scope.async {
+                    gate.withPermit {
+                        val vals = mutableListOf<Long>()
+                        repeat(samples) {
+                            ensureActive()
+                            val v = tcpMs(endpoint.first, endpoint.second, timeout)
+                            // Blocking call may return after cancellation:
+                            // drop the sample instead of recording it.
+                            if (!isActive) return@withPermit endpointGuids.first() to -1L
+                            if (v > 0) vals += v
                         }
+                        vals.sort()
+                        val delayMs = if (vals.isEmpty()) -1L else vals[vals.size / 2]
+                        if (delayMs > 0 && isActive) {
+                            endpointGuids.forEach {
+                                if (isActive) {
+                                    MmkvManager.encodeServerTestDelayMillis(it, delayMs)
+                                }
+                            }
+                        }
+                        endpointGuids.first() to delayMs
                     }
-                    endpointGuids.first() to delayMs
+                }
+            }
+            // Shorter bound than before (45s): completed probes are
+            // collected, the rest are cancelled in finally.
+            val deadline = System.currentTimeMillis() + 20_000
+            while (System.currentTimeMillis() < deadline && deferreds.any { !it.isCompleted }) {
+                currentCoroutineContext().ensureActive()
+                delay(250)
+            }
+            currentCoroutineContext().ensureActive()
+            val results = deferreds.filter { it.isCompleted && !it.isCancelled }
+                .mapNotNull { runCatching { it.await() }.getOrNull() }
+            deferreds.forEach { it.cancel() }
+            // TCP-open only shortlists: ranking is by proven through-core
+            // ping (below), lowest first, not by TCP connect time.
+            val candidates = results.filter { it.second > 0 }.sortedBy { it.second }.take(3)
+            if (candidates.isEmpty()) return getString(R.string.silco_auto_no_answer)
+
+            // Prove every shortlisted candidate through the real core and
+            // rank by that proven ping. Each proof stops the previous
+            // core, so track which candidate (if any) is left running.
+            val proven = mutableListOf<Pair<String, Long>>()
+            var runningGuid: String? = null
+            for ((guid, _) in candidates) {
+                currentCoroutineContext().ensureActive()
+                MmkvManager.setSelectServer(guid)
+                coreTouched = true
+                val corePing = SilcoConnect.startCoreAndProve(this, start, timeoutMs = 12_000)
+                currentCoroutineContext().ensureActive()
+                if (corePing != null) {
+                    proven += guid to corePing
+                    runningGuid = guid
+                } else {
+                    runningGuid = null
+                }
+            }
+            if (proven.isEmpty()) return getString(R.string.silco_auto_no_answer)
+            val ranked = proven.sortedBy { it.second }
+
+            // Connect the lowest proven ping. If it is already the running
+            // core, keep it; otherwise restart candidates in ranked order
+            // until one proves again (final reported ping is that proof).
+            var winner: Pair<String, Long>? = null
+            if (ranked.first().first == runningGuid) {
+                winner = ranked.first()
+            } else {
+                for ((guid, _) in ranked) {
+                    currentCoroutineContext().ensureActive()
+                    MmkvManager.setSelectServer(guid)
+                    val corePing = SilcoConnect.startCoreAndProve(this, start, timeoutMs = 12_000)
+                    currentCoroutineContext().ensureActive()
+                    if (corePing != null) {
+                        winner = guid to corePing
+                        break
+                    }
+                }
+            }
+            val (guid, corePing) = winner
+                ?: return getString(R.string.silco_auto_no_answer)
+            currentCoroutineContext().ensureActive()
+            MmkvManager.setSelectServer(guid)
+            connectedGuid = guid
+            MmkvManager.encodeSettings(KEY_LAST_GUID, guid)
+            MmkvManager.encodeSettings(KEY_LAST_PING, corePing)
+            val profile = MmkvManager.decodeServerConfig(guid)
+            val name = profile?.remarks?.ifBlank { profile.server.orEmpty() }.orEmpty()
+            return getString(R.string.silco_auto_connected, name, corePing)
+        } finally {
+            // Cancel detached probes first so no late finisher writes a
+            // delay after this attempt has ended (guarded by isActive).
+            pingScope?.cancel()
+            if (connectedGuid == null) {
+                // No proven winner kept: leave no half-started core behind
+                // (only if this attempt started one) and restore the
+                // selection the user had before the attempt.
+                if (coreTouched) runCatching { LauncherManager.stopService(this) }
+                val restore = previousGuid.orEmpty()
+                if (MmkvManager.getSelectServer().orEmpty() != restore) {
+                    runCatching { MmkvManager.setSelectServer(restore) }
                 }
             }
         }
-        val deadline = System.currentTimeMillis() + 45_000
-        while (System.currentTimeMillis() < deadline && deferreds.any { !it.isCompleted }) {
-            delay(250)
-        }
-        val results = deferreds.filter { it.isCompleted && !it.isCancelled }
-            .mapNotNull { runCatching { it.await() }.getOrNull() }
-        deferreds.forEach { it.cancel() }
-        val candidates = results.filter { it.second > 0 }.sortedBy { it.second }.take(3)
-        if (candidates.isEmpty()) return getString(R.string.silco_auto_no_answer)
-        // TCP-open is not traffic: claim connected only after the VPN core
-        // proves a real request through the chosen server. Fall through to
-        // the next candidate when one proves dead.
-        val previousGuid = MmkvManager.getSelectServer()
-        for ((guid, _) in candidates) {
-            MmkvManager.setSelectServer(guid)
-            val corePing = SilcoConnect.startCoreAndProve(this, start, timeoutMs = 30_000)
-            if (corePing != null) {
-                MmkvManager.encodeSettings(KEY_LAST_GUID, guid)
-                MmkvManager.encodeSettings(KEY_LAST_PING, corePing)
-                val profile = MmkvManager.decodeServerConfig(guid)
-                val name = profile?.remarks?.ifBlank { profile.server.orEmpty() }.orEmpty()
-                return getString(R.string.silco_auto_connected, name, corePing)
-            }
-        }
-        // Total failure must not silently move the user's selection to a
-        // dead candidate.
-        if (!previousGuid.isNullOrBlank()) MmkvManager.setSelectServer(previousGuid)
-        return getString(R.string.silco_auto_no_answer)
     }
 
     /**
@@ -1387,7 +1508,7 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         ) {
             return getString(R.string.silco_ping_invalid_server, p.remarks)
         }
-        val timeout = MmkvManager.decodeSettingsInt(KEY_PING_TIMEOUT, 1200).coerceIn(200, 10_000)
+        val timeout = MmkvManager.decodeSettingsInt(KEY_PING_TIMEOUT, 3000).coerceIn(200, 10_000)
         val samples = MmkvManager.decodeSettingsInt(KEY_PING_SAMPLES, 1).coerceIn(1, 3)
         val vals = (1..samples)
             .map { tcpMs(host, port, timeout) }

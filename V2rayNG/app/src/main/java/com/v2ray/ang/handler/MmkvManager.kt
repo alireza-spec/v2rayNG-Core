@@ -384,7 +384,7 @@ object MmkvManager {
                 val resolved = VeloceLogic.dedupeGuids(profiles, existing)
                 val merged = LinkedHashMap<String, ProfileItem>()
                 val mergedRaw = HashMap<String, String>()
-                effectiveProfiles.forEach { (guid, profile) ->
+                profiles.forEach { (guid, profile) ->
                     val target = resolved[guid] ?: guid
                     if (target in existingGroupServers) {
                         profile.addedTime = existing[target]?.addedTime ?: profile.addedTime

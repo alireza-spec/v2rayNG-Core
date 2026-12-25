@@ -286,7 +286,7 @@ fun PsiphonSettingsSection(onStatus: (String) -> Unit = {}) {
 
     SectionCard(
         stringResource(R.string.silco_set_section_connection),
-        initiallyExpanded = true
+        initiallyExpanded = false
     ) {
         // MahsaNG order: mode, country, protocol, aggressive.
         Text(
@@ -563,7 +563,7 @@ fun PsiphonSettingsSection(onStatus: (String) -> Unit = {}) {
 
     SectionCard(
         stringResource(R.string.silco_set_section_ports),
-        initiallyExpanded = true
+        initiallyExpanded = false
     ) {
         NumberField(stringResource(R.string.silco_psi_socks_port), SilcoLaneSettings.psiSocksPort()) {
             SilcoLaneSettings.setPsiSocksPort(it)
@@ -622,7 +622,12 @@ fun PsiphonSettingsSection(onStatus: (String) -> Unit = {}) {
     // type incl. Akamai/Fastly/CloudFront/Cloudflare/Custom, clean IPs
     // (max 64) + scanner, skip cert, built-in configs, no-SNI, SNI
     // name, TLS profile incl. auto (random), Raw/AES export + import.
-    SilcoCdnSection(onStatus = onStatus, onOpenPsiphon = {}, embedded = true)
+    // CDN Fronting is the heaviest tree on this screen (host/IP
+    // lists, scans, export). Compose it only when opened, like
+    // every other section, instead of on first entry.
+    SectionCard(stringResource(R.string.silco_cdn_title)) {
+        SilcoCdnSection(onStatus = onStatus, onOpenPsiphon = {}, embedded = true)
+    }
 
     val savedText = stringResource(R.string.silco_psi_settings_saved)
     val invalidPortsText = stringResource(R.string.silco_psi_ports_invalid)
@@ -667,7 +672,6 @@ fun WarpSettingsSection(onStatus: (String) -> Unit) {
     var ipMode by remember { mutableStateOf(SilcoLaneSettings.warpIpMode()) }
     var noise by remember { mutableStateOf(SilcoLaneSettings.warpNoise()) }
     var fragment by remember { mutableStateOf(SilcoLaneSettings.warpFragment()) }
-    var mux by remember { mutableStateOf(SilcoLaneSettings.warpMux()) }
     var lan by remember { mutableStateOf(SilcoLaneSettings.warpLanSharing()) }
     var aetherProtocol by remember { mutableStateOf(SilcoLaneSettings.aetherProtocol()) }
     var aetherScan by remember { mutableStateOf(SilcoLaneSettings.aetherScan()) }
@@ -677,16 +681,31 @@ fun WarpSettingsSection(onStatus: (String) -> Unit) {
     var aetherEch by remember { mutableStateOf(SilcoLaneSettings.aetherEch()) }
     var aetherPeer by remember { mutableStateOf(SilcoLaneSettings.aetherPeer()) }
     var aetherBusy by remember { mutableStateOf(false) }
-    var registered by remember { mutableStateOf(SilcoLaneSettings.warpRegistered()) }
+    var registered by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var scanResult by remember { mutableStateOf("") }
     var scanning by remember { mutableStateOf(false) }
-    val profile = remember(registered) { SilcoLaneSettings.warpProfile() }
-    var pubKey by remember(registered) { mutableStateOf(profile?.publicKey.orEmpty()) }
-    var privKey by remember(registered) { mutableStateOf(profile?.secretKey.orEmpty()) }
-    var psk by remember(registered) { mutableStateOf(profile?.preSharedKey.orEmpty()) }
-    var localAddr by remember(registered) { mutableStateOf(profile?.localAddress.orEmpty()) }
-    var reserved by remember(registered) { mutableStateOf(profile?.reserved.orEmpty()) }
+    var pubKey by remember { mutableStateOf("") }
+    var privKey by remember { mutableStateOf("") }
+    var psk by remember { mutableStateOf("") }
+    var localAddr by remember { mutableStateOf("") }
+    var reserved by remember { mutableStateOf("") }
+    // warpRegistered()/warpProfile() decode every stored profile
+    // JSON until the WARP one matches -- with a big list that is
+    // the slow open. Load once on IO, fill the fields when ready.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val loaded = withContext(Dispatchers.IO) {
+            SilcoLaneSettings.warpRegistered() to SilcoLaneSettings.warpProfile()
+        }
+        registered = loaded.first
+        loaded.second?.let { profile ->
+            if (pubKey.isBlank()) pubKey = profile.publicKey.orEmpty()
+            if (privKey.isBlank()) privKey = profile.secretKey.orEmpty()
+            if (psk.isBlank()) psk = profile.preSharedKey.orEmpty()
+            if (localAddr.isBlank()) localAddr = profile.localAddress.orEmpty()
+            if (reserved.isBlank()) reserved = profile.reserved.orEmpty()
+        }
+    }
 
     val appliedText = stringResource(R.string.silco_warp_license_applied)
     val savedText = stringResource(R.string.silco_warp_license_saved)
@@ -698,6 +717,7 @@ fun WarpSettingsSection(onStatus: (String) -> Unit) {
     val createdText = stringResource(R.string.silco_warp_created)
     val createFailedText = stringResource(R.string.silco_warp_create_failed)
     val pasteBadText = stringResource(R.string.silco_warp_paste_bad)
+    val pasteFilledText = stringResource(R.string.silco_warp_paste_filled)
     val scanNoneText = stringResource(R.string.silco_warp_scan_none)
     val scanBestFmt = stringResource(R.string.silco_warp_scan_best)
 
@@ -705,7 +725,7 @@ fun WarpSettingsSection(onStatus: (String) -> Unit) {
     Note(stringResource(R.string.silco_set_apply_note))
 
     // Aether core: the main WARP engine and its full mode set.
-    SectionCard(stringResource(R.string.silco_aether_section), initiallyExpanded = true) {
+    SectionCard(stringResource(R.string.silco_aether_section), initiallyExpanded = false) {
         val context = androidx.compose.ui.platform.LocalContext.current
         Note(stringResource(R.string.silco_aether_desc))
         if (!com.v2ray.ang.core.AetherCore.available(context)) {
@@ -844,7 +864,7 @@ fun WarpSettingsSection(onStatus: (String) -> Unit) {
     }
 
     // Connection: chain order + transport (Auto reaches MASQUE H2 quickly).
-    SectionCard(stringResource(R.string.silco_set_section_connection), initiallyExpanded = true) {
+    SectionCard(stringResource(R.string.silco_set_section_connection), initiallyExpanded = false) {
         Text(stringResource(R.string.silco_warp_transport), style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SilcoLaneSettings.WarpTransport.entries.forEach { t ->
@@ -919,7 +939,7 @@ fun WarpSettingsSection(onStatus: (String) -> Unit) {
     }
 
     // Endpoint: WireGuard + MASQUE clean IP/host, ports, scanner.
-    SectionCard(stringResource(R.string.silco_set_section_endpoint), initiallyExpanded = true) {
+    SectionCard(stringResource(R.string.silco_set_section_endpoint), initiallyExpanded = false) {
         PickerRow(
             label = stringResource(R.string.silco_warp_endpoint),
             value = endpoint,
@@ -1089,10 +1109,9 @@ fun WarpSettingsSection(onStatus: (String) -> Unit) {
             optionLabel = { it },
             onPick = { tlsProfile = it; SilcoLaneSettings.setWarpTlsProfile(it) }
         )
-        SwitchRow(stringResource(R.string.silco_warp_mux), mux) {
-            mux = it; SilcoLaneSettings.setWarpMux(it)
-        }
-        Note(stringResource(R.string.silco_warp_mux_desc))
+        // No mux switch: Xray mux only applies to VLESS/VMESS
+        // outbounds and MASQUE forces it off, so on WARP it could
+        // never do anything. A dead control is worse than none.
     }
 
     // Internal WARP setup (MahsaNG): keys, local address, reserved.
@@ -1162,6 +1181,8 @@ fun WarpSettingsSection(onStatus: (String) -> Unit) {
                     privKey = priv; pubKey = pub
                     psk = field("PresharedKey")
                     localAddr = field("Address").split(",").first().trim()
+                    val pastedReserved = field("Reserved")
+                    if (pastedReserved.isNotBlank()) reserved = pastedReserved
                     val ep = field("Endpoint")
                     if (ep.contains(":")) {
                         SilcoLaneSettings.setWarpEndpoint(SilcoLaneSettings.WARP_ENDPOINT_CUSTOM)
@@ -1173,7 +1194,15 @@ fun WarpSettingsSection(onStatus: (String) -> Unit) {
                     }
                     val allowed = field("AllowedIPs")
                     if (allowed.isNotBlank()) SilcoLaneSettings.setWarpAllowedIps(allowed)
-                    onStatus(internalSavedText)
+                    // Save only when the pasted config is complete
+                    // (reserved included); otherwise the fields are
+                    // filled and the user completes + saves -- never
+                    // claim saved for a mere fill.
+                    val saved = SilcoLaneSettings.saveInternalWarp(
+                        pubKey, privKey, psk, localAddr, reserved
+                    )
+                    if (saved) registered = true
+                    onStatus(if (saved) internalSavedText else pasteFilledText)
                 }
             },
             modifier = Modifier.fillMaxWidth()

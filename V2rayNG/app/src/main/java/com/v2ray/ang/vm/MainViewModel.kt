@@ -33,6 +33,7 @@ import com.v2ray.ang.extension.serializable
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.AutoRealDelay
 import com.v2ray.ang.handler.DataChangeBus
+import com.v2ray.ang.handler.FavouritesManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.SubscriptionUpdater
@@ -209,7 +210,9 @@ class MainViewModel(
             selectedGuid = getSelectServer(),
             confirmRemove = getConfirmRemove(),
             doubleColumnDisplay = getDoubleColumnDisplay(),
-            searchQuery = savedStateHandle[SEARCH_QUERY_KEY] ?: ""
+            searchQuery = savedStateHandle[SEARCH_QUERY_KEY] ?: "",
+            favouriteGuids = runCatching { FavouritesManager.set() }
+                .getOrDefault(emptySet())
         )
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -522,7 +525,11 @@ class MainViewModel(
             MainAction.RemoveDuplicateServers -> removeDuplicateServerAsync()
             MainAction.RemoveInvalidServers -> removeInvalidServerAsync()
             MainAction.SortByTestResults -> sortByTestResultsAsync()
-            MainAction.UpdateSubscriptions -> updateSubscriptionsOnly(uiState.value.selectedGroupId.ifEmpty { null })
+            MainAction.UpdateSubscriptions -> updateSubscriptionsOnly(
+                uiState.value.selectedGroupId
+                    .takeUnless { FavouritesManager.isFavouritesGroup(it) }
+                    ?.ifEmpty { null }
+            )
             MainAction.ExportAll -> exportAllAsync()
             is MainAction.ExportSelected -> exportSelectedAsync(action.guids)
             is MainAction.DeleteSelected ->
@@ -535,6 +542,7 @@ class MainViewModel(
             is MainAction.DeleteSubscription -> deleteSubscription(action.groupId)
             is MainAction.EditSubscription -> editSubscription(action)
             is MainAction.SelectServer -> updateSelectedGuid(action.guid)
+            is MainAction.ToggleFavourite -> toggleFavourite(action.guid)
             is MainAction.RemoveServer -> removeServerAndRefresh(action.guid, action.confirmedSystemDelete)
             is MainAction.Search -> filterConfig(action.query)
             is MainAction.ImportBatchConfig -> importBatchConfig(action.configText, action.destinationId)
@@ -659,7 +667,9 @@ class MainViewModel(
             servers = filteredServers,
             rows = buildServerRows(groupId, filteredServers),
             isFiltered = keyword.isNotEmpty(),
-            subscription = if (groupId.isEmpty()) null else decodeSubscription(groupId),
+            subscription = if (groupId.isEmpty() ||
+                FavouritesManager.isFavouritesGroup(groupId)
+            ) null else decodeSubscription(groupId),
             usageRefreshing = previous.usageRefreshing,
         )
     }
@@ -726,7 +736,9 @@ class MainViewModel(
     }
 
     private fun buildServerRows(groupId: String, servers: List<ServersCache>): List<ServerRowUiModel> {
-        val subscriptionRemarks = if (groupId.isEmpty()) {
+        val subscriptionRemarks = if (groupId.isEmpty() ||
+            FavouritesManager.isFavouritesGroup(groupId)
+        ) {
             servers.asSequence()
                 .map { it.profile.subscriptionId }
                 .filter { it.isNotEmpty() }
@@ -794,8 +806,13 @@ class MainViewModel(
                 val selectedGroup = synchronized(newGroupLock) {
                     val ids = groups.map { it.id }.filter { it.isNotEmpty() }
                     val known = knownGroupIds
+                    // The virtual Favourites group appearing on the
+                    // first star is not a new subscription: never
+                    // steal the tab for it.
                     val newIds = if (known == null) emptyList()
-                    else ids.filter { it !in known }
+                    else ids.filter {
+                        it !in known && !FavouritesManager.isFavouritesGroup(it)
+                    }
                     knownGroupIds = ids.toSet()
                     val target = newIds.lastOrNull()
                         ?: pendingNewGroupId?.takeIf { it in ids }
@@ -825,6 +842,7 @@ class MainViewModel(
                         selectedGroupId = selectedGroup,
                         selectedGuid = getSelectServer(),
                         searchQuery = if (switchedToNewGroup) "" else it.searchQuery,
+                        favouriteGuids = FavouritesManager.set(),
                     )
                 }
                 synchronized(newGroupLock) {
@@ -895,7 +913,10 @@ class MainViewModel(
         launchLoading {
             withContext(ioDispatcher) {
                 try {
-                    val destination = destinationId ?: uiState.value.selectedGroupId
+                    val destination = (destinationId
+                        ?: uiState.value.selectedGroupId)
+                        .takeUnless { FavouritesManager.isFavouritesGroup(it) }
+                        ?: AppConfig.DEFAULT_SUBSCRIPTION_ID
                     val (count, countSub) = importBatchConfigFromText(
                         configText, destination, true
                     )
@@ -1184,10 +1205,15 @@ class MainViewModel(
     }
 
     private fun sortByTestResultsInternal() {
-        val subs = if (uiState.value.selectedGroupId.isEmpty()) {
+        val selected = uiState.value.selectedGroupId
+        if (FavouritesManager.isFavouritesGroup(selected)) {
+            FavouritesManager.sortByTestResults()
+            return
+        }
+        val subs = if (selected.isEmpty()) {
             getSubsList()
         } else {
-            listOf(uiState.value.selectedGroupId)
+            listOf(selected)
         }
         subs.forEach { sortByTestResultsForSub(it) }
     }
@@ -1202,7 +1228,7 @@ class MainViewModel(
         val currentGroups = uiState.value.groups
         if (orderedGroupIds.size != currentGroups.size) return
         if (orderedGroupIds.toSet() != currentGroups.mapTo(HashSet()) { it.id }) return
-        val pinnedIds = setOf("", AppConfig.DEFAULT_SUBSCRIPTION_ID)
+        val pinnedIds = setOf("", AppConfig.DEFAULT_SUBSCRIPTION_ID, FavouritesManager.GROUP_ID)
         val pinnedMoved = currentGroups.indices.any { index ->
             currentGroups[index].id in pinnedIds && orderedGroupIds[index] != currentGroups[index].id
         }
@@ -1231,7 +1257,9 @@ class MainViewModel(
 
     /** Deletes a subscription from the tab long-hold menu, then refreshes the tabs. */
     private fun deleteSubscription(groupId: String) {
-        if (groupId.isEmpty() || groupId == AppConfig.DEFAULT_SUBSCRIPTION_ID) return
+        if (groupId.isEmpty() || groupId == AppConfig.DEFAULT_SUBSCRIPTION_ID ||
+            FavouritesManager.isFavouritesGroup(groupId)
+        ) return
         viewModelScope.launch(ioDispatcher) {
             try {
                 com.v2ray.ang.handler.SettingsManager.removeSubscriptionWithDefault(groupId)
@@ -1247,7 +1275,9 @@ class MainViewModel(
 
     /** Saves name/link edits from the tab long-hold menu and refreshes the tabs. */
     private fun editSubscription(action: MainAction.EditSubscription) {
-        if (action.groupId.isEmpty() || action.groupId == AppConfig.DEFAULT_SUBSCRIPTION_ID) return
+        if (action.groupId.isEmpty() || action.groupId == AppConfig.DEFAULT_SUBSCRIPTION_ID ||
+            FavouritesManager.isFavouritesGroup(action.groupId)
+        ) return
         viewModelScope.launch(ioDispatcher) {
             try {
                 val current = MmkvManager.decodeSubscription(action.groupId) ?: return@launch
@@ -1384,6 +1414,19 @@ class MainViewModel(
 
     fun refreshSelectedGuid() {
         _uiState.update { it.copy(selectedGuid = getSelectServer()) }
+    }
+
+    /** Star/unstar a config. No ping test and no sort is triggered;
+     *  the virtual Favourites group appears/disappears with the
+     *  first/last star, and the current tab is kept unless it was
+     *  the Favourites group that just emptied. */
+    private fun toggleFavourite(guid: String) {
+        viewModelScope.launch(ioDispatcher) {
+            FavouritesManager.toggle(guid)
+            _uiState.update { it.copy(favouriteGuids = FavouritesManager.set()) }
+            cacheMutex.withLock { groupDataCache.remove(FavouritesManager.GROUP_ID) }
+            setupGroupTab(forceRefresh = true)
+        }
     }
 
     fun removeServerAndRefresh(guid: String, confirmedSystemDelete: Boolean = false) {
@@ -1694,15 +1737,30 @@ class MainViewModel(
             )
         }
         result += MmkvManager.decodeSubscriptions()
+        // Virtual Favourites group: only while a starred config
+        // exists, always immediately after Default.
+        if (FavouritesManager.hasAny()) {
+            val favourites = SubscriptionCache(
+                guid = FavouritesManager.GROUP_ID,
+                subscription = SubscriptionItem().apply {
+                    remarks = getString(R.string.silco_favourites_group)
+                    isLocal = true
+                }
+            )
+            val defaultIndex = result.indexOfFirst {
+                it.guid == AppConfig.DEFAULT_SUBSCRIPTION_ID
+            }
+            if (defaultIndex >= 0) result.add(defaultIndex + 1, favourites)
+            else result.add(if (result.firstOrNull()?.guid.isNullOrEmpty()) 1 else 0, favourites)
+        }
         return result
     }
 
-    private fun getServerGuidList(groupId: String): List<String> =
-        if (groupId.isEmpty()) {
-            MmkvManager.decodeAllServerList()
-        } else {
-            MmkvManager.decodeServerList(groupId)
-        }
+    private fun getServerGuidList(groupId: String): List<String> = when {
+        groupId.isEmpty() -> MmkvManager.decodeAllServerList()
+        FavouritesManager.isFavouritesGroup(groupId) -> FavouritesManager.list()
+        else -> MmkvManager.decodeServerList(groupId)
+    }
 
     private fun removeInvalidServersInGroup(groupId: String): Int =
         if (groupId.isEmpty()) {

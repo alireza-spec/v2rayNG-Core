@@ -15,7 +15,7 @@ import java.util.zip.ZipOutputStream
 /**
  * libv2ray.aar (gomobile, in libs/) and ca.psiphon:psiphontunnel (also
  * gomobile-based) both bundle the gomobile runtime classes under go.*,
- * which fails checkDuplicateClasses. Strip go/** from the Psiphon AAR
+ * which fails checkDuplicateClasses. Strip go classes from the Psiphon AAR
  * only; the copy from libv2ray.aar stays and serves both (go.Seq is the
  * stable gomobile JNI bridge, looked up by name from native code).
  * Removal condition: Psiphon ships an AAR without go.* classes, or

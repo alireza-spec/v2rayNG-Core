@@ -14,7 +14,9 @@ import com.v2ray.ang.R
 import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.core.SilcoConnect
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.v2ray.ang.dto.entities.ProfileItem
@@ -89,13 +91,25 @@ open class MainActivity : HelperBaseComponentActivity() {
             if (restartService || selectedProfileSaved) LauncherManager.restartService(this)
         }
 
+    /** The one in-flight Psiphon/WARP attempt, whichever lane it is. */
+    private var silcoConnectJob: Job? = null
+
     protected val settingsActivityLauncher =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             val restartService = SettingsChangeManager.consumeRestartService()
             val refreshGroups = SettingsChangeManager.consumeSetupGroupTab()
             mainViewModel.refreshUiSettings()
             if (refreshGroups) mainViewModel.onAction(MainAction.RefreshGroups)
             if (restartService) LauncherManager.restartService(this)
+            // Connect tapped in Psiphon/WARP settings: settings already
+            // claimed Connecting synchronously and closed; start (or
+            // dedupe) the attempt here so main shows Connecting.
+            if (result.resultCode == RESULT_OK) {
+                when (result.data?.getStringExtra(SilcoExtrasActivity.EXTRA_CONNECT_LANE)) {
+                    SilcoConnect.Lane.PSIPHON.name -> connectPsiphon()
+                    SilcoConnect.Lane.WARP.name -> connectWarp()
+                }
+            }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -165,6 +179,12 @@ open class MainActivity : HelperBaseComponentActivity() {
     }
 
     private fun navigateTo(destination: MainDestination) {
+        // Emergency Servers has no intermediate page: tapping the menu item
+        // syncs/adds the subscription and shows its tab in the config list.
+        if (destination == MainDestination.SilcoEmergency) {
+            mainViewModel.onAction(MainAction.SyncEmergencyServers)
+            return
+        }
         val intent = when (destination) {
             MainDestination.Subscriptions -> Intent(this, SubSettingActivity::class.java)
             MainDestination.PerAppProxy -> Intent(this, PerAppProxyActivity::class.java)
@@ -180,8 +200,10 @@ open class MainActivity : HelperBaseComponentActivity() {
                 .putExtra(SilcoExtrasActivity.EXTRA_SECTION, SilcoExtrasActivity.SECTION_WARP)
             MainDestination.SilcoPsiphon -> Intent(this, SilcoExtrasActivity::class.java)
                 .putExtra(SilcoExtrasActivity.EXTRA_SECTION, SilcoExtrasActivity.SECTION_PSIPHON)
-            MainDestination.SilcoEmergency -> Intent(this, SilcoExtrasActivity::class.java)
-                .putExtra(SilcoExtrasActivity.EXTRA_SECTION, SilcoExtrasActivity.SECTION_EMERGENCY)
+            MainDestination.SilcoCdn -> Intent(this, SilcoExtrasActivity::class.java)
+                .putExtra(SilcoExtrasActivity.EXTRA_SECTION, SilcoExtrasActivity.SECTION_CDN)
+            // Handled above; never opens a page.
+            MainDestination.SilcoEmergency -> return
             MainDestination.Promotion -> {
                 Utils.openUri(
                     this,
@@ -196,6 +218,10 @@ open class MainActivity : HelperBaseComponentActivity() {
     private fun handleFabAction() {
         val silco = SilcoConnect.status.value
         if (silco.connected || silco.connecting) {
+            // Cancel the attempt itself, not just its claim: a connecting
+            // job left running would later re-claim connected (Psiphon)
+            // or block the next connect behind the duplicate guard.
+            silcoConnectJob?.cancel()
             when (silco.lane) {
                 SilcoConnect.Lane.PSIPHON -> SilcoConnect.disconnectPsiphon(this)
                 SilcoConnect.Lane.WARP -> SilcoConnect.disconnectWarp(this)
@@ -208,29 +234,69 @@ open class MainActivity : HelperBaseComponentActivity() {
         }
     }
 
-    private fun connectPsiphon() {
-        lifecycleScope.launch {
-            // A lane failure must surface as status, never crash the UI process.
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    SilcoConnect.connectPsiphon(this@MainActivity) { requestServiceStart() }
-                }
-            }.onFailure {
-                LogUtil.e(AppConfig.TAG, "MainActivity: Psiphon connect failed", it)
-                SilcoConnect.clear()
-            }
-            mainViewModel.onAction(MainAction.RefreshGroups)
-        }
-    }
+    private fun connectPsiphon() = startSilcoConnect(SilcoConnect.Lane.PSIPHON)
 
-    private fun connectWarp() {
-        lifecycleScope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    SilcoConnect.connectWarp(this@MainActivity) { requestServiceStart() }
+    private fun connectWarp() = startSilcoConnect(SilcoConnect.Lane.WARP)
+
+    /**
+     * Starts a Psiphon/WARP attempt on the main screen. Mode + Connecting
+     * are claimed synchronously before the IO launch, so main shows
+     * Connecting at once (settings already claimed it before closing;
+     * claiming again is idempotent).
+     *
+     * Duplicate guard: an active attempt, either lane, wins — a Connect
+     * tap in settings while already connecting just lands on main's
+     * Connecting state. A cancelled attempt (FAB disconnect) is joined
+     * and then retried, so a quick reconnect is not lost behind it.
+     */
+    private fun startSilcoConnect(lane: SilcoConnect.Lane) {
+        val active = silcoConnectJob?.takeIf { it.isActive }
+        if (active != null) {
+            if (active.isCancelled) {
+                lifecycleScope.launch {
+                    active.join()
+                    startSilcoConnect(lane)
                 }
-            }.onFailure {
-                LogUtil.e(AppConfig.TAG, "MainActivity: WARP connect failed", it)
+            }
+            return
+        }
+        val status = SilcoConnect.status.value
+        if (status.connected && status.lane == lane) {
+            // Already up: just make it the selected mode and show it.
+            SilcoConnect.setMode(
+                if (lane == SilcoConnect.Lane.PSIPHON) SilcoConnect.Mode.PSIPHON
+                else SilcoConnect.Mode.WARP
+            )
+            return
+        }
+        if (status.lane != SilcoConnect.Lane.NONE) {
+            // Other lane up, or a stale/failure claim with no attempt
+            // running (including the settings pre-claim): tear it down
+            // before the fresh attempt so nothing half-dead is reused.
+            when (status.lane) {
+                SilcoConnect.Lane.PSIPHON -> SilcoConnect.disconnectPsiphon(this)
+                SilcoConnect.Lane.WARP -> SilcoConnect.disconnectWarp(this)
+                SilcoConnect.Lane.NONE -> Unit
+            }
+        }
+        SilcoConnect.beginConnecting(this, lane)
+        silcoConnectJob = lifecycleScope.launch {
+            // A lane failure must surface as status, never crash the UI process.
+            try {
+                withContext(Dispatchers.IO) {
+                    when (lane) {
+                        SilcoConnect.Lane.PSIPHON ->
+                            SilcoConnect.connectPsiphon(this@MainActivity) { requestServiceStart() }
+                        SilcoConnect.Lane.WARP ->
+                            SilcoConnect.connectWarp(this@MainActivity) { requestServiceStart() }
+                        SilcoConnect.Lane.NONE -> Unit
+                    }
+                }
+            } catch (e: CancellationException) {
+                // FAB disconnect owns the status now; do not clear or log it.
+                throw e
+            } catch (e: Throwable) {
+                LogUtil.e(AppConfig.TAG, "MainActivity: $lane connect failed", e)
                 SilcoConnect.clear()
             }
             mainViewModel.onAction(MainAction.RefreshGroups)

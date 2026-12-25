@@ -57,6 +57,9 @@ sealed interface MainAction {
     data object ImportSubscriptionLinks : MainAction
     data object ConnectPsiphon : MainAction
     data object ConnectWarp : MainAction
+
+    /** Sync the Emergency subscription and show its tab in the config list. */
+    data object SyncEmergencyServers : MainAction
     data object DisconnectSilco : MainAction
     data class ImportManually(val type: Int) : MainAction
     data object RestartService : MainAction

@@ -1058,7 +1058,7 @@
     <string name="silco_cdn_selected_front">前置主机已设为 %1$s</string>
     <string name="silco_cdn_clear_front">清除前置主机</string>
     <string name="silco_cdn_ips_title">干净 IP</string>
-    <string name="silco_cdn_ips_desc">扫描所选 CDN\\'s 公布的 IP 段（内置快照，每次命中都实时验证）：探测 200 个随机边缘 IP，对最快的 IP 复测五次并保留稳定的，然后测量最佳 Cloudflare 命中的真实下载速度。点按某个 IP 即可将它用作干净 IP。找到的 IP 只能用于主机位于同一 CDN 的配置。</string>
+    <string name="silco_cdn_ips_desc">扫描所选 CDN\'s 公布的 IP 段（内置快照，每次命中都实时验证）：探测 200 个随机边缘 IP，对最快的 IP 复测五次并保留稳定的，然后测量最佳 Cloudflare 命中的真实下载速度。点按某个 IP 即可将它用作干净 IP。找到的 IP 只能用于主机位于同一 CDN 的配置。</string>
     <string name="silco_cdn_scan_ips">扫描干净 IP</string>
     <string name="silco_cdn_scan_stage1">正在探测边缘 IP… %1$d/%2$d</string>
     <string name="silco_cdn_scan_stage2">正在复测最快的 IP… %1$d/%2$d</string>
@@ -1081,7 +1081,7 @@
     <string name="silco_psi_mode_auto_desc">自动模式使用下方的传输预设和 inproxy 设置；狂野模式会轮流遍历所有类别。</string>
     <string name="silco_psi_mode_normal_desc">普通模式仅固定使用直连传输（SSH、OSSH、TLS-OSSH、QUIC-OSSH、Shadowsocks-OSSH）——不使用 meek，也不使用 Conduit。狂野模式会在该类别内逐级升级。</string>
     <string name="silco_psi_mode_conduit_desc">Conduit 仅通过志愿者固定使用 inproxy（WebRTC）。下方的个人隔间 ID 仍然适用。狂野模式会在该类别内逐级升级。</string>
-    <string name="silco_psi_mode_cdn_fronting_desc">CDN 前置固定使用 Psiphon\\'s 前置 meek 传输。前置域名来自 Psiphon 服务器列表中自带的域名；引擎中不存在自定义前置域名。狂野模式会在该类别内逐级升级。</string>
+    <string name="silco_psi_mode_cdn_fronting_desc">CDN 前置固定使用 Psiphon\'s 前置 meek 传输。前置域名来自 Psiphon 服务器列表中自带的域名；引擎中不存在自定义前置域名。狂野模式会在该类别内逐级升级。</string>
     <string name="silco_psi_cdn_transport">CDN 承载</string>
     <string name="silco_psi_cdn_transport_all">全部（TLS + HTTP + QUIC）</string>
     <string name="silco_psi_cdn_transport_tls">TLS</string>
@@ -1089,7 +1089,7 @@
     <string name="silco_psi_cdn_transport_quic">QUIC</string>
     <string name="silco_psi_transport_pinned_note">上方固定的协议会覆盖此预设。选择“自动”即可重新使用该预设。</string>
     <string name="silco_psi_lan">在局域网共享</string>
-    <string name="silco_psi_lan_desc">将 Psiphon\\'s SOCKS/HTTP 代理绑定到所有网络接口，以便您 Wi-Fi 上的其他设备也能使用。这些代理没有密码——网络中的任何人都可以使用您的连接。下次连接时生效。</string>
+    <string name="silco_psi_lan_desc">将 Psiphon\'s SOCKS/HTTP 代理绑定到所有网络接口，以便您 Wi-Fi 上的其他设备也能使用。这些代理没有密码——网络中的任何人都可以使用您的连接。下次连接时生效。</string>
     <string name="silco_psi_lan_endpoint">其他设备：SOCKS5 %1$s:%2$d · HTTP %1$s:%3$d</string>
     <string name="silco_psi_lan_no_ip">尚未找到局域网地址；请先连接 Wi-Fi。</string>
     <string name="silco_cdn_type">CDN 类型</string>
@@ -1140,7 +1140,7 @@
     <string name="silco_cdn_export_failed">此配置导出失败。</string>
     <string name="silco_cdn_aes_password">AES 密码</string>
     <string name="silco_cdn_export_aes">复制 AES 链接</string>
-    <string name="silco_cdn_aes_desc">SilcoNG AES 格式（AES-256-GCM，密钥由密码派生）。不兼容 MahsaNG —— MahsaNG\\'s 加密格式并未公开。请在下方使用相同密码导入。</string>
+    <string name="silco_cdn_aes_desc">SilcoNG AES 格式（AES-256-GCM，密钥由密码派生）。不兼容 MahsaNG —— MahsaNG\'s 加密格式并未公开。请在下方使用相同密码导入。</string>
     <string name="silco_cdn_aes_copied">已复制 AES 链接。</string>
     <string name="silco_cdn_aes_need_password">请先设置 AES 密码。</string>
     <string name="silco_cdn_aes_import">粘贴 AES 链接以导入</string>

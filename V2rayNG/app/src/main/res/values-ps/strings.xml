@@ -521,7 +521,7 @@
     <string name="silco_auto_desc">بیړني سرورونه راوړي، رښتینی پینګ اندازه کوي او غوره ته پیوستون کوي.</string>
     <string name="silco_auto_connect">نښلول</string>
     <string name="silco_warp_title">WARP حالت</string>
-    <string name="silco_warp_desc">جلا Cloudflare WARP (MASQUE) نښلول.</string>
+    <string name="silco_warp_desc">جلا Cloudflare WARP (WireGuard) نښلول.</string>
     <string name="silco_warp_connect">په WARP نښلول</string>
     <string name="silco_psiphon_title">Psiphon</string>
     <string name="silco_psiphon_desc">د Psiphon بیړني لیږد. لومړی نښلي، رښتینی ترافیک ثابتوي، بیا ټول وسیله وړي.</string>

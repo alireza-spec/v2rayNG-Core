@@ -1,8 +1,8 @@
 package com.v2ray.ang.core
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
 
 class SmartScoringTest {
     private val now = 1_800_000_000_000L

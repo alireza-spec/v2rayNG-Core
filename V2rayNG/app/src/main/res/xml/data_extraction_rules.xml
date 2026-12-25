@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Aether WARP identity files are private keys: never in cloud
+     backup or device-to-device transfer. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="aether/" />
+        <exclude domain="file" path="aether-keys-" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="aether/" />
+        <exclude domain="file" path="aether-keys-" />
+    </device-transfer>
+</data-extraction-rules>

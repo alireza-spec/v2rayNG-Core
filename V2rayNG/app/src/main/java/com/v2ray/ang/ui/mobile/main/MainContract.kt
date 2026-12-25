@@ -51,9 +51,9 @@ sealed interface MainAction {
     data object UpdateSubscriptions : MainAction
     data object ExportAll : MainAction
 
-    data object ImportQRcode : MainAction
-    data object ImportClipboard : MainAction
-    data object ImportConfigLocal : MainAction
+    data class ImportQRcode(val destinationId: String? = null) : MainAction
+    data class ImportClipboard(val destinationId: String? = null) : MainAction
+    data class ImportConfigLocal(val destinationId: String? = null) : MainAction
     data object ImportSubscriptionLinks : MainAction
     data object ConnectPsiphon : MainAction
     data object ConnectWarp : MainAction
@@ -62,7 +62,10 @@ sealed interface MainAction {
     /** Sync the Emergency subscription and show its tab in the config list. */
     data object SyncEmergencyServers : MainAction
     data object DisconnectSilco : MainAction
-    data class ImportManually(val type: Int) : MainAction
+    data class ImportManually(
+        val type: Int,
+        val destinationId: String? = null
+    ) : MainAction
     data object RestartService : MainAction
     data object LocateSelectedServer : MainAction
 
@@ -71,7 +74,12 @@ sealed interface MainAction {
     data class DeleteSubscription(val groupId: String) : MainAction
     data class EditSubscription(val groupId: String, val remarks: String, val url: String) : MainAction
     data class SelectServer(val guid: String) : MainAction
-    data class RemoveServer(val guid: String) : MainAction
+    /** [confirmedSystemDelete] is true only after the mandatory
+     *  confirmation dialog for a locked system profile. */
+    data class RemoveServer(
+        val guid: String,
+        val confirmedSystemDelete: Boolean = false
+    ) : MainAction
     data class EditServer(val guid: String, val profile: ProfileItem) : MainAction
     data class Search(val query: String) : MainAction
     data class ShareQRCode(val guid: String) : MainAction
@@ -79,10 +87,22 @@ sealed interface MainAction {
     data class ShareFullContent(val guid: String) : MainAction
     data object DismissQRCodeDialog : MainAction
 
-    data class ImportBatchConfig(val configText: String) : MainAction
+    data class ImportBatchConfig(
+        val configText: String,
+        val destinationId: String? = null
+    ) : MainAction
 
     data class LocateHandled(val target: LocateTarget) : MainAction
     data class MoveServer(val groupId: String, val fromGuid: String, val toGuid: String) : MainAction
+    data class ExportSelected(val guids: List<String>) : MainAction
+    data class DeleteSelected(
+        val guids: List<String>,
+        val confirmedSystemDelete: Boolean = false
+    ) : MainAction
+    data class TestSelected(
+        val guids: List<String>,
+        val groupId: String
+    ) : MainAction
     data object Exit : MainAction
 }
 

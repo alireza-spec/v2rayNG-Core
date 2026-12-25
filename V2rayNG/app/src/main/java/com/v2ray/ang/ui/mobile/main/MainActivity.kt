@@ -64,8 +64,14 @@ open class MainActivity : HelperBaseComponentActivity() {
         MainViewModel.Factory(application)
     }
 
+    private var pendingImportDestination: String? = null
     private val qrScanner = registerForActivityResult(QRCodeScanContract()) { text ->
-        if (text != null) mainViewModel.onAction(MainAction.ImportBatchConfig(text))
+        if (text != null) {
+            mainViewModel.onAction(
+                MainAction.ImportBatchConfig(text, pendingImportDestination)
+            )
+        }
+        pendingImportDestination = null
     }
 
     private val requestVpnPermission =
@@ -168,9 +174,12 @@ open class MainActivity : HelperBaseComponentActivity() {
             MainAction.ConnectSmart -> connectSmart()
             MainAction.DisconnectSilco -> handleFabAction()
             MainAction.TestCurrentServer -> handleLayoutTestClick()
-            MainAction.ImportQRcode -> qrScanner.launch(Unit)
-            MainAction.ImportConfigLocal -> importConfigLocal()
-            is MainAction.ImportManually -> importManually(action.type)
+            is MainAction.ImportQRcode -> {
+                pendingImportDestination = action.destinationId
+                qrScanner.launch(Unit)
+            }
+            is MainAction.ImportConfigLocal -> importConfigLocal(action.destinationId)
+            is MainAction.ImportManually -> importManually(action.type, action.destinationId)
             MainAction.RestartService -> LauncherManager.restartServiceOrStart(this, ::requestServiceStart)
             MainAction.LocateSelectedServer -> mainViewModel.triggerLocateSelectedServer()
             MainAction.Exit -> {
@@ -438,7 +447,7 @@ open class MainActivity : HelperBaseComponentActivity() {
         LauncherManager.startService(this)
     }
 
-    private fun importManually(createConfigType: Int) {
+    private fun importManually(createConfigType: Int, destinationId: String? = null) {
         val intent = when (createConfigType) {
             EConfigType.POLICYGROUP.value -> Intent(this, ServerGroupActivity::class.java)
             EConfigType.PROXYCHAIN.value -> Intent(this, ServerProxyChainActivity::class.java)
@@ -455,17 +464,19 @@ open class MainActivity : HelperBaseComponentActivity() {
                 putExtra("createConfigType", createConfigType)
             }
         }.apply {
-            putExtra("subscriptionId", mainViewModel.uiState.value.selectedGroupId)
+            putExtra("subscriptionId", destinationId ?: mainViewModel.uiState.value.selectedGroupId)
         }
         profileEditorLauncher.launch(intent)
     }
 
-    private fun importConfigLocal() {
+    private fun importConfigLocal(destinationId: String? = null) {
         launchFileChooser { uri ->
             if (uri == null) return@launchFileChooser
             try {
                 contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
-                    mainViewModel.onAction(MainAction.ImportBatchConfig(reader.readText()))
+                    mainViewModel.onAction(
+                        MainAction.ImportBatchConfig(reader.readText(), destinationId)
+                    )
                 }
             } catch (e: Exception) {
                 LogUtil.e(AppConfig.TAG, "Failed to read content from URI", e)

@@ -6,9 +6,11 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.viewModelScope
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
+import com.v2ray.ang.util.LogFloodFilter
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.SilcoLog
 import com.v2ray.ang.util.Utils
+import com.v2ray.ang.util.priorityOfLogcatLine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -19,6 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -36,6 +39,12 @@ import java.util.Locale
  *  - the [SilcoLog] file, polled so daemon-process lines merge in;
  *  - a streaming `logcat` tail for the native core (GoLog) and crashes,
  *    which never pass through [LogUtil].
+ *
+ * Both sources are flood-filtered ([LogFloodFilter]): per-connection
+ * access spam (accepted tcp/udp socks) is hidden by default — searching
+ * the viewer (e.g. "accepted") reveals it, collapsed with counts —
+ * identical repeats collapse into one (×N) line, and the emitted rate is
+ * capped. Errors, warnings, connect/disconnect and proof lines stay.
  */
 class LogcatViewModel(application: Application) : BaseViewModel(application) {
 
@@ -47,16 +56,35 @@ class LogcatViewModel(application: Application) : BaseViewModel(application) {
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
     /** Native-core logcat lines with an approximate epoch time for merging. */
-    private val _coreLines = MutableStateFlow<List<Pair<Long, String>>>(emptyList())
+    private val _coreLines = MutableStateFlow<List<CoreLine>>(emptyList())
+
+    /**
+     * Per-connection access lines, collapsed with counts. Hidden while the
+     * search box is empty; any search also searches these, so looking for
+     * "accepted" brings them back without flooding the default view.
+     */
+    private val _accessLines = MutableStateFlow<List<CoreLine>>(emptyList())
+    private val accessPending = LinkedHashMap<String, CoreLine>()
+    private var accessLastPublish = 0L
+
+    private val coreFilter = LogFloodFilter()
 
     val logEntries: StateFlow<List<LogcatEntry>> =
-        combine(SilcoLog.entries, _coreLines, _searchQuery) { appEntries, coreLines, query ->
-            val merged = ArrayList<Pair<Long, String>>(appEntries.size + coreLines.size)
+        combine(
+            SilcoLog.entries, _coreLines, _accessLines, _searchQuery
+        ) { appEntries, coreLines, accessLines, query ->
+            val searching = query.isNotBlank()
+            val merged = ArrayList<Pair<Long, String>>(
+                appEntries.size + coreLines.size + if (searching) accessLines.size else 0
+            )
             appEntries.mapTo(merged) { it.timeMillis to it.format() }
-            merged.addAll(coreLines)
+            coreLines.mapTo(merged) { it.timeMillis to it.displayText() }
+            if (searching) {
+                accessLines.mapTo(merged) { it.timeMillis to it.displayText() }
+            }
             merged.sortBy { it.first }
             val lines = merged.map { it.second }
-            val filtered = if (query.isBlank()) lines
+            val filtered = if (!searching) lines
             else lines.filter { it.contains(query.trim(), ignoreCase = true) }
             keyedEntries(filtered)
         }
@@ -102,8 +130,7 @@ class LogcatViewModel(application: Application) : BaseViewModel(application) {
                     lines.forEach { line ->
                         if (!isActive) return@forEach
                         if (line.isBlank()) return@forEach
-                        val entry = parseLogcatTime(line) to SilcoLog.redact(line)
-                        _coreLines.value = (_coreLines.value + entry).takeLast(MAX_CORE_LINES)
+                        onCoreLine(line)
                     }
                 }
             } catch (e: Exception) {
@@ -116,6 +143,78 @@ class LogcatViewModel(application: Application) : BaseViewModel(application) {
         }
     }
 
+    /**
+     * One native-core line through the flood filter. Access spam goes to
+     * the hidden collapsed buffer, repeats bump the (×N) count of the
+     * existing line in place, over-rate lines drop into a summary.
+     */
+    private fun onCoreLine(rawLine: String) {
+        val line = SilcoLog.redact(rawLine)
+        val time = parseLogcatTime(rawLine)
+        val now = System.currentTimeMillis()
+        val decision = coreFilter.offer(line, priorityOfLogcatLine(rawLine), now)
+
+        if (decision.kind == LogFloodFilter.Kind.ACCESS) {
+            synchronized(accessPending) {
+                val existing = accessPending[decision.signature]
+                accessPending[decision.signature] = if (existing == null) {
+                    CoreLine(time, line, decision.signature)
+                } else {
+                    existing.copy(timeMillis = time, count = existing.count + 1)
+                }
+                while (accessPending.size > MAX_ACCESS_LINES) {
+                    accessPending.remove(accessPending.keys.first())
+                }
+                // Publish at most ~4x/s; a search flushes immediately.
+                if (now - accessLastPublish >= ACCESS_PUBLISH_MS) {
+                    accessLastPublish = now
+                    _accessLines.value = accessPending.values.toList()
+                }
+            }
+        }
+
+        val summaries = decision.summaries
+        val emit = decision.kind == LogFloodFilter.Kind.EMIT
+        val collapse = decision.kind == LogFloodFilter.Kind.COLLAPSE && decision.refresh
+        if (summaries.isEmpty() && !emit && !collapse) return
+
+        _coreLines.update { current ->
+            val merged = current.toMutableList()
+            summaries.forEach { summary ->
+                val signature = "core-summary:${summary.key}"
+                val index = merged.indexOfLast { it.signature == signature }
+                if (index >= 0) {
+                    merged[index] = merged[index].copy(timeMillis = time, text = summary.text)
+                } else {
+                    merged += CoreLine(time, summary.text, signature)
+                }
+            }
+            when {
+                emit -> merged += CoreLine(time, line, decision.signature)
+                collapse -> {
+                    val index = merged.indexOfLast { it.signature == decision.signature }
+                    if (index >= 0) {
+                        merged[index] = merged[index].copy(count = decision.count)
+                    } else {
+                        merged += CoreLine(time, line, decision.signature, decision.count)
+                    }
+                }
+            }
+            if (merged.size > MAX_CORE_LINES) {
+                merged.takeLast(MAX_CORE_LINES)
+            } else {
+                merged
+            }
+        }
+    }
+
+    private fun flushAccessLines() {
+        synchronized(accessPending) {
+            accessLastPublish = System.currentTimeMillis()
+            _accessLines.value = accessPending.values.toList()
+        }
+    }
+
     fun copyLogcat() {
         val all = logEntries.value.joinToString("\n") { it.text }
         Utils.setClipboard(app, all)
@@ -124,7 +223,12 @@ class LogcatViewModel(application: Application) : BaseViewModel(application) {
 
     fun clearLogcat() {
         SilcoLog.clear()
+        coreFilter.reset()
         _coreLines.value = emptyList()
+        synchronized(accessPending) {
+            accessPending.clear()
+            _accessLines.value = emptyList()
+        }
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 ProcessBuilder("logcat", "-c").redirectErrorStream(true).start().waitFor()
@@ -152,6 +256,10 @@ class LogcatViewModel(application: Application) : BaseViewModel(application) {
     }
 
     fun filter(content: String?) {
+        // Searching reveals the hidden access lines: publish their latest
+        // collapsed counts first so the result is not up to a throttle
+        // interval stale.
+        if (!content.isNullOrBlank()) flushAccessLines()
         _searchQuery.value = content ?: ""
     }
 
@@ -166,10 +274,22 @@ class LogcatViewModel(application: Application) : BaseViewModel(application) {
     private companion object {
         const val FILE_POLL_MS = 2_000L
         const val MAX_CORE_LINES = 1000
+        const val MAX_ACCESS_LINES = 200
+        const val ACCESS_PUBLISH_MS = 250L
     }
 }
 
 data class LogcatEntry(val key: String, val text: String)
+
+/** A native-core line; [count] > 1 means repeats collapsed into this line. */
+internal data class CoreLine(
+    val timeMillis: Long,
+    val text: String,
+    val signature: String,
+    val count: Int = 1,
+) {
+    fun displayText(): String = if (count > 1) "$text (×$count)" else text
+}
 
 /** Chronological entries with occurrence keys stable across appends. */
 internal fun keyedEntries(logs: List<String>): List<LogcatEntry> {

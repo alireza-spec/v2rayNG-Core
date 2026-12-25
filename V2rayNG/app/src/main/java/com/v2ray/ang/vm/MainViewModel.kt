@@ -15,6 +15,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
+import com.v2ray.ang.core.SilcoConnect
 import com.v2ray.ang.dto.ConnectionTestResult
 import com.v2ray.ang.dto.GroupMapItem
 import com.v2ray.ang.dto.LocateTarget
@@ -219,6 +220,16 @@ class MainViewModel(
     private val groupLoadMutexes = ConcurrentHashMap<String, Mutex>()
     private val serverOrderPersistenceJobs = mutableMapOf<String, Job>()
 
+    private var emergencySyncJob: Job? = null
+    private var proofToastJob: Job? = null
+
+    // New-subscription tab switch: group IDs seen by the last setup, plus a
+    // newly added group still waiting for a setup job to actually select it
+    // (a cancelled setup must not consume the switch). Guarded by the lock
+    // because setup jobs run on IO and can overlap while cancelling.
+    private val newGroupLock = Any()
+    private var knownGroupIds: Set<String>? = null
+    private var pendingNewGroupId: String? = null
     private var setupGroupJob: Job? = null
     private var preloadJob: Job? = null
     private var selectedGroupLoadJob: Job? = null
@@ -278,13 +289,41 @@ class MainViewModel(
     private fun handleServiceEvent(event: MainServiceEvent) {
         when (event) {
             MainServiceEvent.StateRunning -> updateRunningState(true, clearTestingText = false)
-            MainServiceEvent.StateNotRunning -> updateRunningState(false, clearTestingText = false)
+            MainServiceEvent.StateNotRunning -> {
+                proofToastJob?.cancel()
+                updateRunningState(false, clearTestingText = false)
+            }
             MainServiceEvent.StateStartSuccess -> {
-                toastSuccess(R.string.toast_services_success)
+                // Core started is NOT connected: WARP showed the green
+                // success toast while still "Connecting" with no traffic.
+                // Only toast after real traffic proof (lane connected
+                // status, which itself is proof-gated, or a through-core
+                // probe for Emergency/normal configs).
                 updateRunningState(true)
+                proofToastJob?.cancel()
+                proofToastJob = viewModelScope.launch {
+                    val lane = SilcoConnect.status.value
+                    val proven = if (lane.connecting || lane.connected) {
+                        val deadline = System.currentTimeMillis() + 180_000
+                        var ok = lane.connected
+                        while (!ok && System.currentTimeMillis() < deadline) {
+                            delay(1_000)
+                            val st = SilcoConnect.status.value
+                            if (st.connected) ok = true
+                            else if (!st.connecting) break
+                        }
+                        ok
+                    } else {
+                        SilcoConnect.awaitTrafficProof() != null
+                    }
+                    if (proven && uiState.value.isRunning) {
+                        toastSuccess(R.string.toast_services_success)
+                    }
+                }
             }
 
             is MainServiceEvent.StateStartFailure -> {
+                proofToastJob?.cancel()
                 if (!event.message.isNullOrBlank()) {
                     toastError(event.message)
                 } else {
@@ -293,7 +332,10 @@ class MainViewModel(
                 updateRunningState(false)
             }
 
-            MainServiceEvent.StateStopSuccess -> updateRunningState(false)
+            MainServiceEvent.StateStopSuccess -> {
+                proofToastJob?.cancel()
+                updateRunningState(false)
+            }
             is MainServiceEvent.MeasureDelayResult -> {
                 if (!uiState.value.isRunning) return
                 _uiState.update { it.copy(isTesting = false, status = MainStatus.ConnectionTest(event.result)) }
@@ -434,6 +476,7 @@ class MainViewModel(
             MainAction.UpdateSubscriptions -> updateSubscriptionsOnly(uiState.value.selectedGroupId.ifEmpty { null })
             MainAction.ExportAll -> exportAllAsync()
             is MainAction.SelectGroup -> subscriptionIdChanged(action.groupId)
+            MainAction.SyncEmergencyServers -> syncEmergencyServers()
             is MainAction.ReorderGroups -> reorderGroups(action.orderedGroupIds)
             is MainAction.DeleteSubscription -> deleteSubscription(action.groupId)
             is MainAction.EditSubscription -> editSubscription(action)
@@ -618,7 +661,34 @@ class MainViewModel(
                         remarks = it.subscription.remarks,
                     )
                 }
-                val selectedGroup = resolveSelectedGroup(groups)
+                // Any newly added subscription (manual, import, Emergency,
+                // restore) immediately becomes the selected tab, whichever
+                // screen added it: creation notifies DataChangeBus, which
+                // lands here. The first setup only seeds the known set.
+                var switchedToNewGroup = false
+                val selectedGroup = synchronized(newGroupLock) {
+                    val ids = groups.map { it.id }.filter { it.isNotEmpty() }
+                    val known = knownGroupIds
+                    val newIds = if (known == null) emptyList()
+                    else ids.filter { it !in known }
+                    knownGroupIds = ids.toSet()
+                    val target = newIds.lastOrNull()
+                        ?: pendingNewGroupId?.takeIf { it in ids }
+                    if (target != null) {
+                        pendingNewGroupId = target
+                        switchedToNewGroup = true
+                        setSelectedSubscriptionId(target)
+                        target
+                    } else {
+                        pendingNewGroupId = null
+                        resolveSelectedGroup(groups)
+                    }
+                }
+                if (switchedToNewGroup) {
+                    // A leftover search filter would hide the new sub's servers.
+                    filterJob?.cancel()
+                    savedStateHandle[SEARCH_QUERY_KEY] = ""
+                }
                 val validIds = groups.mapTo(HashSet()) { it.id }
                 groupUiFlows.keys.removeAll { it !in validIds }
                 groupServerFlows.keys.removeAll { it !in validIds }
@@ -629,7 +699,11 @@ class MainViewModel(
                         groups = groups,
                         selectedGroupId = selectedGroup,
                         selectedGuid = getSelectServer(),
+                        searchQuery = if (switchedToNewGroup) "" else it.searchQuery,
                     )
+                }
+                synchronized(newGroupLock) {
+                    if (pendingNewGroupId == selectedGroup) pendingNewGroupId = null
                 }
                 groups.forEach { mutableServerGroupState(it.id) }
 
@@ -941,6 +1015,68 @@ class MainViewModel(
         }
     }
 
+    /**
+     * Emergency Servers has no intermediate page: one tap immediately
+     * switches the config list to the Emergency subscription tab (creating
+     * the subscription first if needed, never staying on Default), then
+     * syncs/adds its servers into that tab. Progress is the top-bar loading
+     * state plus a fetching toast; the sync result is toasted at the end.
+     */
+    private fun syncEmergencyServers() {
+        if (emergencySyncJob?.isActive == true) {
+            toast(R.string.silco_emergency_fetching)
+            return
+        }
+        emergencySyncJob = viewModelScope.launch {
+            setLoading(true)
+            toast(R.string.silco_emergency_fetching)
+            try {
+                // A leftover search filter would hide the synced servers.
+                filterJob?.cancel()
+                savedStateHandle[SEARCH_QUERY_KEY] = ""
+                _uiState.update { it.copy(searchQuery = "") }
+                // Create the subscription record first (no network), then
+                // switch to its tab right away, before fetching servers.
+                val emergencyId = withContext(ioDispatcher) {
+                    SilcoConnect.ensureEmergencySubscription()
+                }
+                showEmergencyTab(emergencyId)
+                val message = withContext(ioDispatcher) { SilcoConnect.syncEmergency(app) }
+                // Reload groups/servers from the synced data and re-select
+                // the Emergency tab in case a reload reset the selection.
+                setupGroupTab(forceRefresh = true).join()
+                showEmergencyTab(emergencyId)
+                toast(message)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                LogUtil.e(AppConfig.TAG, "Failed to sync Emergency servers", error)
+                toastError(R.string.silco_emergency_none)
+            } finally {
+                setLoading(false)
+            }
+        }
+    }
+
+    /**
+     * Selects the Emergency tab as soon as it exists in the group list.
+     * The DataChangeBus collector also reloads groups after subscription
+     * writes and can cancel a setup job before the tab lands, so retry
+     * the reload until the tab is present, then select it.
+     */
+    private suspend fun showEmergencyTab(emergencyId: String) {
+        repeat(3) {
+            if (uiState.value.groups.any { it.id == emergencyId }) {
+                subscriptionIdChanged(emergencyId)
+                return
+            }
+            setupGroupTab(forceRefresh = true).join()
+        }
+        if (uiState.value.groups.any { it.id == emergencyId }) {
+            subscriptionIdChanged(emergencyId)
+        }
+    }
+
     fun subscriptionIdChanged(id: String) {
         if (_uiState.value.groups.none { it.id == id }) return
         mutableServerGroupState(id)
@@ -1201,6 +1337,7 @@ class MainViewModel(
     }
 
     override fun onCleared() {
+        emergencySyncJob?.cancel()
         setupGroupJob?.cancel()
         preloadJob?.cancel()
         selectedGroupLoadJob?.cancel()

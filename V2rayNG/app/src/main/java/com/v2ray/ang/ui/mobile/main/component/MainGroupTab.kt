@@ -58,6 +58,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.GroupMapItem
+import com.v2ray.ang.handler.FavouritesManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.dto.entities.ServersCache
 import com.v2ray.ang.vm.MainViewModel
@@ -72,7 +73,8 @@ private val TAB_SPACING = 2.dp
 private val TAB_HEIGHT = 30.dp
 
 private fun GroupMapItem.isPinned(): Boolean =
-    id.isEmpty() || id == AppConfig.DEFAULT_SUBSCRIPTION_ID
+    id.isEmpty() || id == AppConfig.DEFAULT_SUBSCRIPTION_ID ||
+        FavouritesManager.isFavouritesGroup(id)
 
 /**
  * Subscription group tabs: a floating rounded bar whose selected tab is a tinted pill and whose

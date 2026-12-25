@@ -41,6 +41,7 @@ import com.v2ray.ang.ui.mobile.main.MainStatus
 import com.v2ray.ang.vm.MainViewModel
 import androidx.compose.ui.platform.LocalContext
 import com.v2ray.ang.core.SilcoConnect
+import com.v2ray.ang.handler.FavouritesManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.VeloceLogic
 import androidx.activity.compose.BackHandler
@@ -401,10 +402,13 @@ fun MainScreen(
                                 // Select every config in this group at
                                 // once; stay in selection mode so the
                                 // user can act on them right away.
-                                selectedGuids = if (selectionGroupId.isEmpty()) {
-                                    MmkvManager.decodeAllServerList().toSet()
-                                } else {
-                                    MmkvManager.decodeServerList(
+                                selectedGuids = when {
+                                    selectionGroupId.isEmpty() ->
+                                        MmkvManager.decodeAllServerList().toSet()
+                                    FavouritesManager.isFavouritesGroup(
+                                        selectionGroupId
+                                    ) -> FavouritesManager.set()
+                                    else -> MmkvManager.decodeServerList(
                                         selectionGroupId
                                     ).toSet()
                                 }
@@ -509,6 +513,10 @@ fun MainScreen(
                                     shareTarget = Triple(guid, profile, true)
                                 },
                                 onRemoveServer = removeServer,
+                                favouriteGuids = uiState.favouriteGuids,
+                                onToggleFavourite = { guid ->
+                                    onAction(MainAction.ToggleFavourite(guid))
+                                },
                                 selectionMode = selectionMode &&
                                     selectionGroupId == group.id,
                                 selectedGuids = selectedGuids,

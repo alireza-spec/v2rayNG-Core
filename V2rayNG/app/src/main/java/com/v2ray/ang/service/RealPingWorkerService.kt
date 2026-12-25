@@ -62,6 +62,8 @@ class RealPingWorkerService(
     private val probeJob = SupervisorJob()
     private val probeScope = CoroutineScope(probeJob + Dispatchers.IO)
 
+    private val openSockets: MutableSet<java.net.Socket> =
+        java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
     private val runningCount = AtomicInteger(0)
     private val totalCount = AtomicInteger(0)
 
@@ -123,6 +125,9 @@ class RealPingWorkerService(
     fun cancel() {
         job.cancel()
         probeJob.cancel()
+        // Really close in-flight TCP probes; a native measure cannot
+        // be interrupted and is abandoned at its timeout instead.
+        SpeedtestManager.closeSockets(openSockets)
     }
 
     private fun close() {
@@ -159,7 +164,7 @@ class RealPingWorkerService(
         ) {
             val url = config.server.orEmpty()
             val port = config.serverPort.orEmpty().toInt()
-            val tcpTime = SpeedtestManager.socketConnectTime(url, port, TCP_CONNECT_TIMEOUT_MS)
+            val tcpTime = SpeedtestManager.socketConnectTime(url, port, TCP_CONNECT_TIMEOUT_MS, openSockets)
             if (tcpTime <= -1L) {
                 return retFailure
             }
@@ -170,7 +175,19 @@ class RealPingWorkerService(
             return retFailure
         }
         return RealPingExecutionLimiter.run(config.configType) {
-            CoreNativeManager.measureOutboundDelay(configResult.content, SettingsManager.getDelayTestUrl())
+            val url = SettingsManager.getDelayTestUrl()
+            if (SettingsManager.isWarmDelayTest()) {
+                // Warm: first request warms the path, only the second
+                // is reported. Cold: a single request.
+                val first = CoreNativeManager.measureOutboundDelay(
+                    configResult.content, url
+                )
+                com.v2ray.ang.handler.VeloceLogic.warmResult(first) {
+                    CoreNativeManager.measureOutboundDelay(configResult.content, url)
+                }
+            } else {
+                CoreNativeManager.measureOutboundDelay(configResult.content, url)
+            }
         }
     }
 
@@ -187,9 +204,15 @@ class RealPingWorkerService(
         ) {
             val url = config.server.orEmpty()
             val port = config.serverPort.orEmpty().toInt()
-            val tcpTime = SpeedtestManager.socketConnectTime(url, port, TCP_CONNECT_TIMEOUT_MS)
-
-            return tcpTime
+            val first = SpeedtestManager.socketConnectTime(
+                url, port, TCP_CONNECT_TIMEOUT_MS, openSockets
+            )
+            if (!SettingsManager.isWarmDelayTest()) return first
+            return com.v2ray.ang.handler.VeloceLogic.warmResult(first) {
+                SpeedtestManager.socketConnectTime(
+                    url, port, TCP_CONNECT_TIMEOUT_MS, openSockets
+                )
+            }
         }
 
         return retFailure

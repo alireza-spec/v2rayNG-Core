@@ -129,11 +129,11 @@ class CoreTestService : Service() {
     private fun handleMeasureStart(message: TestServiceMessage, startId: Int, requestId: String) {
         LogUtil.i(AppConfig.TAG, "CoreTestService starting worker   subscription ${message.subscriptionId}")
 
-        val guidsList = when {
-            message.serverGuids.isNotEmpty() -> message.serverGuids
-            message.subscriptionId.isNotEmpty() -> MmkvManager.decodeServerList(message.subscriptionId)
-            else -> MmkvManager.decodeAllServerList()
-        }
+        // Isolation: test exactly the GUIDs the caller named, never
+        // a whole subscription or every server by fallback. A batch
+        // for one group must not take, reset or change another
+        // group's pings.
+        val guidsList = message.serverGuids.distinct()
 
         if (guidsList.isNotEmpty()) {
             lateinit var worker: RealPingWorkerService
@@ -190,8 +190,15 @@ class CoreTestService : Service() {
 
             is RealPingEvent.Finish -> {
                 if (message.subscriptionId.isNotEmpty()) {
-                    if (MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_REMOVE_INVALID_AFTER_TEST, false)) {
-                        AngConfigManager.removeInvalidServer(message.subscriptionId)
+                    // Auto batches never remove anything; a manual
+                    // batch removes invalid only among the GUIDs it
+                    // actually tested, not the whole group.
+                    if (!message.autoTest &&
+                        MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_REMOVE_INVALID_AFTER_TEST, false)
+                    ) {
+                        AngConfigManager.removeInvalidServer(
+                            message.subscriptionId, message.serverGuids.toSet()
+                        )
                     }
 
                     if (MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_SORT_AFTER_TEST, AppConfig.DEFAULT_AUTO_SORT_AFTER_TEST)) {

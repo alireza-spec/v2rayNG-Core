@@ -12,6 +12,10 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Message
 import android.os.Messenger
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import ca.psiphon.PsiphonTunnel
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
@@ -40,6 +44,34 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
         const val KEY_HTTP = "http"
         const val KEY_MESSAGE = "message"
         const val KEY_REGIONS = "regions"
+
+        /** One candidate underlying network, reduced to what the
+         *  choice needs so it can be unit-tested without Android. */
+        data class UnderlyingCandidate(
+            val id: Long,
+            val isVpn: Boolean,
+            val hasInternet: Boolean,
+            val validated: Boolean,
+            /** Lower is better: ethernet 0, wifi 1, cellular 2, other 3. */
+            val transportRank: Int
+        )
+
+        /**
+         * The network Psiphon's own sockets must use: a real
+         * non-VPN internet network, validated first, then the
+         * fastest transport. Never the VPN itself -- binding to it
+         * would loop the tunnel into its own TUN, and the VPN
+         * coming up is what killed the first tunnel on the phone.
+         */
+        fun chooseUnderlyingNetwork(
+            candidates: List<UnderlyingCandidate>
+        ): UnderlyingCandidate? = candidates
+            .filter { !it.isVpn && it.hasInternet }
+            .minWithOrNull(
+                compareBy<UnderlyingCandidate> { if (it.validated) 0 else 1 }
+                    .thenBy { it.transportRank }
+                    .thenBy { it.id }
+            )
     }
 
     private val executor = Executors.newSingleThreadExecutor()
@@ -50,6 +82,17 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
     @Volatile private var socksPort = 10818
     @Volatile private var httpPort = 10819
     @Volatile private var expectedExits = 0
+
+    // Underlying-network binding for this :psiphon process. The app
+    // package is excluded from its own VPN, yet Psiphon's network
+    // monitor still saw the VPN appear and the first tunnel died
+    // when the TUN came up (v1.0.5 phone log). Binding the whole
+    // process to the real non-VPN network before the tunnel starts
+    // keeps its sockets and DNS on the physical network through
+    // VPN-up, VPN-down and network switches.
+    private val underlyingNetworks = mutableMapOf<Network, UnderlyingCandidate>()
+    @Volatile private var boundNetwork: Network? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     private val messenger = Messenger(Handler(Looper.getMainLooper()) { msg ->
         when (msg.what) {
@@ -89,6 +132,99 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
             .setSmallIcon(R.drawable.ic_stat_name)
             .build()
         startForeground(7919, notification)
+        startUnderlyingNetworkBinding()
+    }
+
+    override fun onDestroy() {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        networkCallback?.let { runCatching { cm.unregisterNetworkCallback(it) } }
+        networkCallback = null
+        runCatching { cm.bindProcessToNetwork(null) }
+        boundNetwork = null
+        super.onDestroy()
+    }
+
+    private fun candidateOf(network: Network, caps: NetworkCapabilities?): UnderlyingCandidate {
+        val rank = when {
+            caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> 0
+            caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> 1
+            caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> 2
+            else -> 3
+        }
+        return UnderlyingCandidate(
+            // hashCode, not networkHandle (API 29+; minSdk is lower).
+            id = network.hashCode().toLong(),
+            isVpn = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true ||
+                caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) != true,
+            hasInternet = caps?.hasCapability(
+                NetworkCapabilities.NET_CAPABILITY_INTERNET
+            ) == true,
+            validated = caps?.hasCapability(
+                NetworkCapabilities.NET_CAPABILITY_VALIDATED
+            ) == true,
+            transportRank = rank
+        )
+    }
+
+    private fun startUnderlyingNetworkBinding() {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        // Seed with the current networks so the bind is in place
+        // before the first tunnel dial, not only after a change.
+        runCatching {
+            cm.allNetworks.forEach { network ->
+                underlyingNetworks[network] =
+                    candidateOf(network, cm.getNetworkCapabilities(network))
+            }
+        }
+        rebindUnderlyingNetwork(cm)
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .build()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                underlyingNetworks[network] =
+                    candidateOf(network, cm.getNetworkCapabilities(network))
+                rebindUnderlyingNetwork(cm)
+            }
+
+            override fun onCapabilitiesChanged(
+                network: Network,
+                caps: NetworkCapabilities
+            ) {
+                underlyingNetworks[network] = candidateOf(network, caps)
+                rebindUnderlyingNetwork(cm)
+            }
+
+            override fun onLost(network: Network) {
+                underlyingNetworks.remove(network)
+                rebindUnderlyingNetwork(cm)
+            }
+        }
+        networkCallback = callback
+        runCatching { cm.registerNetworkCallback(request, callback) }
+            .onFailure {
+                LogUtil.w(AppConfig.TAG, "PsiphonService: network callback failed: ${it.message}")
+            }
+    }
+
+    private fun rebindUnderlyingNetwork(cm: ConnectivityManager) {
+        val chosen = chooseUnderlyingNetwork(underlyingNetworks.values.toList())
+        val network = underlyingNetworks.entries
+            .firstOrNull { it.value.id == chosen?.id }?.key
+        if (network == boundNetwork) return
+        val ok = runCatching { cm.bindProcessToNetwork(network) }.getOrDefault(false)
+        if (ok) {
+            boundNetwork = network
+            LogUtil.i(
+                AppConfig.TAG,
+                "PsiphonService: bound to underlying network " +
+                    (chosen?.let { "rank=${it.transportRank} validated=${it.validated}" }
+                        ?: "none (system default)")
+            )
+        } else {
+            LogUtil.w(AppConfig.TAG, "PsiphonService: bindProcessToNetwork failed")
+        }
     }
 
     private fun send(what: Int, extras: Bundle.() -> Unit = {}) {
@@ -102,6 +238,12 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
             try {
                 tunnel?.let { expectedExits++; runCatching { it.stop() } }
                 tunnel = null
+                // Re-assert the underlying bind right before dialing:
+                // a network switch since onCreate must not leave the
+                // process on a dead or VPN network.
+                getSystemService(ConnectivityManager::class.java)?.let {
+                    rebindUnderlyingNetwork(it)
+                }
                 LogUtil.i(AppConfig.TAG, "PsiphonService: tunnel starting gen=$generation")
                 send(MSG_CONNECTING)
                 System.loadLibrary("psiphon")

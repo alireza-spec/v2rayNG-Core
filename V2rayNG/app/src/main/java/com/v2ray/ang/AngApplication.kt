@@ -6,6 +6,7 @@ import androidx.work.Configuration
 import androidx.work.WorkManager
 import com.v2ray.ang.AppConfig.ANG_PACKAGE
 import com.v2ray.ang.handler.AppLocaleManager
+import com.v2ray.ang.handler.AutoRealDelay
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.ui.mobile.compose.ThemeManager
@@ -43,6 +44,7 @@ class AngApplication : Application() {
         }
 
         MmkvManager.initialize(this)
+        AutoRealDelay.init(this)
 
         // In-app log capture (ring buffer + file) in every process,
         // including the daemon that runs the core.
@@ -50,11 +52,16 @@ class AngApplication : Application() {
 
         AppLocaleManager.initialize(this)
 
-        // Initialize WorkManager with the custom configuration
-        WorkManager.initialize(this, workManagerConfiguration)
-
         // Ensure critical preference defaults are present in MMKV early
         SettingsManager.initApp(this)
+
+        // Fast start on weak phones: WorkManager and one-time profile
+        // scans are not needed for the first frame or for connecting.
+        Thread {
+            Thread.sleep(2_000)
+            runCatching { WorkManager.initialize(this, workManagerConfiguration) }
+            runCatching { SettingsManager.initDeferred() }
+        }.apply { isDaemon = true; name = "silcong-deferred-init" }.start()
 
         // Initialize theme state from MMKV
         ThemeManager.refresh()

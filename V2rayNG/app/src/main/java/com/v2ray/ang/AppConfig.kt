@@ -91,7 +91,17 @@ object AppConfig {
     const val PREF_AUTO_REMOVE_INVALID_AFTER_TEST = "pref_auto_remove_invalid_after_test"
     const val PREF_AUTO_SORT_AFTER_TEST = "pref_auto_sort_after_test"
     const val DEFAULT_AUTO_SORT_AFTER_TEST = true
+    const val PREF_AUTO_REAL_DELAY_AFTER_SUBSCRIPTION =
+        "pref_auto_real_delay_after_adding_subscription"
+    const val DEFAULT_AUTO_REAL_DELAY_AFTER_SUBSCRIPTION = true
+    const val PREF_AUTO_REAL_DELAY_AFTER_CONFIGS =
+        "pref_auto_real_delay_after_adding_configs"
+    const val DEFAULT_AUTO_REAL_DELAY_AFTER_CONFIGS = true
     const val PREF_REAL_PING_CONCURRENCY = "pref_real_ping_concurrency"
+    const val PREF_DELAY_TEST_MODE = "pref_delay_test_mode"
+    const val PREF_LAN_SHARING_MODE = "pref_lan_sharing_mode"
+    const val PREF_LAN_SHARING_BIND = "pref_lan_sharing_bind"
+    const val PREF_LAN_SHARING_PORT = "pref_lan_sharing_port"
     const val PREF_AUTO_SWITCH_ENABLED = "pref_auto_switch_enabled"
     const val PREF_AUTO_SWITCH_INTERVAL = "pref_auto_switch_interval"
     const val PREF_AUTO_SWITCH_FAILURES = "pref_auto_switch_failures"

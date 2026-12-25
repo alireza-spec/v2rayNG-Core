@@ -26,6 +26,41 @@ class SilcoEmergencyNamingTest {
     }
 
     @Test
+    fun refgiftCleanedInEveryPosition() {
+        assertEquals(
+            "Tun PRO (SilcoNG Emergency ¹)",
+            SilcoConnect.emergencyRemarks("Tun PRO-refgift_290795587_1798114098|2GB|29D", 1)
+        )
+        assertEquals(
+            "Tun PRO (SilcoNG Emergency ²)",
+            SilcoConnect.emergencyRemarks("Tun PRO - RefGift_290795587_1798114098", 2)
+        )
+        assertEquals(
+            "Tun PRO (SilcoNG Emergency ³)",
+            SilcoConnect.emergencyRemarks("Tun PRO_refgift_290795587", 3)
+        )
+        assertEquals(
+            "Emergency Server (SilcoNG Emergency ⁴)",
+            SilcoConnect.emergencyRemarks("-refgift_290795587_1798114098", 4)
+        )
+    }
+
+    @Test
+    fun bracketNeverStacksAndPlainDigitsBecomeSuperscript() {
+        assertEquals(
+            "Tun PRO 🇩🇪 (SilcoNG Emergency ¹¹)",
+            SilcoConnect.emergencyRemarks("Tun PRO 🇩🇪 (SilcoNG Emergency 1)", 11)
+        )
+        assertEquals(
+            "Tun PRO 🇩🇪 (SilcoNG Emergency ¹¹)",
+            SilcoConnect.emergencyRemarks("Tun PRO 🇩🇪 (SilcoNG Emergency ¹)", 11)
+        )
+        assertEquals(11, SilcoConnect.emergencyBracketNumber("Tun PRO (SilcoNG Emergency ¹¹)"))
+        assertEquals(3, SilcoConnect.emergencyBracketNumber("Tun PRO (SilcoNG Emergency 3)"))
+        assertEquals("¹", SilcoConnect.superscript(0))
+    }
+
+    @Test
     fun keepsInitialNameUnchanged() {
         assertEquals(
             "Some Other Server (SilcoNG Emergency ³)",

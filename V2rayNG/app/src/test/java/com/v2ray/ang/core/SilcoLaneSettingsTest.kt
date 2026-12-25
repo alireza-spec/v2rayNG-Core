@@ -122,7 +122,8 @@ class SilcoLaneSettingsTest {
         assertEquals(
             SilcoLaneSettings.PsiWildStrategy.USER_SETTINGS, attempts.first().strategy
         )
-        assertEquals(90, attempts.first().timeoutSec)
+        // First attempt is bounded short: direct/fronted, no WebRTC churn.
+        assertEquals(45, attempts.first().timeoutSec)
         // Widest last: no protocol limit (tactics), all regions.
         assertEquals(
             SilcoLaneSettings.PsiWildStrategy.ALL_MAX, attempts.last().strategy
@@ -144,10 +145,22 @@ class SilcoLaneSettingsTest {
         assertTrue(attempts.count { it.inproxy } >= 3)
         assertTrue(attempts.count { it.fragment } >= 6)
         assertTrue(attempts.any { it.aggressiveFragment })
-        assertTrue(attempts.all { it.timeoutSec in 45..90 })
-        // One established tunnel: pool >1 kept establishing extra
-        // tunnels and churned candidates after connecting (v1.0.4).
-        assertTrue(attempts.drop(1).all { it.tunnelPool == 1 })
+        assertTrue(attempts.all { it.timeoutSec in 35..90 })
+        // One established tunnel on EVERY attempt, user-settings
+        // first included (v1.0.5 built three tunnels).
+        assertTrue(attempts.all { it.tunnelPool == 1 })
+        // Direct/fronted first: no inproxy attempt before the
+        // direct, meek, QUIC and Shadowsocks families had a chance,
+        // and tactics are off there so they cannot force inproxy
+        // or raise the pool. Inproxy/widest keep tactics.
+        val firstInproxy = attempts.indexOfFirst { it.inproxy }
+        assertTrue(firstInproxy >= 5)
+        assertTrue(attempts.take(firstInproxy).all { it.disableTactics })
+        assertTrue(attempts.filter { it.inproxy }.none { it.disableTactics })
+        assertTrue(
+            attempts.first().protocols.orEmpty()
+                .none { it.startsWith("INPROXY-") }
+        )
         assertTrue(attempts.last().workers > attempts.first().workers)
     }
 
@@ -264,7 +277,7 @@ class SilcoLaneSettingsTest {
             assertTrue(attempts.size >= 9, mode.name)
             assertTrue(attempts.any { it.aggressiveFragment }, mode.name)
             assertEquals("", attempts.last().region)
-            assertEquals(200, attempts.last().workers)
+            assertEquals(160, attempts.last().workers)
             assertEquals(
                 mode == SilcoLaneSettings.PsiProtocolMode.CONDUIT,
                 attempts.all { it.inproxy }
@@ -314,5 +327,83 @@ class SilcoLaneSettingsTest {
         }
         // Auto-all and custom lift / replace the limit instead of naming one.
         assertEquals(null, SilcoLaneSettings.PsiTransport.AUTO_ALL.protocols)
+    }
+
+    @Test
+    fun explicitInproxyGoesEarlyAndWinnerRules() {
+        // Explicit inproxy toggle: inproxy right after user settings.
+        val explicit = SilcoLaneSettings.psiWildAttempts(
+            userTimeoutSec = 120, userPool = 3, userWorkers = 60,
+            pinnedRegion = "", lastWin = null to "", inproxyToggle = true
+        )
+        assertEquals(
+            SilcoLaneSettings.PsiWildStrategy.ALL_INPROXY_FRAGMENT,
+            explicit[1].strategy
+        )
+        assertTrue(explicit.all { it.tunnelPool == 1 })
+        // AUTO_ALL preset is explicit too.
+        val autoAll = SilcoLaneSettings.psiWildAttempts(
+            userTimeoutSec = 120, userPool = 3, userWorkers = 60,
+            pinnedRegion = "", lastWin = null to "",
+            transport = SilcoLaneSettings.PsiTransport.AUTO_ALL
+        )
+        assertTrue(autoAll[1].inproxy)
+        // An inproxy winner without explicit choice waits behind
+        // direct/fronted instead of replaying WebRTC first.
+        val inproxyWin = SilcoLaneSettings.psiWildAttempts(
+            userTimeoutSec = 120, userPool = 3, userWorkers = 60,
+            pinnedRegion = "",
+            lastWin = SilcoLaneSettings.PsiWildStrategy.ALL_INPROXY_FRAGMENT to "AT"
+        )
+        assertFalse(inproxyWin.first().inproxy)
+        assertTrue(inproxyWin.indexOfFirst { it.inproxy } >= 5)
+        assertEquals(11, inproxyWin.size)
+        // A user-settings winner replays its proven exit region.
+        val userWin = SilcoLaneSettings.psiWildAttempts(
+            userTimeoutSec = 120, userPool = 3, userWorkers = 60,
+            pinnedRegion = "",
+            lastWin = SilcoLaneSettings.PsiWildStrategy.USER_SETTINGS to "US"
+        )
+        assertEquals("US", userWin.first().region)
+        assertEquals(
+            SilcoLaneSettings.PsiWildStrategy.USER_SETTINGS,
+            userWin.first().strategy
+        )
+    }
+
+    @Test
+    fun laneUiStateAndRemarks() {
+        val connected = SilcoConnect.Status(
+            SilcoConnect.Lane.PSIPHON, connected = true, message = "x",
+            countryCode = "CA"
+        )
+        assertEquals(
+            SilcoConnect.LaneUiState.CONNECTED,
+            SilcoConnect.laneUiState(connected, SilcoConnect.Lane.PSIPHON)
+        )
+        // The other lane never shows this lane's connected card.
+        assertEquals(
+            SilcoConnect.LaneUiState.DISCONNECTED,
+            SilcoConnect.laneUiState(connected, SilcoConnect.Lane.WARP)
+        )
+        val connecting = SilcoConnect.Status(
+            SilcoConnect.Lane.WARP, connecting = true, message = "x"
+        )
+        assertEquals(
+            SilcoConnect.LaneUiState.CONNECTING,
+            SilcoConnect.laneUiState(connecting, SilcoConnect.Lane.WARP)
+        )
+        assertEquals(
+            SilcoConnect.Lane.PSIPHON,
+            SilcoConnect.laneForRemarks("SilcoNG Psiphon")
+        )
+        assertEquals(
+            SilcoConnect.Lane.WARP,
+            SilcoConnect.laneForRemarks("SilcoNG WARP MASQUE")
+        )
+        assertEquals(
+            SilcoConnect.Lane.NONE,
+            SilcoConnect.laneForRemarks("Mine")
+        )
     }
 }

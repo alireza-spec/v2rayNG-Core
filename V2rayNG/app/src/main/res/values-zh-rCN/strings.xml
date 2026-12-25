@@ -719,6 +719,10 @@
     <string name="silco_export_selected">导出所选到剪贴板</string>
     <string name="silco_delete_selected">删除所选配置</string>
     <string name="silco_test_selected">测试所选的真实延迟</string>
+    <string name="silco_select_all">全选</string>
+        <string name="silco_favourites_group">★ 收藏</string>
+    <string name="silco_favourite_add">加入收藏</string>
+    <string name="silco_favourite_remove">取消收藏</string>
     <string name="silco_cancel_selection">取消选择</string>
     <string name="silco_selected_count">已选 %1$d 项</string>
     <string name="routing_rule_block_ads">屏蔽广告和跟踪器</string>
@@ -1231,6 +1235,7 @@
     <string name="silco_warp_internal_bad">密钥、本地地址或保留字段无效；未保存任何内容。</string>
     <string name="silco_warp_paste">粘贴 WireGuard 配置</string>
     <string name="silco_warp_paste_bad">剪贴板中没有包含两个密钥的 WireGuard 配置。</string>
+    <string name="silco_warp_paste_filled">配置已填入字段。如缺少 reserved 请补上后保存。</string>
     <string name="silco_warp_create_new">新建</string>
     <string name="silco_warp_created">已创建新的 WARP 身份；将在下次连接时生效。</string>
     <string name="silco_warp_create_failed">无法注册新的 WARP 身份；请检查网络连接。</string>

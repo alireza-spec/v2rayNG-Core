@@ -1627,7 +1627,7 @@ object SilcoConnect {
         p: ProfileItem, pingMs: Long? = null, success: Boolean? = null,
         disconnect: Boolean = false, speedMbps: Double? = null
     ) {
-        runCatching {
+        runCatching<Unit> {
             val all = smartHistories()
             val key = smartKey(p)
             val old = all[key] ?: SmartScoring.History()
@@ -1649,7 +1649,7 @@ object SilcoConnect {
             }
             MmkvManager.encodeSettings(
                 KEY_SMART_HISTORY,
-                all.entries.takeLast(400).joinToString("\n") { it.value.serialize(it.key) }
+                all.entries.toList().takeLast(400).joinToString("\n") { it.value.serialize(it.key) }
             )
         }
     }

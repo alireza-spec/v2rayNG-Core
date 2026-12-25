@@ -110,7 +110,7 @@ class AetherCoreTest {
 
     @Test
     fun autoPlanPutsMasqueH2AndNestedBeforeRawWireGuard() {
-        val plan = AetherCore.autoPlan(AetherCore.Settings())
+        val plan = AetherCore.autoPlan(AetherCore.Settings(fragment = true, ech = true))
         assertEquals(
             listOf("masque", "masque", "gool", "mim", "masque", "wg"),
             plan.map { it.protocol }
@@ -120,6 +120,18 @@ class AetherCoreTest {
         // ECH-off fallback: provisioning must survive a dead DNS.
         assertTrue(plan.drop(1).none { it.ech })
         assertEquals("h3", plan[4].transport)
+        // ECH off (the settings default) dedupes the first two
+        // attempts into one first-round MASQUE H2.
+        val echOff = AetherCore.autoPlan(AetherCore.Settings(fragment = true))
+        assertEquals(
+            listOf("masque", "gool", "mim", "masque", "wg"),
+            echOff.map { it.protocol }
+        )
+        assertTrue(echOff.none { it.ech })
+        // Fragment off is respected, never forced back on.
+        assertTrue(
+            AetherCore.autoPlan(AetherCore.Settings()).none { it.fragment }
+        )
         // A pinned protocol is respected exactly: one attempt.
         val pinned = AetherCore.autoPlan(AetherCore.Settings(protocol = "wg"))
         assertEquals(1, pinned.size)

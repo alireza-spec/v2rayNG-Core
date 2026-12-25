@@ -15,6 +15,7 @@ import com.v2ray.ang.dto.TestServiceMessage
 import com.v2ray.ang.enums.NotificationChannelType
 import com.v2ray.ang.extension.serializable
 import com.v2ray.ang.handler.AngConfigManager
+import com.v2ray.ang.handler.FavouritesManager
 import com.v2ray.ang.handler.AppLocaleManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.helper.MessageHelper
@@ -194,6 +195,7 @@ class CoreTestService : Service() {
                     // batch removes invalid only among the GUIDs it
                     // actually tested, not the whole group.
                     if (!message.autoTest &&
+                        !FavouritesManager.isFavouritesGroup(message.subscriptionId) &&
                         MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_REMOVE_INVALID_AFTER_TEST, false)
                     ) {
                         AngConfigManager.removeInvalidServer(
@@ -207,7 +209,11 @@ class CoreTestService : Service() {
                     if (message.autoTest ||
                         MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_SORT_AFTER_TEST, AppConfig.DEFAULT_AUTO_SORT_AFTER_TEST)
                     ) {
-                        AngConfigManager.sortByTestResultsForSub(message.subscriptionId)
+                        if (FavouritesManager.isFavouritesGroup(message.subscriptionId)) {
+                            FavouritesManager.sortByTestResults()
+                        } else {
+                            AngConfigManager.sortByTestResultsForSub(message.subscriptionId)
+                        }
                     }
                 }
 

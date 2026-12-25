@@ -67,7 +67,13 @@ class CoreOutboundBuilderMuxTest {
             mux(
                 profile(EConfigType.VLESS).apply {
                     muxEnabled = true
+                    // Vision flow is TCP + REALITY only; pin both so flow
+                    // normalization keeps it and mux is XUDP-only.
+                    network = NetworkType.TCP.type
+                    security = "reality"
                     flow = "xtls-rprx-vision"
+                    // Skip fragment settings (MMKV) in unit tests.
+                    finalMask = "{}"
                     muxMaxReuseTimes = 64
                 }
             )
@@ -76,6 +82,53 @@ class CoreOutboundBuilderMuxTest {
         assertFalse(mux.has("maxInnerConns"))
         assertFalse(mux.has("maxReuseTimes"))
         assertEquals(8, mux["xudpMaxInnerConns"].asInt)
+    }
+
+    @Test
+    fun plainVlessWs80HealsEncryptionFlowAndSecurity() {
+        // Stored Emergency shape: ws:80, no TLS, junk encryption/flow/
+        // security spellings that used to fail Xray config load.
+        for (method in listOf("", "auto", "NONE", null)) {
+            val outbound = requireNotNull(
+                CoreOutboundBuilder.convert(
+                    profile(EConfigType.VLESS).apply {
+                        serverPort = "80"
+                        this.method = method
+                        network = "WS"
+                        security = "None"
+                        flow = "xtls-rprx-vision"
+                        host = "ws.example.com"
+                        path = "/ws"
+                    }
+                )
+            )
+            assertEquals("none", outbound.settings?.encryption)
+            assertNull(outbound.settings?.flow)
+            assertEquals("ws", outbound.streamSettings?.network)
+            assertNull(outbound.streamSettings?.security)
+            assertNull(outbound.streamSettings?.tlsSettings)
+        }
+    }
+
+    @Test
+    fun visionFlowKeptOnlyForTcpTlsOrReality() {
+        val reality = profile(EConfigType.VLESS).apply {
+            security = "reality"
+            flow = "xtls-rprx-vision"
+        }
+        assertEquals("xtls-rprx-vision", CoreOutboundBuilder.vlessFlow(reality))
+        val wsTls = profile(EConfigType.VLESS).apply {
+            network = "ws"
+            security = "tls"
+            flow = "xtls-rprx-vision"
+        }
+        assertNull(CoreOutboundBuilder.vlessFlow(wsTls))
+    }
+
+    @Test
+    fun malformedProfileFailsGracefully() {
+        val bad = profile(EConfigType.VLESS).apply { serverPort = "not-a-port" }
+        assertNull(CoreOutboundBuilder.convert(bad))
     }
 
     @Test

@@ -721,6 +721,7 @@
     <string name="silco_export_selected">বেছে নেওয়াগুলো ক্লিপবোর্ডে এক্সপোর্ট করুন</string>
     <string name="silco_delete_selected">বেছে নেওয়া কনফিগ মুছুন</string>
     <string name="silco_test_selected">বেছে নেওয়াগুলোর রিয়েল ডিলে টেস্ট করুন</string>
+    <string name="silco_select_all">সব বেছে নিন</string>
     <string name="silco_cancel_selection">বাছাই বাতিল করুন</string>
     <string name="silco_selected_count">%1$dটি বেছে নেওয়া হয়েছে</string>
     <string name="routing_rule_block_ads">বিজ্ঞাপন ও ট্র্যাকার ব্লক করুন</string>

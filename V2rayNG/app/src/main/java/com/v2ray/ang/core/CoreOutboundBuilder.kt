@@ -27,14 +27,14 @@ object CoreOutboundBuilder {
      * which then fail config load instead of connecting. Drop the flow
      * (never the server) when the transport/security cannot carry it.
      */
-    internal fun vlessFlow(profileItem: ProfileItem): String? {
+    internal fun vlessFlow(profileItem: ProfileItem, logDrop: Boolean = true): String? {
         val flow = profileItem.flow?.trim()?.nullIfBlank() ?: return null
         val network = profileItem.network?.trim()?.lowercase().orEmpty()
         val security = profileItem.security?.trim()?.lowercase().orEmpty()
         val visionCapable = (network.isEmpty() || network == NetworkType.TCP.type) &&
             (security == AppConfig.TLS || security == AppConfig.REALITY)
         if (!visionCapable) {
-            LogUtil.w(
+            if (logDrop) LogUtil.w(
                 AppConfig.TAG,
                 "Dropping VLESS flow on ${network.ifEmpty { NetworkType.TCP.type }}/${security.ifEmpty { "none" }} profile; flow needs TCP+TLS/REALITY"
             )
@@ -102,8 +102,12 @@ object CoreOutboundBuilder {
                 )
             } else if (muxEnabled) {
                 // XTLS Vision owns the TCP stream, so only the XUDP pool can be multiplexed.
+                // Use the normalized profile flow, not only settings.flow:
+                // flow normalization may drop/rewrite it during outbound
+                // building, and mux must follow the same decision.
                 val xtlsFlow = protocol.equals(EConfigType.VLESS.name, true)
-                    && !outbound.settings?.flow.isNullOrEmpty()
+                    && (!outbound.settings?.flow.isNullOrEmpty()
+                        || !vlessFlow(profileItem, logDrop = false).isNullOrEmpty())
                 outbound.settings = outbound.settings ?: OutboundBean.OutSettingsBean()
                 outbound.settings!!.multiplex = OutboundBean.OutSettingsBean.MuxBean(
                     maxInnerConns = if (xtlsFlow) null else {

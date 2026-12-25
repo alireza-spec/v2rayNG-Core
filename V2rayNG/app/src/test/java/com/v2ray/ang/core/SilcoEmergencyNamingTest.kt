@@ -16,6 +16,10 @@ class SilcoEmergencyNamingTest {
             SilcoConnect.emergencyRemarks("CloudFlare 🟠-refgift_290795587_1798114098", 1)
         )
         assertEquals(
+            "Tun PRO 🇩🇪 (SilcoNG Emergency ¹)",
+            SilcoConnect.emergencyRemarks("Tun PRO 🇩🇪-refgift_290795587_1798114098|2GB|29D", 1)
+        )
+        assertEquals(
             "Tunnel ⚡ (SilcoNG Emergency ²)",
             SilcoConnect.emergencyRemarks("Tunnel ⚡-refgift_290795587_1798114098", 2)
         )

@@ -35,6 +35,12 @@ class AngApplication : Application() {
      */
     override fun onCreate() {
         super.onCreate()
+        // :psiphon runs only the Psiphon tunnel; MMKV/WorkManager/theme
+        // init there risks cross-process corruption and slow starts.
+        if (try { getProcessName() } catch (e: Throwable) { "" }.endsWith(":psiphon")) {
+            SilcoLog.init(this)
+            return
+        }
 
         MmkvManager.initialize(this)
 

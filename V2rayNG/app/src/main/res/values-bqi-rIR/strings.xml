@@ -721,6 +721,7 @@
     <string name="silco_export_selected">انتخاب‌شده‌یا رو وه حافظهٔ موقت خروجی بگیر</string>
     <string name="silco_delete_selected">کانفیگ‌یا انتخاب‌شده رو پاک کن</string>
     <string name="silco_test_selected">تأخیر واقعی انتخاب‌شده‌یا رو تست کن</string>
+    <string name="silco_select_all">همه رو انتخاب کن</string>
     <string name="silco_cancel_selection">انتخاب رو لغو کن</string>
     <string name="silco_selected_count">%1$d تا انتخاب وابیدن</string>
     <string name="routing_rule_block_ads">بستن تبلیغات و ردیاب‌یا</string>

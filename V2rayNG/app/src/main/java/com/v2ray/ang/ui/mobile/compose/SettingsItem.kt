@@ -26,6 +26,9 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
@@ -160,10 +163,19 @@ fun SettingsEditItem(
                 InputField(
                     label = title,
                     value = text,
-                    visualTransformation = VisualTransformation.None
+                    // isPassword/keyboardNumber were accepted but ignored:
+                    // the SOCKS password showed in plain text here and
+                    // numeric fields took any garbage.
+                    visualTransformation = if (isPassword) PasswordVisualTransformation()
+                    else VisualTransformation.None,
+                    keyboardOptions = if (keyboardNumber) {
+                        KeyboardOptions(keyboardType = KeyboardType.Number)
+                    } else KeyboardOptions.Default
                 )
             ),
-            onFieldChange = { _, v -> text = v },
+            onFieldChange = { _, v ->
+                text = if (keyboardNumber) v.filter { it.isDigit() } else v
+            },
             confirmText = stringResource(R.string.action_ok),
             dismissText = stringResource(R.string.action_cancel),
             onConfirm = { showDialog = false; onValueChanged(text) },

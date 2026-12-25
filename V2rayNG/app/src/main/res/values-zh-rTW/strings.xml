@@ -719,6 +719,10 @@
     <string name="silco_export_selected">匯出所選到剪貼簿</string>
     <string name="silco_delete_selected">刪除所選設定檔</string>
     <string name="silco_test_selected">測試所選的真實延遲</string>
+    <string name="silco_select_all">全選</string>
+        <string name="silco_favourites_group">★ 收藏</string>
+    <string name="silco_favourite_add">加入收藏</string>
+    <string name="silco_favourite_remove">取消收藏</string>
     <string name="silco_cancel_selection">取消選擇</string>
     <string name="silco_selected_count">已選 %1$d 項</string>
     <string name="routing_rule_block_ads">遮蔽廣告和追蹤器</string>

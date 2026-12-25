@@ -361,14 +361,28 @@ private val accessRegexes = listOf(
  * hidden just because it mentions a connection.
  */
 private val psiphonSpamRegex = Regex(
-    """(?i)(ConnectingServer|ConnectedServerCandidate|Memory\s*[:{]|""" +
+    """(?i)(ConnectingServer|ConnectedServerCandidate|Memory\s*[:{]|Memory metrics|""" +
         """"noticeType"\s*:\s*"(Memory|ConnectingServer)"|""" +
-        """failed to connect to (server|candidate)|candidate\s+#?\d+|""" +
-        """establishing tunnel.*candidate|server entry.*candidate)"""
+        """failed to connect to \S+|candidate\s+#?\d+|""" +
+        """establishing tunnel.*candidate|server entry.*candidate|""" +
+        // Inproxy/WebRTC churn: hundreds of ICE/STUN/broker lines per
+        // connect at INFO, WARN and ERROR alike (v1.0.5 phone log).
+        """inproxy|webrtc|\bICE\b|\bSTUN\b|data ?channel|broker|bogon|""" +
+        """port forward failures|closed udp|await.*port mapping|""" +
+        """discover.*NAT|offer.*timeout|answer.*timeout)"""
 )
 private val psiphonKeepRegex = Regex(
     """(?i)(tunnel connected|connected, exit|egress|proof|""" +
-        """Psiphon connected|reconnect)"""
+        """Psiphon connected|reconnect|wild attempt|attempt \d+/\d+|""" +
+        """tunnel lost|disconnect|bound to underlying)"""
+)
+
+/** WARP core diagnosis: MASQUE/WireGuard/Aether lines from the Go
+ *  core must survive the filter, or the next phone log again shows
+ *  coreUp with no reason. Per-connection access shapes still drop. */
+private val warpCoreKeepRegex = Regex(
+    """(?i)(masque|wireguard|aether|connect-ip|handshake|""" +
+        """selected .* gateway|selected .* endpoint|gool ready)"""
 )
 
 internal fun classifyLogLine(text: String, priority: Int = Log.INFO): LogLineKind {
@@ -378,6 +392,9 @@ internal fun classifyLogLine(text: String, priority: Int = Log.INFO): LogLineKin
     if (psiphonSpamRegex.containsMatchIn(text) &&
         !psiphonKeepRegex.containsMatchIn(text)
     ) return LogLineKind.ACCESS
+    if (warpCoreKeepRegex.containsMatchIn(text) &&
+        accessRegexes.none { it.containsMatchIn(text) }
+    ) return LogLineKind.IMPORTANT
     if (priority >= Log.WARN) return LogLineKind.IMPORTANT
     if (rateExemptRegex.containsMatchIn(text)) return LogLineKind.IMPORTANT
     if (accessRegexes.any { it.containsMatchIn(text) }) return LogLineKind.ACCESS
@@ -521,8 +538,8 @@ internal class LogFloodFilter(
             ) {
                 summaries += Summary(
                     "access",
-                    "Suppressed $count per-connection access lines " +
-                        "(accepted tcp/udp socks) — hidden by default"
+                    "Suppressed $count per-connection access / Psiphon " +
+                        "candidate lines — hidden by default"
                 )
                 accessSuppressed = 0
                 accessWindowStart = nowMillis

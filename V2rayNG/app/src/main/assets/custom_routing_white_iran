@@ -1,6 +1,13 @@
 [
   {
-    "remarks": "Block udp443",
+    "remarks": "Block ads and trackers",
+    "outboundTag": "block",
+    "domain": [
+      "geosite:category-ads-all"
+    ]
+  },
+  {
+    "remarks": "Block UDP 443 (QUIC)",
     "outboundTag": "block",
     "port": "443",
     "network": "udp"
@@ -20,18 +27,29 @@
     ]
   },
   {
-    "remarks": "Bypass Iran domains",
+    "remarks": "Direct .ir domains",
     "outboundTag": "direct",
     "domain": [
-      "domain:ir",
+      "domain:ir"
+    ]
+  },
+  {
+    "remarks": "Direct Iran IP",
+    "outboundTag": "direct",
+    "ip": [
+      "geoip:ir"
+    ]
+  },
+  {
+    "remarks": "Direct Iran domains",
+    "outboundTag": "direct",
+    "domain": [
       "geosite:category-ir"
     ]
   },
   {
-    "remarks": "Bypass Iran IP",
-    "outboundTag": "direct",
-    "ip": [
-       "geoip:ir"
-    ]
+    "remarks": "Proxy everything else",
+    "port": "0-65535",
+    "outboundTag": "proxy"
   }
 ]

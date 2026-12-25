@@ -1,33 +1,33 @@
 [
   {
-    "remarks": "阻断udp443",
+    "remarks": "Block UDP 443 (QUIC)",
     "outboundTag": "block",
     "port": "443",
     "network": "udp"
   },
   {
-    "remarks": "代理Google",
+    "remarks": "Proxy Google",
     "outboundTag": "proxy",
     "domain": [
       "geosite:google"
     ]
   },
   {
-    "remarks": "绕过局域网IP",
+    "remarks": "Direct LAN IP",
     "outboundTag": "direct",
     "ip": [
       "geoip:private"
     ]
   },
   {
-    "remarks": "绕过局域网域名",
+    "remarks": "Direct LAN domains",
     "outboundTag": "direct",
     "domain": [
       "geosite:private"
     ]
   },
   {
-    "remarks": "绕过中国公共DNSIP",
+    "remarks": "Direct China public DNS IP",
     "outboundTag": "direct",
     "ip": [
       "223.5.5.5",
@@ -68,7 +68,7 @@
     ]
   },
   {
-    "remarks": "绕过中国公共DNS域名",
+    "remarks": "Direct China public DNS domains",
     "outboundTag": "direct",
     "domain": [
       "domain:alidns.com",
@@ -79,14 +79,14 @@
     ]
   },
   {
-    "remarks": "绕过中国IP",
+    "remarks": "Direct China IP",
     "outboundTag": "direct",
     "ip": [
       "geoip:cn"
     ]
   },
   {
-    "remarks": "绕过中国域名",
+    "remarks": "Direct China domains",
     "outboundTag": "direct",
     "domain": [
       "geosite:cn"

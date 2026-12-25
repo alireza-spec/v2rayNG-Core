@@ -1,13 +1,13 @@
 [
   {
-    "remarks": "Bypass bittorrent",
+    "remarks": "Direct BitTorrent",
     "outboundTag": "direct",
     "protocol": [
       "bittorrent"
     ]
   },
   {
-    "remarks": "Block udp443",
+    "remarks": "Block UDP 443 (QUIC)",
     "outboundTag": "block",
     "port": "443",
     "network": "udp"
@@ -27,17 +27,17 @@
     ]
   },
   {
-    "remarks": "Bypass Russia domains",
+    "remarks": "Direct Russia domains",
     "outboundTag": "direct",
     "domain": [
       "geosite:category-ru"
     ]
   },
   {
-    "remarks": "Bypass Russia IP",
+    "remarks": "Direct Russia IP",
     "outboundTag": "direct",
     "ip": [
-       "geoip:ru"
+      "geoip:ru"
     ]
   }
 ]

@@ -216,9 +216,7 @@ dependencies {
     implementation(libs.mmkv.static)
     implementation(libs.gson)
     implementation(libs.okhttp)
-    implementation("ca.psiphon:psiphontunnel:2.0.41") {
-        attributes { attribute(stripGoClasses, true) }
-    }
+    // Psiphon AAR stripped of duplicate go classes in CI, in libs/
 
     // Reactive and Utility Libraries
     implementation(libs.kotlinx.coroutines.android)

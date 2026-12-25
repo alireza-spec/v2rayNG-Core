@@ -1235,6 +1235,7 @@
     <string name="silco_warp_internal_bad">金鑰、本機位址或保留欄位無效；未儲存任何內容。</string>
     <string name="silco_warp_paste">貼上 WireGuard 設定檔</string>
     <string name="silco_warp_paste_bad">剪貼簿中沒有包含兩個金鑰的 WireGuard 設定檔。</string>
+    <string name="silco_warp_paste_filled">設定已填入欄位。如缺少 reserved 請補上後儲存。</string>
     <string name="silco_warp_create_new">新建</string>
     <string name="silco_warp_created">已建立新的 WARP 身分；將在下次連線時生效。</string>
     <string name="silco_warp_create_failed">無法註冊新的 WARP 身分；請檢查網路連線。</string>

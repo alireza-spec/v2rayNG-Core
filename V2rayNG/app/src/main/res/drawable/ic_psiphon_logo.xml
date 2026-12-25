@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Official Psiphon "P" mark, redrawn as a clean monochrome vector for SilcoNG:
+     thick rounded stem, rounded top loop with the small knob protruding on the
+     upper left, and the mid bar closing the loop. The group scales the glyph
+     to a medium ~15.2x18.9dp inside the 24dp box and centres it (it used to
+     sit tall, low and left at 16.9x21dp), in line with the other drawer
+     icons. Tint at the call site (white on the connect button / drawer,
+     black on light surfaces). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <group
+        android:scaleX="0.9"
+        android:scaleY="0.9"
+        android:pivotX="47.7"
+        android:pivotY="53.1"
+        android:translateX="2.3"
+        android:translateY="-3.1">
+        <!-- Upper-left knob of the official mark -->
+        <path
+            android:fillColor="@android:color/white"
+            android:pathData="M22,36 m-9,0 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0"/>
+        <!-- P body: stem + top loop + mid bar as one rounded stroke -->
+        <path
+            android:strokeColor="@android:color/white"
+            android:strokeWidth="17"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:fillColor="@android:color/transparent"
+            android:pathData="M34,88 L34,27 Q34,18 43,18 L63,18 Q74,18 74,29 L74,43 Q74,54 63,54 L34,54"/>
+    </group>
+</vector>

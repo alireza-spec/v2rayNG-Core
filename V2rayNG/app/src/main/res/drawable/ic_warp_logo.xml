@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cloudflare WARP cloud mark, redrawn as a clean monochrome vector for
+     SilcoNG: big centre dome, smaller right lobe, flat base. The group
+     scales the glyph up to ~20x13.9dp inside the 24dp box and centres it
+     (it used to render small and left at 18.2x11.4dp), in line with the
+     other drawer icons. Tint at the call site (white on the connect
+     button / drawer, black on light). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <group
+        android:scaleX="1.1"
+        android:scaleY="1.22"
+        android:pivotX="46.4"
+        android:pivotY="51.3"
+        android:translateX="3.6"
+        android:translateY="-1.3">
+        <path
+            android:fillColor="@android:color/white"
+            android:pathData="M26,74 L72,74 A13,13 0 0,0 74,48.4 A17,17 0 0,0 42.5,36.6 A15,15 0 0,0 15.2,51.5 A12.5,12.5 0 0,0 26,74 Z"/>
+    </group>
+</vector>

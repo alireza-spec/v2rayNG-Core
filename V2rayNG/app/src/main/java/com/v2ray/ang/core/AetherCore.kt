@@ -1,0 +1,631 @@
+package com.v2ray.ang.core
+
+import android.content.Context
+import android.os.Build
+import java.io.File
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Aether core (CluvexStudio/Aether v2.5.0, AGPL-3.0): a standalone
+ * Cloudflare WARP client that registers its own free identity, scans
+ * for a reachable gateway and serves SOCKS5 on loopback only once the
+ * tunnel is validated end to end. It ships as libaether.so in the
+ * jniLibs source set (legacy packaging keeps it executable) and runs
+ * as a child process of the app, so the app UID exclusion in
+ * CoreVpnService keeps its gateway traffic out of the VPN it feeds.
+ * Identity files live in filesDir/aether (private, never backed up or
+ * shared). CLI mapping follows the upstream v2.5.0 flag set, as wired
+ * by Veloce (GPL-3.0); see NOTICE.md for attribution.
+ */
+object AetherCore {
+
+    const val VERSION = "2.5.0"
+    val ABIS = setOf("arm64-v8a", "armeabi-v7a", "x86_64")
+
+    val PROTOCOLS = listOf("auto", "masque", "wg", "gool", "gool-classic", "mim")
+    val SCAN_MODES = listOf("turbo", "balanced", "thorough", "verified", "ironclad")
+    val IP_MODES = listOf("v4", "v6", "both")
+    val TRANSPORTS = listOf("h2", "h3")
+    val NOIZE_MODES = listOf("", "off", "light", "firewall", "balanced", "gfw", "aggressive")
+
+    data class Settings(
+        /** auto | masque | wg | gool | gool-classic | mim */
+        val protocol: String = "auto",
+        val scan: String = "balanced",
+        val ip: String = "v4",
+        /** h2 | h3 (MASQUE-family protocols) */
+        val transport: String = "h2",
+        /** "" = upstream default */
+        val noize: String = "",
+        val ech: Boolean = false,
+        val fragment: Boolean = false,
+        /** "" = auto scan; ip:port (outer,inner for gool-classic/mim) */
+        val peer: String = "",
+        /** "" | DE,SE | !IR,AZ */
+        val exitLoc: String = "",
+        /** gool only: auto | off | NL,GB | /96 prefix */
+        val nat64: String = "auto",
+        /** resolvers inside the tunnel, comma separated IPs */
+        val dns: String = "",
+        val keepalive: Int = 5,
+    ) {
+        /**
+         * Upstream flag mapping (aether cli.rs at v2.5.0): --protocol
+         * takes masque|wg|gool|mim only; classic gool is the separate
+         * --gool-classic flag. --ech needs a value (auto). A manual
+         * peer is --peer for masque/wg, --gool-peer for modern gool,
+         * and the pair flags --wiw-peers/--mim-peers for nested modes.
+         * Scan and IP are always passed so Aether never drops into
+         * its interactive prompts. [protocol] must be concrete here
+         * (never "auto"); the Auto plan resolves it per attempt.
+         */
+        fun args(port: Int, configPath: String): List<String> {
+            val out = mutableListOf(
+                "--bind", "127.0.0.1:$port",
+                "--config", configPath,
+                "--scan", scan,
+                "--ip", ip,
+            )
+            if (protocol == "gool-classic") out += "--gool-classic"
+            else {
+                out += "--protocol"
+                out += protocol
+            }
+            if (protocol in setOf("masque", "gool", "mim")) {
+                out += if (transport == "h2") "--h2" else "--h3"
+            }
+            if (noize.isNotEmpty()) {
+                out += "--noize"
+                out += noize
+            }
+            if (ech) {
+                out += "--ech"
+                out += "auto"
+            }
+            if (fragment) out += "--fragment"
+            if (peer.isNotBlank()) {
+                out += when (protocol) {
+                    "gool" -> "--gool-peer"
+                    "gool-classic" -> "--wiw-peers"
+                    "mim" -> "--mim-peers"
+                    else -> "--peer"
+                }
+                out += peer.trim()
+            }
+            if (exitLoc.isNotBlank()) {
+                out += "--exit-loc"
+                out += exitLoc.trim().uppercase()
+            }
+            if (protocol == "gool" && nat64.isNotBlank()) {
+                out += "--nat64"
+                out += nat64.trim()
+            }
+            if (dns.isNotBlank()) {
+                out += "--dns"
+                out += dns.trim()
+            }
+            out += "--keepalive"
+            out += keepalive.toString()
+            return out
+        }
+
+        /** Short human label for live status, e.g. "MASQUE H2". */
+        fun label(): String = when (protocol) {
+            "masque" -> "MASQUE ${transport.uppercase()}"
+            "wg" -> "WireGuard"
+            "gool" -> "Gool ${transport.uppercase()}"
+            "gool-classic" -> "Gool Classic"
+            "mim" -> "MASQUE-in-MASQUE ${transport.uppercase()}"
+            else -> protocol
+        }
+    }
+
+    /**
+     * Auto plan for a network where raw WireGuard UDP and Xray's
+     * internal MASQUE already died (the phone evidence): MASQUE over
+     * TCP H2 first with ECH+fragment, then the nested modes that wrap
+     * one tunnel inside another, then MASQUE H3, raw WireGuard last.
+     * A pinned protocol/transport/peer from the user is respected:
+     * the plan is then exactly that one attempt.
+     */
+    fun autoPlan(base: Settings): List<Settings> {
+        if (base.protocol != "auto") return listOf(base)
+        val plan = mutableListOf<Settings>()
+        fun add(s: Settings) {
+            val concrete = s.copy(protocol = s.protocol)
+            if (concrete !in plan) plan += concrete
+        }
+        // Manual peer pins the endpoint family it was scanned for;
+        // nested pair peers only fit the nested modes.
+        val pairPeer = base.peer.contains(",")
+        if (!pairPeer) {
+            add(base.copy(protocol = "masque", transport = "h2", ech = true, fragment = true))
+            add(base.copy(protocol = "gool", transport = "h2", ech = true, fragment = true))
+        }
+        add(base.copy(protocol = "mim", transport = "h2", ech = true, fragment = true))
+        if (!pairPeer) {
+            add(base.copy(protocol = "masque", transport = "h3"))
+            add(base.copy(protocol = "wg"))
+        } else {
+            add(base.copy(protocol = "gool-classic"))
+        }
+        return plan
+    }
+
+    // ── Validation (nothing reaches argv unless it matches upstream) ──
+
+    private fun ipv4(v: String): Boolean {
+        val parts = v.split(".")
+        return parts.size == 4 && parts.all {
+            it.isNotEmpty() && it.length <= 3 && it.all(Char::isDigit) &&
+                (it.length == 1 || it[0] != '0') && it.toInt() <= 255
+        }
+    }
+
+    private fun ipv6(v: String): Boolean {
+        if (v.isEmpty() || '%' in v) return false
+        var body = v
+        var tail = 0
+        if ('.' in body) {
+            val cut = body.lastIndexOf(':')
+            if (cut < 0 || !ipv4(body.substring(cut + 1))) return false
+            body = body.substring(0, cut)
+            tail = 2
+            if (body.endsWith(":")) body += ":"
+        }
+        val halves = body.split("::")
+        if (halves.size > 2) return false
+        fun groups(s: String): Int? {
+            if (s.isEmpty()) return 0
+            val parts = s.split(":")
+            return if (parts.all {
+                it.length in 1..4 &&
+                    it.all { c -> c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F' }
+            }) parts.size else null
+        }
+        val left = groups(halves[0]) ?: return false
+        if (halves.size == 1) return left + tail == 8
+        val right = groups(halves[1]) ?: return false
+        return left + right + tail < 8
+    }
+
+    fun isIp(v: String): Boolean = ipv4(v) || ipv6(v)
+
+    fun validPeer(value: String): Boolean {
+        val host: String
+        val port: String
+        if (value.startsWith("[")) {
+            val close = value.indexOf(']')
+            if (close < 0 || value.getOrNull(close + 1) != ':') return false
+            host = value.substring(1, close)
+            port = value.substring(close + 2)
+        } else {
+            val cut = value.lastIndexOf(':')
+            if (cut < 0) return false
+            host = value.substring(0, cut)
+            port = value.substring(cut + 1)
+        }
+        val number = port.toIntOrNull() ?: return false
+        return isIp(host) && port.all(Char::isDigit) && number in 1..65535
+    }
+
+    /** "" when valid, else a short reason key for the log/UI. */
+    fun validate(s: Settings): String {
+        if (s.protocol !in PROTOCOLS) return "protocol"
+        if (s.scan !in SCAN_MODES) return "scan"
+        if (s.ip !in IP_MODES) return "ip"
+        if (s.transport !in TRANSPORTS) return "transport"
+        if (s.noize !in NOIZE_MODES) return "noize"
+        val peer = s.peer.trim()
+        if (peer.isNotEmpty()) {
+            val hops = peer.split(",").map { it.trim() }
+            val pair = s.protocol in setOf("gool-classic", "mim", "auto")
+            if (hops.size > if (pair) 2 else 1) return "peer"
+            if (hops.any { !validPeer(it) }) return "peer"
+            if (hops.size == 2 && hops[0] == hops[1]) return "peer"
+        }
+        val exit = s.exitLoc.trim().uppercase()
+        if (exit.isNotEmpty() && !Regex("^!?[A-Z]{2}(,[A-Z]{2})*$").matches(exit)) {
+            return "exitLoc"
+        }
+        val nat = s.nat64.trim()
+        if (nat.isNotEmpty() &&
+            !Regex("^(auto|off)$", RegexOption.IGNORE_CASE).matches(nat) &&
+            !Regex("^[A-Za-z]{2}(,[A-Za-z]{2})*$").matches(nat) &&
+            !(nat.endsWith("/96") && ipv6(nat.dropLast(3)))
+        ) return "nat64"
+        val dns = s.dns.trim()
+        if (dns.isNotEmpty() && dns.split(",").map { it.trim() }.any { !isIp(it) }) {
+            return "dns"
+        }
+        if (s.keepalive !in 0..3600) return "keepalive"
+        return ""
+    }
+
+    // ── Endpoint scan parsing (upstream log lines at v2.5.0) ──
+
+    private fun endpointToken(text: String): String? {
+        val token = text.trimStart().split(Regex("\\s+")).firstOrNull()
+            ?.trim('(', ')', ',', ';') ?: return null
+        return token.takeIf { validPeer(it) }
+    }
+
+    /** Last matching line wins (exit-location rescans name a new one). */
+    fun scannedEndpoint(protocol: String, lines: List<String>): String? {
+        var found: String? = null
+        for (line in lines) {
+            val hit = when (protocol) {
+                "masque" ->
+                    line.substringAfter("selected MASQUE gateway ", "")
+                        .takeIf { it.isNotEmpty() }?.let(::endpointToken)
+                        ?: line.substringAfter("using cloudflare edge ", "")
+                            .takeIf { it.isNotEmpty() }?.let(::endpointToken)
+                "wg" ->
+                    line.substringAfter("selected WireGuard endpoint ", "")
+                        .takeIf { it.isNotEmpty() }?.let(::endpointToken)
+                        ?: line.substringAfter("using cloudflare edge ", "")
+                            .takeIf { it.isNotEmpty() }?.let(::endpointToken)
+                "gool" ->
+                    line.substringAfter("gool ready: masque ", "")
+                        .substringAfter(" carries wireguard ", "")
+                        .takeIf { it.isNotEmpty() }?.let(::endpointToken)
+                "gool-classic" ->
+                    line.substringAfter("using cloudflare edge ", "")
+                        .takeIf { " (outer) and " in it }?.let {
+                            val outer = endpointToken(it.substringBefore(" (outer) and "))
+                            val inner = endpointToken(it.substringAfter(" (outer) and "))
+                            if (outer != null && inner != null) "$outer,$inner" else null
+                        }
+                "mim" ->
+                    line.substringAfter("masque-in-masque ready: ", "")
+                        .takeIf { " (outer) and " in it }?.let {
+                            val outer = endpointToken(it.substringBefore(" (outer) and "))
+                            val inner = endpointToken(it.substringAfter(" (outer) and "))
+                            if (outer != null && inner != null) "$outer,$inner" else null
+                        }
+                else -> null
+            }
+            if (hit != null) found = hit
+        }
+        return found
+    }
+
+    /** Identity files each --register kind writes beside aether.toml. */
+    fun keyFiles(kind: String): List<String>? = when (kind) {
+        "wg" -> listOf("aether.toml")
+        "masque" -> listOf("aether-masque.toml")
+        "gool" -> listOf("aether-masque.toml", "aether-masque-gool.toml")
+        "gool-classic" -> listOf("aether.toml", "aether-secondary.toml")
+        "mim" -> listOf("aether-masque.toml", "aether-masque-secondary.toml")
+        "all" -> listOf(
+            "aether.toml", "aether-secondary.toml", "aether-masque.toml",
+            "aether-masque-secondary.toml", "aether-masque-gool.toml",
+        )
+        else -> null
+    }
+
+    /** Strip anything secret-shaped from a core log line before it is
+     *  shown or stored: keys, tokens and long base64 blobs. */
+    fun sanitizeLogLine(line: String): String = line
+        .replace(Regex("(?i)(private[_-]?key|secret|token|password)(\\s*[:=]\\s*)\\S+"), "$1$2•••")
+        .replace(Regex("[A-Za-z0-9+/]{40,}={0,2}"), "•••")
+        .take(300)
+
+    // ── Availability ──
+
+    fun cpuSupported(abis: List<String>): Boolean = abis.any { it in ABIS }
+
+    fun binary(context: Context): File =
+        File(context.applicationInfo.nativeLibraryDir, "libaether.so")
+
+    fun available(context: Context): Boolean =
+        cpuSupported(Build.SUPPORTED_ABIS.toList()) && binary(context).isFile
+
+    /** Why Aether cannot run here, or "" (honest, no fake fallback claim). */
+    fun unavailableReason(context: Context): String = when {
+        !cpuSupported(Build.SUPPORTED_ABIS.toList()) -> "abi"
+        !binary(context).isFile -> "binary"
+        else -> ""
+    }
+
+    fun identityDir(context: Context): File =
+        File(context.filesDir, "aether").apply { mkdirs() }
+
+    // ── Child process session ──
+
+    class Session internal constructor(
+        private val process: Process,
+        val port: Int,
+        val settings: Settings,
+        private val onLine: (String) -> Unit,
+    ) {
+        private val tail = ArrayDeque<String>()
+
+        init {
+            for (stream in listOf(process.inputStream, process.errorStream)) {
+                Thread {
+                    runCatching {
+                        stream.bufferedReader().forEachLine { raw ->
+                            val line = sanitizeLogLine(raw)
+                            synchronized(tail) {
+                                if (tail.size >= 100) tail.removeFirst()
+                                tail.addLast(line)
+                            }
+                            runCatching { onLine(line) }
+                        }
+                    }
+                }.apply { isDaemon = true }.start()
+            }
+        }
+
+        fun alive(): Boolean = try {
+            process.exitValue()
+            false
+        } catch (_: IllegalThreadStateException) {
+            true
+        }
+
+        fun exitCode(): Int? = try {
+            process.exitValue()
+        } catch (_: IllegalThreadStateException) {
+            null
+        }
+
+        fun lines(): List<String> = synchronized(tail) { tail.toList() }
+
+        fun lastLog(): String = lines().takeLast(3).joinToString(" · ")
+
+        fun stop() {
+            if (alive()) {
+                process.destroy()
+                val deadline = System.currentTimeMillis() + 1000
+                while (alive() && System.currentTimeMillis() < deadline) Thread.sleep(40)
+                if (alive() && Build.VERSION.SDK_INT >= 26) {
+                    runCatching {
+                        Process::class.java.getMethod("destroyForcibly").invoke(process)
+                    }
+                }
+            }
+            runCatching { process.waitFor() }
+        }
+    }
+
+    class Cancelled : Exception("cancelled")
+
+    @Volatile private var session: Session? = null
+    @Volatile private var opSession: Session? = null
+    private val cancelFlag = AtomicBoolean(false)
+    private val opCancelFlag = AtomicBoolean(false)
+
+    /** Called (off the main thread) when a connected tunnel dies. */
+    @Volatile var onTunnelDied: ((String) -> Unit)? = null
+
+    val runningPort: Int? get() = session?.takeIf { it.alive() }?.port
+    val isRunning: Boolean get() = session?.alive() == true
+
+    private fun builder(context: Context, args: List<String>, dir: File): ProcessBuilder {
+        val bin = binary(context)
+        check(bin.isFile) { "Aether binary missing" }
+        bin.setExecutable(true, false)
+        val pb = ProcessBuilder(listOf(bin.absolutePath) + args)
+            .directory(dir)
+            .redirectErrorStream(false)
+        // Clean environment: no inherited proxy variables (our own VPN
+        // may be up) and no AETHER_* overrides of the chosen settings.
+        val env = pb.environment()
+        env.keys.filter { key ->
+            val name = key.uppercase()
+            name.startsWith("AETHER_") || name in setOf(
+                "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+                "SOCKS_PROXY", "NO_PROXY", "RUST_LOG",
+            )
+        }.forEach { env.remove(it) }
+        env["TMPDIR"] = context.cacheDir.absolutePath
+        return pb
+    }
+
+    private fun freePort(): Int = ServerSocket(0).use { it.localPort }
+
+    /** SOCKS5 greeting: Aether opens the proxy only after the tunnel
+     *  validated end to end, so an answer means traffic can flow. */
+    fun socksReady(port: Int): Boolean = try {
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress("127.0.0.1", port), 800)
+            socket.soTimeout = 800
+            socket.getOutputStream().write(byteArrayOf(5, 1, 0))
+            socket.getOutputStream().flush()
+            val reply = ByteArray(2)
+            var read = 0
+            while (read < 2) {
+                val n = socket.getInputStream().read(reply, read, 2 - read)
+                if (n < 0) break
+                read += n
+            }
+            read == 2 && reply[0] == 5.toByte() && reply[1] == 0.toByte()
+        }
+    } catch (_: Exception) {
+        false
+    }
+
+    /**
+     * Starts one Aether attempt and blocks until its SOCKS5 answers,
+     * the process dies, [timeoutMs] passes, or [cancel] lands.
+     * Throws [Cancelled] on cancel, IllegalStateException with a safe
+     * log tail otherwise. The session stays registered for [stop].
+     */
+    fun start(
+        context: Context,
+        settings: Settings,
+        timeoutMs: Long,
+        onLine: (String) -> Unit = {},
+    ): Session {
+        val problem = validate(settings)
+        check(problem.isEmpty()) { "Invalid Aether settings: $problem" }
+        check(settings.protocol != "auto") { "Aether protocol must be concrete" }
+        val unavailable = unavailableReason(context)
+        check(unavailable.isEmpty()) { "Aether unavailable: $unavailable" }
+        stop()
+        cancelFlag.set(false)
+        val dir = identityDir(context)
+        val port = freePort()
+        val args = settings.args(port, File(dir, "aether.toml").absolutePath)
+        val process = try {
+            builder(context, args, dir).start()
+        } catch (e: Exception) {
+            throw IllegalStateException("Aether core could not start", e)
+        }
+        val started = Session(process, port, settings, onLine)
+        session = started
+        val t0 = System.currentTimeMillis()
+        try {
+            while (true) {
+                if (cancelFlag.get()) throw Cancelled()
+                if (!started.alive()) {
+                    error("Aether stopped during startup: ${started.lastLog()}")
+                }
+                if (socksReady(port)) {
+                    watchDeath(started)
+                    return started
+                }
+                if (System.currentTimeMillis() - t0 > timeoutMs) {
+                    error("Aether found no working gateway in time: ${started.lastLog()}")
+                }
+                Thread.sleep(250)
+            }
+        } catch (e: Throwable) {
+            if (session === started) session = null
+            started.stop()
+            throw e
+        }
+    }
+
+    private fun watchDeath(watched: Session) {
+        Thread {
+            while (watched.alive()) Thread.sleep(500)
+            if (session === watched) {
+                session = null
+                runCatching { onTunnelDied?.invoke(watched.lastLog()) }
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    /** Cancel a connecting attempt and kill the child at once. */
+    fun cancel() {
+        cancelFlag.set(true)
+        val current = session
+        session = null
+        current?.stop()
+    }
+
+    fun stop() {
+        val current = session
+        session = null
+        current?.stop()
+    }
+
+    /**
+     * Endpoint scan: run the core with the profile settings and no
+     * manual peer, let it validate a gateway, read the endpoint it
+     * selected from its log, then stop it. Blocks; call off-main.
+     */
+    fun scanEndpoint(
+        context: Context,
+        settings: Settings,
+        timeoutMs: Long = 180_000,
+        onLine: (String) -> Unit = {},
+    ): String {
+        check(!isRunning) { "Disconnect WARP before scanning" }
+        val concrete = if (settings.protocol == "auto") {
+            autoPlan(settings).first()
+        } else settings
+        val started = start(context, concrete.copy(peer = ""), timeoutMs, onLine)
+        try {
+            var endpoint: String? = null
+            val deadline = System.currentTimeMillis() + 2000
+            while (endpoint == null && System.currentTimeMillis() < deadline) {
+                endpoint = scannedEndpoint(concrete.protocol, started.lines())
+                if (endpoint == null) Thread.sleep(100)
+            }
+            return endpoint ?: error("Aether scan did not report an endpoint")
+        } finally {
+            stop()
+        }
+    }
+
+    /**
+     * Fresh identity registration (--register kind) in a scratch dir;
+     * files replace the live identity only after full success, so a
+     * failed/cancelled run leaves the keys in use untouched.
+     */
+    fun registerKeys(
+        context: Context,
+        kind: String,
+        fragment: Boolean,
+        ech: Boolean,
+        timeoutMs: Long = 180_000,
+    ) {
+        val files = keyFiles(kind) ?: error("Invalid Aether key kind")
+        check(!isRunning) { "Disconnect WARP before generating keys" }
+        val unavailable = unavailableReason(context)
+        check(unavailable.isEmpty()) { "Aether unavailable: $unavailable" }
+        val dir = identityDir(context)
+        val scratch = File(
+            context.filesDir,
+            "aether-keys-" + android.os.Process.myPid() + "-" + System.nanoTime(),
+        ).apply { mkdirs() }
+        opCancelFlag.set(false)
+        try {
+            val args = mutableListOf(
+                "--register", kind,
+                "--config", File(scratch, "aether.toml").absolutePath,
+            )
+            if (fragment) args += "--fragment"
+            if (ech) {
+                args += "--ech"
+                args += "auto"
+            }
+            val process = builder(context, args, scratch).start()
+            val op = Session(process, 0, Settings(protocol = "wg")) {}
+            opSession = op
+            try {
+                val t0 = System.currentTimeMillis()
+                while (op.alive()) {
+                    if (opCancelFlag.get()) throw Cancelled()
+                    if (System.currentTimeMillis() - t0 > timeoutMs) {
+                        error("WARP key generation timed out")
+                    }
+                    Thread.sleep(200)
+                }
+                if (opCancelFlag.get()) throw Cancelled()
+                if (op.exitCode() != 0) error("WARP key generation failed")
+                if (files.any { !File(scratch, it).isFile }) {
+                    error("WARP key generation failed")
+                }
+            } finally {
+                opSession = null
+                op.stop()
+            }
+            for (file in files) {
+                val from = File(scratch, file)
+                val target = File(dir, file)
+                if (!from.renameTo(target)) {
+                    from.copyTo(target, overwrite = true)
+                    from.delete()
+                }
+            }
+        } finally {
+            scratch.deleteRecursively()
+        }
+    }
+
+    fun cancelOp() {
+        opCancelFlag.set(true)
+        val current = opSession
+        opSession = null
+        current?.stop()
+        cancel()
+    }
+}

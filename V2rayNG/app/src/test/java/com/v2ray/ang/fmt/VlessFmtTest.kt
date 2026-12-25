@@ -38,6 +38,29 @@ class VlessFmtTest {
     }
 
     @Test
+    fun plainWs80EncryptionVariantsNormalizeToNone() {
+        for (encryption in listOf("", "auto", "NONE", " none ")) {
+            val uri = "vless://12345678-1234-1234-1234-1234567890ab@ws.example.com:80" +
+                "?type=ws&security=none&encryption=${encryption.replace(" ", "%20")}&host=ws.example.com&path=%2Fws#Plain"
+            val profile = VlessFmt.parse(uri)
+            assertNotNull(profile, encryption)
+            assertEquals("none", profile!!.method, encryption)
+            assertEquals("ws", profile.network)
+            assertNull(profile.security)
+        }
+        // Missing encryption param is plain VLESS too.
+        val noEncryption = VlessFmt.parse(
+            "vless://12345678-1234-1234-1234-1234567890ab@ws.example.com:80?type=ws&security=none#Plain"
+        )
+        assertEquals("none", noEncryption!!.method)
+        // A real post-quantum encryption string passes through untouched.
+        assertEquals(
+            "mlkem768x25519plus.native.0rtt.ABC",
+            VlessFmt.normalizeEncryption(" mlkem768x25519plus.native.0rtt.ABC ")
+        )
+    }
+
+    @Test
     fun vlessUriRoundTrip() {
         val original = ProfileItem.create(EConfigType.VLESS).apply {
             server = "vless.example.com"

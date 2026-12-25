@@ -1,6 +1,6 @@
 package com.v2ray.ang.ui.mobile
-import org.junit.Assert.*
-import org.junit.Test
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
 class SilcoDnsScannerLogicTest {
     @Test fun parseIpsAndCidr() {
         assertEquals(listOf("1.1.1.1","8.8.8.8"), SilcoDnsScannerLogic.parseTargets("1.1.1.1\n8.8.8.8, bad 999.1.1.1"))

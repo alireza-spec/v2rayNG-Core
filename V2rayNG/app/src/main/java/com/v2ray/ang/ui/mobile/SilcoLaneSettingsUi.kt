@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -36,6 +37,9 @@ import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
 import com.v2ray.ang.core.PsiphonManager
 import com.v2ray.ang.core.SilcoLaneSettings
+import com.v2ray.ang.ui.mobile.compose.FlagImage
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -80,12 +84,16 @@ private fun <T> PickerRow(
     value: T,
     options: List<T>,
     optionLabel: @Composable (T) -> String,
+    flagCode: ((T) -> String?)? = null,
     onPick: (T) -> Unit
 ) {
     var open by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
-        OutlinedButton(onClick = { open = true }) { Text(optionLabel(value)) }
+        OutlinedButton(onClick = { open = true }) {
+            flagCode?.invoke(value)?.let { FlagImage(it); Spacer(Modifier.width(8.dp)) }
+            Text(optionLabel(value))
+        }
     }
     if (open) {
         AlertDialog(
@@ -94,14 +102,19 @@ private fun <T> PickerRow(
             text = {
                 LazyColumn(Modifier.heightIn(max = 420.dp)) {
                     items(options) { option ->
-                        Text(
-                            optionLabel(option),
+                        Row(
                             Modifier.fillMaxWidth()
                                 .clickable { onPick(option); open = false }
                                 .padding(vertical = 12.dp, horizontal = 4.dp),
-                            style = if (option == value) MaterialTheme.typography.titleMedium
-                            else MaterialTheme.typography.bodyLarge
-                        )
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            flagCode?.invoke(option)?.let { FlagImage(it, 20.dp); Spacer(Modifier.width(10.dp)) }
+                            Text(
+                                optionLabel(option),
+                                style = if (option == value) MaterialTheme.typography.titleMedium
+                                else MaterialTheme.typography.bodyLarge
+                            )
+                        }
                     }
                 }
             },
@@ -119,14 +132,21 @@ private fun NumberField(label: String, initial: Int, onValue: (Int) -> Unit) {
     var text by remember(initial) { mutableStateOf(initial.toString()) }
     OutlinedTextField(
         value = text,
-        onValueChange = {
-            text = it.filter { c -> c.isDigit() }.take(6)
-            text.toIntOrNull()?.let(onValue)
-        },
+        onValueChange = { text = it.filter { c -> c.isDigit() }.take(6) },
+        modifier = Modifier.fillMaxWidth()
+            .onFocusChanged { focus ->
+                if (!focus.isFocused) {
+                    // Commit once, on leaving the field: per-keystroke
+                    // commits persisted partial values (port "1" on the
+                    // way to "10818") and clearing kept the old value
+                    // with no sign. Empty reverts to the stored value.
+                    val parsed = text.toIntOrNull()
+                    if (parsed != null) onValue(parsed) else text = initial.toString()
+                }
+            },
         label = { Text(label) },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth()
+        singleLine = true
     )
 }
 
@@ -153,6 +173,10 @@ private fun TextSettingField(
 
 @Composable
 fun PsiphonSettingsSection() {
+    var wild by remember { mutableStateOf(SilcoLaneSettings.psiWild()) }
+    var protocolMode by remember { mutableStateOf(SilcoLaneSettings.psiProtocolMode()) }
+    var cdnTransport by remember { mutableStateOf(SilcoLaneSettings.psiCdnTransport()) }
+    var lanSharing by remember { mutableStateOf(SilcoLaneSettings.psiLanSharing()) }
     var region by remember { mutableStateOf(SilcoLaneSettings.psiRegion()) }
     var chain by remember { mutableStateOf(SilcoLaneSettings.psiChain()) }
     var transport by remember { mutableStateOf(SilcoLaneSettings.psiTransport()) }
@@ -164,6 +188,72 @@ fun PsiphonSettingsSection() {
     Note(stringResource(R.string.silco_set_apply_note))
 
     SectionCard(stringResource(R.string.silco_set_section_connection)) {
+        SwitchRow(stringResource(R.string.silco_psi_wild), wild) {
+            wild = it; SilcoLaneSettings.setPsiWild(it)
+        }
+        Note(stringResource(R.string.silco_psi_wild_desc))
+        PickerRow(
+            label = stringResource(R.string.silco_psi_protocol_mode),
+            value = protocolMode,
+            options = SilcoLaneSettings.PsiProtocolMode.entries,
+            optionLabel = {
+                stringResource(
+                    when (it) {
+                        SilcoLaneSettings.PsiProtocolMode.AUTO ->
+                            R.string.silco_psi_mode_auto
+                        SilcoLaneSettings.PsiProtocolMode.NORMAL ->
+                            R.string.silco_psi_mode_normal
+                        SilcoLaneSettings.PsiProtocolMode.CONDUIT ->
+                            R.string.silco_psi_mode_conduit
+                        SilcoLaneSettings.PsiProtocolMode.CDN_FRONTING ->
+                            R.string.silco_psi_mode_cdn_fronting
+                    }
+                )
+            },
+            onPick = {
+                protocolMode = it
+                SilcoLaneSettings.setPsiProtocolMode(it)
+            }
+        )
+        Note(
+            stringResource(
+                when (protocolMode) {
+                    SilcoLaneSettings.PsiProtocolMode.AUTO ->
+                        R.string.silco_psi_mode_auto_desc
+                    SilcoLaneSettings.PsiProtocolMode.NORMAL ->
+                        R.string.silco_psi_mode_normal_desc
+                    SilcoLaneSettings.PsiProtocolMode.CONDUIT ->
+                        R.string.silco_psi_mode_conduit_desc
+                    SilcoLaneSettings.PsiProtocolMode.CDN_FRONTING ->
+                        R.string.silco_psi_mode_cdn_fronting_desc
+                }
+            )
+        )
+        if (protocolMode == SilcoLaneSettings.PsiProtocolMode.CDN_FRONTING) {
+            PickerRow(
+                label = stringResource(R.string.silco_psi_cdn_transport),
+                value = cdnTransport,
+                options = SilcoLaneSettings.PsiCdnTransport.entries,
+                optionLabel = {
+                    stringResource(
+                        when (it) {
+                            SilcoLaneSettings.PsiCdnTransport.ALL ->
+                                R.string.silco_psi_cdn_transport_all
+                            SilcoLaneSettings.PsiCdnTransport.TLS ->
+                                R.string.silco_psi_cdn_transport_tls
+                            SilcoLaneSettings.PsiCdnTransport.HTTP ->
+                                R.string.silco_psi_cdn_transport_http
+                            SilcoLaneSettings.PsiCdnTransport.QUIC ->
+                                R.string.silco_psi_cdn_transport_quic
+                        }
+                    )
+                },
+                onPick = {
+                    cdnTransport = it
+                    SilcoLaneSettings.setPsiCdnTransport(it)
+                }
+            )
+        }
         val regionOptions = remember(liveRegions) {
             val known = SilcoLaneSettings.REGIONS.map { it.first }
             listOf("") + (liveRegions.filter { it !in known } + known)
@@ -176,11 +266,12 @@ fun PsiphonSettingsSection() {
                 when {
                     code.isEmpty() -> stringResource(R.string.silco_psi_region_auto)
                     code in liveRegions ->
-                        "${SilcoLaneSettings.flagEmoji(code)} ${SilcoLaneSettings.regionName(code)} ($code) • " +
+                        "${SilcoLaneSettings.regionName(code)} ($code) • " +
                             stringResource(R.string.silco_psi_region_available)
-                    else -> "${SilcoLaneSettings.flagEmoji(code)} ${SilcoLaneSettings.regionName(code)} ($code)"
+                    else -> "${SilcoLaneSettings.regionName(code)} ($code)"
                 }
             },
+            flagCode = { it.ifEmpty { null } },
             onPick = { region = it; SilcoLaneSettings.setPsiRegion(it) }
         )
         PickerRow(
@@ -202,7 +293,7 @@ fun PsiphonSettingsSection() {
         )
         if (chain == SilcoLaneSettings.ChainMode.BEFORE) {
             Note(stringResource(R.string.silco_psi_chain_before_desc))
-            val target = remember { SilcoLaneSettings.psiChainTarget() }
+            val target = remember(chain) { SilcoLaneSettings.psiChainTarget() }
             Note(
                 if (target != null) stringResource(R.string.silco_chain_target, target)
                 else stringResource(R.string.silco_chain_target_none)
@@ -212,6 +303,11 @@ fun PsiphonSettingsSection() {
     }
 
     SectionCard(stringResource(R.string.silco_set_section_transport)) {
+        if (protocolMode != SilcoLaneSettings.PsiProtocolMode.AUTO) {
+            // Pinned family overrides the preset; showing a live
+            // picker here would promise control it does not have.
+            Note(stringResource(R.string.silco_psi_transport_pinned_note))
+        }
         PickerRow(
             label = stringResource(R.string.silco_psi_transport),
             value = transport,
@@ -247,11 +343,15 @@ fun PsiphonSettingsSection() {
             inproxy = it; SilcoLaneSettings.setPsiInproxy(it)
         }
         Note(stringResource(R.string.silco_psi_inproxy_desc))
-        TextSettingField(
-            stringResource(R.string.silco_psi_inproxy_ids),
-            SilcoLaneSettings.psiInproxyIds()
-        ) { SilcoLaneSettings.setPsiInproxyIds(it) }
-        Note(stringResource(R.string.silco_psi_inproxy_ids_desc))
+        if (inproxy ||
+            protocolMode == SilcoLaneSettings.PsiProtocolMode.CONDUIT
+        ) {
+            TextSettingField(
+                stringResource(R.string.silco_psi_inproxy_ids),
+                SilcoLaneSettings.psiInproxyIds()
+            ) { SilcoLaneSettings.setPsiInproxyIds(it) }
+            Note(stringResource(R.string.silco_psi_inproxy_ids_desc))
+        }
         SwitchRow(stringResource(R.string.silco_psi_share), share) {
             share = it; SilcoLaneSettings.setPsiShare(it)
         }
@@ -303,6 +403,32 @@ fun PsiphonSettingsSection() {
         }
         TextSettingField(stringResource(R.string.silco_psi_dns), SilcoLaneSettings.psiDns()) {
             SilcoLaneSettings.setPsiDns(it)
+        }
+        SwitchRow(stringResource(R.string.silco_psi_lan), lanSharing) {
+            lanSharing = it; SilcoLaneSettings.setPsiLanSharing(it)
+        }
+        Note(stringResource(R.string.silco_psi_lan_desc))
+        if (lanSharing) {
+            val lanIp = remember {
+                runCatching {
+                    java.net.NetworkInterface.getNetworkInterfaces().toList()
+                        .filter { it.isUp && !it.isLoopback }
+                        .flatMap { it.inetAddresses.toList() }
+                        .firstOrNull { it is java.net.Inet4Address }
+                        ?.hostAddress
+                }.getOrNull()
+            }
+            Note(
+                if (lanIp != null) {
+                    stringResource(
+                        R.string.silco_psi_lan_endpoint, lanIp,
+                        SilcoLaneSettings.psiSocksPort(),
+                        SilcoLaneSettings.psiHttpPort()
+                    )
+                } else {
+                    stringResource(R.string.silco_psi_lan_no_ip)
+                }
+            )
         }
     }
 
@@ -364,7 +490,7 @@ fun WarpSettingsSection(onStatus: (String) -> Unit) {
             SilcoLaneSettings.ChainMode.ONLY -> {}
         }
         if (chain != SilcoLaneSettings.ChainMode.ONLY) {
-            val target = remember { SilcoLaneSettings.warpChainTarget() }
+            val target = remember(chain) { SilcoLaneSettings.warpChainTarget() }
             Note(
                 if (target != null) stringResource(R.string.silco_chain_target, target)
                 else stringResource(R.string.silco_chain_target_none)
@@ -372,9 +498,7 @@ fun WarpSettingsSection(onStatus: (String) -> Unit) {
         }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Text(stringResource(R.string.silco_warp_transport), Modifier.weight(1f))
-            OutlinedButton(onClick = {}, enabled = false) {
-                Text(stringResource(R.string.silco_warp_transport_wg))
-            }
+            Text(stringResource(R.string.silco_warp_transport_wg))
         }
         Note(stringResource(R.string.silco_warp_transport_masque_note))
     }

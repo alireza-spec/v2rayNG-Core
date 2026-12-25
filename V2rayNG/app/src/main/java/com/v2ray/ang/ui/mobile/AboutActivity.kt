@@ -106,12 +106,18 @@ fun AboutScreen(
             SettingsMenuItem(
                 icon = painterResource(R.drawable.ic_telegram_24dp),
                 title = stringResource(R.string.title_tg_channel),
+                subtitle = stringResource(R.string.silcong_tg_channel_subtitle),
                 onClick = { viewModel.openTelegramChannelUrl(context) }
             )
             SettingsMenuItem(
                 icon = painterResource(R.drawable.ic_privacy_24dp),
                 title = stringResource(R.string.title_privacy_policy),
                 onClick = { viewModel.openPrivacyPolicyUrl(context) }
+            )
+            Text(
+                text = stringResource(R.string.silcong_developer),
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
+                style = MaterialTheme.typography.titleMedium
             )
             Text(
                 text = stringResource(R.string.silcong_credit),

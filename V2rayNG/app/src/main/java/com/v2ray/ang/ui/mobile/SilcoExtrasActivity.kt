@@ -1,68 +1,123 @@
 package com.v2ray.ang.ui.mobile
 
+import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Bundle
+import android.os.Environment
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.foundation.Image
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.foundation.layout.size
-import com.v2ray.ang.util.QRCodeDecoder
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
-import androidx.compose.runtime.collectAsState
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.ui.Alignment
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.core.PsiphonManager
 import com.v2ray.ang.core.SilcoConnect
-import com.v2ray.ang.dto.entities.ProfileItem
-import com.v2ray.ang.dto.entities.SubscriptionItem
-import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.DataChangeBus
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SpeedtestManager
 import com.v2ray.ang.ui.mobile.base.BaseComponentActivity
 import com.v2ray.ang.ui.mobile.compose.AppTopBar
+import com.v2ray.ang.ui.mobile.compose.SettingsListItem
+import com.v2ray.ang.ui.mobile.compose.SettingsSwitchItem
+import com.v2ray.ang.ui.mobile.compose.verticalScrollbar
 import com.v2ray.ang.util.LogUtil
-import com.v2ray.ang.util.Utils
+import com.v2ray.ang.util.QRCodeDecoder
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import java.net.URL
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.io.File
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SNIHostName
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
+import kotlin.io.encoding.Base64
 
-/** SilcoNG extras: one-tap auto connect, WARP mode, tools. Core/engine untouched. */
+/**
+ * SilcoNG extras: one-tap auto connect, WARP / Psiphon / Emergency screens
+ * and the Tools screen. Tools are grouped into collapsible sections in the
+ * same style as the v2rayNG settings screen; every tool shows its own busy
+ * state and its result inline under the tool, with the latest status pinned
+ * at the top. Core/engine untouched.
+ */
 class SilcoExtrasActivity : BaseComponentActivity() {
 
     private val vpnPermission = registerForActivityResult(
@@ -80,202 +135,758 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         }
     }
 
+    /**
+     * Connect belongs on the main screen, not in settings: claim the lane
+     * as connecting synchronously so main's first frame already shows
+     * Connecting, hand the lane back as the activity result and close.
+     * MainActivity owns the attempt itself (VPN permission, duplicate
+     * guard). Already connecting/connected on this lane: just go to main
+     * and show that state, never reset the claim. Another lane connecting
+     * owns the main screen; its claim is left untouched.
+     */
+    private fun requestConnectOnMain(lane: SilcoConnect.Lane) {
+        val status = SilcoConnect.status.value
+        if (!status.connecting && !(status.connected && status.lane == lane)) {
+            SilcoConnect.beginConnecting(this, lane)
+        }
+        setResult(RESULT_OK, Intent().putExtra(EXTRA_CONNECT_LANE, lane.name))
+        finish()
+    }
+
     @Composable
     override fun ScreenContent() {
         val scope = rememberCoroutineScope()
-        var status by remember { mutableStateOf("") }
+        var status by rememberSaveable { mutableStateOf("") }
         val section = intent?.getStringExtra(EXTRA_SECTION) ?: SECTION_TOOLS
         var autoOpen by remember { mutableStateOf(MmkvManager.decodeSettingsBool(KEY_AUTO_OPEN, false)) }
-        var pingTimeout by remember { mutableStateOf(MmkvManager.decodeSettingsInt(KEY_PING_TIMEOUT, 1200)) }
-        var pingSamples by remember { mutableStateOf(MmkvManager.decodeSettingsInt(KEY_PING_SAMPLES, 1)) }
-        val busy = remember { mutableStateOf(false) }
-        var toolInput by remember { mutableStateOf("") }
-        var emergencyCount by remember { mutableIntStateOf(0) }
-        val dataChange by DataChangeBus.changes.collectAsState()
-        LaunchedEffect(dataChange.revision) {
-            emergencyCount = withContext(Dispatchers.IO) {
-                MmkvManager.decodeSubscriptions()
-                    .firstOrNull { it.subscription.remarks == SilcoConnect.EMERGENCY_NAME }
-                    ?.let { MmkvManager.decodeServerList(it.guid).size } ?: 0
-            }
+        var pingTimeout by rememberSaveable {
+            mutableIntStateOf(
+                MmkvManager.decodeSettingsInt(KEY_PING_TIMEOUT, 1200)
+                    .let { if (it in TIMEOUT_OPTIONS) it else 1200 }
+            )
         }
+        var pingSamples by rememberSaveable {
+            mutableIntStateOf(MmkvManager.decodeSettingsInt(KEY_PING_SAMPLES, 1).coerceIn(1, 3))
+        }
+        // Per-tool state: one tool running never greys out the others, and
+        // each result stays visible inline under its own tool.
+        val busyTools = remember { mutableStateMapOf<String, Boolean>() }
+        val results = remember { mutableStateMapOf<String, String>() }
+        fun isBusy(id: String) = busyTools[id] == true
+
+        var textInput by rememberSaveable { mutableStateOf("") }
+        var portInput by rememberSaveable { mutableStateOf("") }
+        var domainInput by rememberSaveable { mutableStateOf("") }
+        var hostInput by rememberSaveable { mutableStateOf("") }
+        var locationInput by rememberSaveable { mutableStateOf("") }
+        var vlessInput by rememberSaveable { mutableStateOf("") }
+        var extractInput by rememberSaveable { mutableStateOf("") }
+        var downloadInput by rememberSaveable { mutableStateOf("") }
         var qrBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
 
-        fun run(block: suspend () -> String) {
-            if (busy.value) return
-            busy.value = true
+        var connectionExpanded by rememberSaveable { mutableStateOf(true) }
+        var networkExpanded by rememberSaveable { mutableStateOf(true) }
+        var textExpanded by rememberSaveable { mutableStateOf(false) }
+        var configExpanded by rememberSaveable { mutableStateOf(false) }
+        var diagnosticsExpanded by rememberSaveable { mutableStateOf(false) }
+
+        /**
+         * Runs one tool with its own busy flag and a hard time bound, so no
+         * tool can leave the screen stuck. [alsoBusy] marks tools that must
+         * not run at the same time (the two connect actions). The result is
+         * stored inline under the tool and mirrored to the status at the top.
+         */
+        fun runTool(
+            id: String,
+            titleRes: Int,
+            timeoutMs: Long,
+            alsoBusy: List<String> = emptyList(),
+            block: suspend () -> String
+        ) {
+            if (isBusy(id)) return
+            val keys = listOf(id) + alsoBusy
+            keys.forEach { busyTools[it] = true }
+            status = getString(R.string.silco_tool_running, getString(titleRes))
             scope.launch {
                 try {
-                    status = withContext(Dispatchers.IO) {
-                        // Overall cap (Psiphon legitimately waits up to ~3 min):
-                        // no action may leave the screen busy/testing forever.
-                        kotlinx.coroutines.withTimeoutOrNull(240_000L) {
-                            runCatching { block() }.getOrElse { getString(R.string.silco_error_detail, it.message) }
-                        } ?: getString(R.string.silco_error_detail, "timeout")
-                    }
+                    val result = withTimeoutOrNull(timeoutMs) {
+                        withContext(Dispatchers.IO) {
+                            runCatching { block() }.getOrElse { e ->
+                                // A timeout must stay a timeout, not become
+                                // a generic error string.
+                                if (e is CancellationException) throw e
+                                LogUtil.e(AppConfig.TAG, "SilcoExtras tool $id failed", e)
+                                getString(
+                                    R.string.silco_error_detail,
+                                    e.message ?: e.javaClass.simpleName
+                                )
+                            }
+                        }
+                    } ?: getString(R.string.silco_tool_timeout, getString(titleRes))
+                    results[id] = result
+                    status = result
                 } finally {
-                    busy.value = false
+                    keys.forEach { busyTools[it] = false }
                 }
             }
         }
 
-        Scaffold(topBar = { AppTopBar(title = stringResource(when (section) { SECTION_WARP -> R.string.silco_warp_title; SECTION_PSIPHON -> R.string.silco_psiphon_title; SECTION_EMERGENCY -> R.string.silco_emergency_title; else -> R.string.silco_extras_title }), onBackClick = { finish() }) }) { pad ->
-            Column(
-                Modifier.fillMaxSize().padding(pad).padding(16.dp)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                if (section == SECTION_TOOLS) {
-    GlassCard {
-                        Text(stringResource(R.string.silco_auto_title), style = MaterialTheme.typography.titleMedium)
-                        Text(stringResource(R.string.silco_auto_desc))
-                        Button(onClick = {
-                            status = getString(R.string.silco_auto_fetching)
-                            run { autoConnect { startVpn() } }
-                        }, enabled = !busy.value, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.silco_auto_connect))
+        Scaffold(
+            topBar = {
+                AppTopBar(
+                    title = stringResource(
+                        when (section) {
+                            SECTION_WARP -> R.string.silco_warp_title
+                            SECTION_PSIPHON -> R.string.silco_psiphon_title
+                            SECTION_CDN -> R.string.silco_cdn_title
+                            else -> R.string.silco_extras_title
                         }
-                    }
-                }
-                if (section == SECTION_WARP) {
-    GlassCard {
-                        Text(stringResource(R.string.silco_warp_title), style = MaterialTheme.typography.titleMedium)
-                        Text(stringResource(R.string.silco_warp_desc))
-                        Button(onClick = { run { SilcoConnect.connectWarp(this@SilcoExtrasActivity) { startVpn() } } },
-                            enabled = !busy.value, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.silco_warp_connect))
-                        }
-                        OutlinedButton(onClick = {
-                            SilcoConnect.disconnectWarp(this@SilcoExtrasActivity)
-                            status = getString(R.string.silco_psiphon_disconnected_msg)
-                        }, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.silco_disconnect))
-                        }
-                    }
-                    WarpSettingsSection { status = it }
-                }
-                if (section == SECTION_PSIPHON) {
-    GlassCard {
-                        Text(stringResource(R.string.silco_psiphon_title), style = MaterialTheme.typography.titleMedium)
-                        Text(stringResource(R.string.silco_psiphon_desc))
-                        val psiState by PsiphonManager.state.collectAsState()
-                        val silcoStatus by SilcoConnect.status.collectAsState()
-                        Text(when {
-                            // Only the proof-gated SilcoConnect claim counts as
-                            // connected; a bare Psiphon tunnel carries no
-                            // device traffic until the VPN core is proven.
-                            silcoStatus.lane == SilcoConnect.Lane.PSIPHON && silcoStatus.connected ->
-                                stringResource(R.string.silco_psiphon_connected)
-                            psiState is PsiphonManager.State.Connected ->
-                                stringResource(R.string.silco_psiphon_connecting)
-                            psiState == PsiphonManager.State.Connecting -> stringResource(R.string.silco_psiphon_connecting)
-                            else -> stringResource(R.string.silco_psiphon_disconnected)
-                        })
-                        Button(onClick = {
-                            status = getString(R.string.silco_psiphon_connecting)
-                            run { SilcoConnect.connectPsiphon(this@SilcoExtrasActivity) { startVpn() } }
-                        }, enabled = !busy.value, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.silco_psiphon_connect))
-                        }
-                        OutlinedButton(onClick = {
-                            SilcoConnect.disconnectPsiphon(this@SilcoExtrasActivity)
-                            status = getString(R.string.silco_psiphon_disconnected_msg)
-                        }, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.silco_disconnect))
-                        }
-                    }
-                    PsiphonSettingsSection()
-                }
-                if (section == SECTION_TOOLS) {
-    GlassCard {
-                        Text(stringResource(R.string.silco_tools_title), style = MaterialTheme.typography.titleMedium)
-                        OutlinedButton(onClick = { run { ipInfo() } }, enabled = !busy.value,
-                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_ip)) }
-                        OutlinedButton(onClick = { run { speedTest() } }, enabled = !busy.value,
-                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_speed)) }
-                        OutlinedButton(onClick = { run { manualPing() } }, enabled = !busy.value,
-                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_ping)) }
-                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                            Text(stringResource(R.string.silco_auto_open))
-                            Switch(checked = autoOpen, onCheckedChange = {
-                                autoOpen = it; MmkvManager.encodeSettings(KEY_AUTO_OPEN, it)
-                            })
-                        }
-                        Text(stringResource(R.string.silco_delay_settings) + ": ${pingTimeout}ms × $pingSamples")
-                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                            OutlinedButton(onClick = {
-                                pingTimeout = when (pingTimeout) { 600 -> 1200; 1200 -> 2000; 2000 -> 3000; else -> 600 }
-                                MmkvManager.encodeSettings(KEY_PING_TIMEOUT, pingTimeout)
-                            }) { Text(stringResource(R.string.silco_delay_timeout)) }
-                            OutlinedButton(onClick = {
-                                pingSamples = if (pingSamples >= 3) 1 else pingSamples + 1
-                                MmkvManager.encodeSettings(KEY_PING_SAMPLES, pingSamples)
-                            }) { Text(stringResource(R.string.silco_delay_samples)) }
-                        }
-                        OutlinedButton(onClick = { run { lastConnection { startVpn() } } }, enabled = !busy.value,
-                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_last)) }
-                        OutlinedButton(onClick = { run { ipScanner() } }, enabled = !busy.value,
-                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_ipscan)) }
-                        OutlinedButton(onClick = { run { dnsLatency() } }, enabled = !busy.value,
-                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_dns)) }
-                        OutlinedTextField(value = toolInput, onValueChange = { toolInput = it },
-                            label = { Text(stringResource(R.string.silco_tool_input)) },
-                            modifier = Modifier.fillMaxWidth())
-                        OutlinedButton(onClick = { run { base64Tool(toolInput, true) } }, enabled = !busy.value,
-                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_b64enc)) }
-                        OutlinedButton(onClick = { run { base64Tool(toolInput, false) } }, enabled = !busy.value,
-                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_b64dec)) }
-                        OutlinedButton(onClick = {
-                            qrBitmap = runCatching { QRCodeDecoder.createQRCode(toolInput, 512) }.getOrNull()
-                            status = if (qrBitmap != null) getString(R.string.silco_qr_created) else getString(R.string.silco_text_empty)
-                        }, enabled = !busy.value, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.silco_tool_qr))
-                        }
-                        qrBitmap?.let { Image(it.asImageBitmap(), null, Modifier.size(220.dp)) }
-                        OutlinedButton(onClick = { run { portCheck(toolInput) } }, enabled = !busy.value,
-                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_port)) }
-                        OutlinedButton(onClick = { run { domainCheck() } }, enabled = !busy.value,
-                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_domain)) }
-                        OutlinedButton(onClick = { run { hostFinder() } }, enabled = !busy.value,
-                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_host)) }
-                        OutlinedButton(onClick = { run { leakTest() } }, enabled = !busy.value,
-                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_leak)) }
-                        OutlinedButton(onClick = { run { vlessModifier(toolInput) } }, enabled = !busy.value,
-                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_vlessmod)) }
-                        OutlinedButton(onClick = { run { extractConfigs(toolInput) } }, enabled = !busy.value,
-                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_extract)) }
-                        OutlinedButton(onClick = { run { downloadFile(toolInput) } }, enabled = !busy.value,
-                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_download)) }
-                        OutlinedButton(onClick = { run { locationFinder(toolInput) } }, enabled = !busy.value,
-                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_location)) }
-                        OutlinedButton(onClick = { run { selfTest() } }, enabled = !busy.value,
-                            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.silco_tool_selftest)) }
-                        OutlinedButton(onClick = {
-                            startActivity(Intent(this@SilcoExtrasActivity, LogcatActivity::class.java))
-                        }, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.silco_logs_open))
-                        }
-                    }
-                }
-                if (section == SECTION_EMERGENCY) {
-                    GlassCard {
-                        Text(stringResource(R.string.silco_emergency_title), style = MaterialTheme.typography.titleMedium)
-                        Text(stringResource(R.string.silco_emergency_desc))
-                        Text(stringResource(R.string.silco_emergency_count, emergencyCount))
-                        Button(onClick = {
-                            status = getString(R.string.silco_emergency_fetching)
-                            run { SilcoConnect.syncEmergency(this@SilcoExtrasActivity) }
-                        }, enabled = !busy.value, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.silco_emergency_sync))
-                        }
-                        OutlinedButton(onClick = {
-                            startActivity(Intent(this@SilcoExtrasActivity, LogcatActivity::class.java))
-                        }, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.silco_logs_open))
-                        }
-                    }
-                }
+                    ),
+                    onBackClick = { finish() }
+                )
+            }
+        ) { pad ->
+            Column(Modifier.fillMaxSize().padding(pad)) {
+                // Latest status, pinned at the top so it is always visible.
                 if (status.isNotEmpty()) {
-                    GlassCard { Text(status) }
+                    Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+                        GlassCard {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (busyTools.values.any { it }) {
+                                    CircularProgressIndicator(
+                                        Modifier.size(18.dp), strokeWidth = 2.dp
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                }
+                                // Capped: a long result stays inline under its
+                                // tool (full text + copy); the pinned bar must
+                                // never swallow the screen on a small phone.
+                                SelectionContainer(Modifier.weight(1f)) {
+                                    Text(
+                                        status,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                TextButton(onClick = { status = "" }) {
+                                    Text(stringResource(R.string.action_close))
+                                }
+                            }
+                        }
+                    }
+                }
+                val scrollState = rememberScrollState()
+                Column(
+                    Modifier.weight(1f).fillMaxWidth()
+                        .verticalScrollbar(scrollState)
+                        .verticalScroll(scrollState)
+                        .padding(bottom = 16.dp)
+                ) {
+                    when (section) {
+                        SECTION_WARP -> {
+                            val silcoStatus by SilcoConnect.status.collectAsState()
+                            Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                GlassCard {
+                                    Text(
+                                        stringResource(R.string.silco_warp_title),
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    Text(stringResource(R.string.silco_warp_desc))
+                                    Spacer(Modifier.height(8.dp))
+                                    Button(
+                                        onClick = {
+                                            requestConnectOnMain(SilcoConnect.Lane.WARP)
+                                        },
+                                        // Another lane connecting owns main;
+                                        // this lane connecting just navigates there.
+                                        enabled = !(silcoStatus.connecting &&
+                                            silcoStatus.lane != SilcoConnect.Lane.WARP),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        if (silcoStatus.connecting &&
+                                            silcoStatus.lane == SilcoConnect.Lane.WARP
+                                        ) {
+                                            CircularProgressIndicator(
+                                                Modifier.size(16.dp), strokeWidth = 2.dp
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(stringResource(R.string.silco_tool_running_short))
+                                        } else {
+                                            Text(stringResource(R.string.silco_warp_connect))
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            SilcoConnect.disconnectWarp(this@SilcoExtrasActivity)
+                                            val msg = getString(R.string.silco_psiphon_disconnected_msg)
+                                            results["warp"] = msg
+                                            status = msg
+                                        },
+                                        // While connecting the attempt is owned
+                                        // by MainActivity; cancel it there (FAB),
+                                        // so a settings disconnect cannot strand
+                                        // a half-dead attempt behind the guard.
+                                        enabled = !silcoStatus.connecting &&
+                                            silcoStatus.lane != SilcoConnect.Lane.PSIPHON,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text(stringResource(R.string.silco_disconnect)) }
+                                    ResultBox(results["warp"]) {
+                                        status = getString(R.string.silco_tool_copied)
+                                    }
+                                }
+                            }
+                            Box(Modifier.padding(horizontal = 16.dp)) {
+                                WarpSettingsSection { status = it }
+                            }
+                        }
+
+                        SECTION_PSIPHON -> {
+                            Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                GlassCard {
+                                    Text(
+                                        stringResource(R.string.silco_psiphon_title),
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    Text(stringResource(R.string.silco_psiphon_desc))
+                                    val psiState by PsiphonManager.state.collectAsState()
+                                    val silcoStatus by SilcoConnect.status.collectAsState()
+                                    Text(
+                                        when {
+                                            // Only the proof-gated SilcoConnect claim counts as
+                                            // connected; a bare Psiphon tunnel carries no
+                                            // device traffic until the VPN core is proven.
+                                            silcoStatus.lane == SilcoConnect.Lane.PSIPHON && silcoStatus.connected ->
+                                                stringResource(R.string.silco_psiphon_connected)
+                                            silcoStatus.lane == SilcoConnect.Lane.PSIPHON && silcoStatus.connecting ->
+                                                // Wild Mode attempt counter rides
+                                                // in the status message.
+                                                silcoStatus.message.ifBlank {
+                                                    stringResource(R.string.silco_psiphon_connecting)
+                                                }
+                                            psiState is PsiphonManager.State.Connected ->
+                                                stringResource(R.string.silco_psiphon_connecting)
+                                            psiState is PsiphonManager.State.Connecting ->
+                                                stringResource(R.string.silco_psiphon_connecting)
+                                            else -> stringResource(R.string.silco_psiphon_disconnected)
+                                        }
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Button(
+                                        onClick = {
+                                            requestConnectOnMain(SilcoConnect.Lane.PSIPHON)
+                                        },
+                                        // Another lane connecting owns main;
+                                        // this lane connecting just navigates there.
+                                        enabled = !(silcoStatus.connecting &&
+                                            silcoStatus.lane != SilcoConnect.Lane.PSIPHON),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        if (silcoStatus.connecting &&
+                                            silcoStatus.lane == SilcoConnect.Lane.PSIPHON
+                                        ) {
+                                            CircularProgressIndicator(
+                                                Modifier.size(16.dp), strokeWidth = 2.dp
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(stringResource(R.string.silco_tool_running_short))
+                                        } else {
+                                            Text(stringResource(R.string.silco_psiphon_connect))
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            SilcoConnect.disconnectPsiphon(this@SilcoExtrasActivity)
+                                            val msg = getString(R.string.silco_psiphon_disconnected_msg)
+                                            results["psiphon"] = msg
+                                            status = msg
+                                        },
+                                        // While connecting the attempt is owned
+                                        // by MainActivity; cancel it there (FAB),
+                                        // so a settings disconnect cannot strand
+                                        // a half-dead attempt behind the guard.
+                                        enabled = !silcoStatus.connecting &&
+                                            silcoStatus.lane != SilcoConnect.Lane.WARP,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text(stringResource(R.string.silco_disconnect)) }
+                                    ResultBox(results["psiphon"]) {
+                                        status = getString(R.string.silco_tool_copied)
+                                    }
+                                }
+                            }
+                            Box(Modifier.padding(horizontal = 16.dp)) {
+                                PsiphonSettingsSection()
+                            }
+                        }
+
+                        SECTION_CDN -> {
+                            SilcoCdnSection(
+                                onStatus = { status = it },
+                                onOpenPsiphon = {
+                                    startActivity(
+                                        Intent(
+                                            this@SilcoExtrasActivity,
+                                            SilcoExtrasActivity::class.java
+                                        ).putExtra(EXTRA_SECTION, SECTION_PSIPHON)
+                                    )
+                                }
+                            )
+                        }
+
+                        // No Emergency section: the drawer item syncs and
+                        // shows the Emergency tab in the config list directly.
+                        else -> {
+                            // ── Connection ───────────────────────────────
+                            ToolGroup(
+                                title = stringResource(R.string.silco_tools_section_connection),
+                                iconRes = R.drawable.ic_flash_on_24dp,
+                                expanded = connectionExpanded,
+                                busy = listOf("auto", "ip", "speed", "ping", "last").any { isBusy(it) },
+                                onExpandedChange = { connectionExpanded = it }
+                            ) {
+                                ToolItem(
+                                    title = stringResource(R.string.silco_auto_title),
+                                    iconRes = R.drawable.ic_flash_on_24dp,
+                                    desc = stringResource(R.string.silco_auto_desc),
+                                    buttonText = stringResource(R.string.silco_auto_connect),
+                                    busy = isBusy("auto"),
+                                    result = results["auto"],
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = {
+                                        runTool(
+                                            "auto", R.string.silco_auto_title, 240_000,
+                                            alsoBusy = listOf("last")
+                                        ) { autoConnect { startVpn() } }
+                                    }
+                                )
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_ip),
+                                    iconRes = R.drawable.ic_globe_24dp,
+                                    desc = stringResource(R.string.silco_tool_ip_desc),
+                                    buttonText = stringResource(R.string.silco_tool_run),
+                                    busy = isBusy("ip"),
+                                    result = results["ip"],
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = { runTool("ip", R.string.silco_tool_ip, 20_000) { ipInfo() } }
+                                )
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_speed),
+                                    iconRes = R.drawable.ic_stopwatch_24dp,
+                                    desc = stringResource(R.string.silco_tool_speed_desc),
+                                    buttonText = stringResource(R.string.silco_tool_run),
+                                    busy = isBusy("speed"),
+                                    result = results["speed"],
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = {
+                                        runTool("speed", R.string.silco_tool_speed, 35_000) { speedTest() }
+                                    }
+                                )
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_ping),
+                                    iconRes = R.drawable.ic_refresh_24dp,
+                                    desc = stringResource(R.string.silco_tool_ping_desc),
+                                    buttonText = stringResource(R.string.silco_tool_run),
+                                    busy = isBusy("ping"),
+                                    result = results["ping"],
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = {
+                                        runTool(
+                                            "ping", R.string.silco_tool_ping,
+                                            pingTimeout.toLong() * pingSamples + 10_000
+                                        ) { manualPing() }
+                                    }
+                                )
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_last),
+                                    iconRes = R.drawable.ic_restore_24dp,
+                                    desc = stringResource(R.string.silco_tool_last_desc),
+                                    buttonText = stringResource(R.string.silco_tool_run),
+                                    busy = isBusy("last"),
+                                    result = results["last"],
+                                    divider = false,
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = {
+                                        runTool(
+                                            "last", R.string.silco_tool_last, 60_000,
+                                            alsoBusy = listOf("auto")
+                                        ) { lastConnection { startVpn() } }
+                                    }
+                                )
+                                SettingsSwitchItem(
+                                    title = stringResource(R.string.silco_auto_open),
+                                    summary = stringResource(R.string.silco_auto_open_desc),
+                                    checked = autoOpen,
+                                    onCheckedChange = {
+                                        autoOpen = it
+                                        MmkvManager.encodeSettings(KEY_AUTO_OPEN, it)
+                                    }
+                                )
+                                HorizontalDivider(
+                                    Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                )
+                                Text(
+                                    stringResource(R.string.silco_delay_settings),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.fillMaxWidth()
+                                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
+                                )
+                                Text(
+                                    stringResource(R.string.silco_delay_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 2.dp)
+                                )
+                                // Full-width rows with the current value as the
+                                // summary; tapping opens a picker, like Settings.
+                                SettingsListItem(
+                                    title = stringResource(R.string.silco_delay_timeout),
+                                    entries = TIMEOUT_OPTIONS.map { stringResource(R.string.silco_tool_ms, it) },
+                                    values = TIMEOUT_OPTIONS.map { it.toString() },
+                                    selectedValue = pingTimeout.toString(),
+                                    onSelected = { value ->
+                                        value.toIntOrNull()?.let {
+                                            pingTimeout = it
+                                            MmkvManager.encodeSettings(KEY_PING_TIMEOUT, it)
+                                        }
+                                    }
+                                )
+                                SettingsListItem(
+                                    title = stringResource(R.string.silco_delay_samples),
+                                    entries = listOf("1", "2", "3"),
+                                    values = listOf("1", "2", "3"),
+                                    selectedValue = pingSamples.toString(),
+                                    onSelected = { value ->
+                                        value.toIntOrNull()?.let {
+                                            pingSamples = it.coerceIn(1, 3)
+                                            MmkvManager.encodeSettings(KEY_PING_SAMPLES, pingSamples)
+                                        }
+                                    }
+                                )
+                            }
+                            // ── Network ──────────────────────────────────
+                            ToolGroup(
+                                title = stringResource(R.string.silco_tools_section_network),
+                                iconRes = R.drawable.ic_globe_24dp,
+                                expanded = networkExpanded,
+                                busy = listOf("ipscan", "dns", "port", "domain", "host", "location", "download").any { isBusy(it) },
+                                onExpandedChange = { networkExpanded = it }
+                            ) {
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_ipscan),
+                                    iconRes = R.drawable.ic_scan_24dp,
+                                    desc = stringResource(R.string.silco_tool_ipscan_desc),
+                                    buttonText = stringResource(R.string.silco_tool_run),
+                                    busy = isBusy("ipscan"),
+                                    result = results["ipscan"],
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = {
+                                        runTool("ipscan", R.string.silco_tool_ipscan, 15_000) { ipScanner() }
+                                    }
+                                )
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_dns),
+                                    iconRes = R.drawable.ic_routing_24dp,
+                                    desc = stringResource(R.string.silco_tool_dns_desc),
+                                    buttonText = stringResource(R.string.silco_tool_run),
+                                    busy = isBusy("dns"),
+                                    result = results["dns"],
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = {
+                                        runTool("dns", R.string.silco_tool_dns, 15_000) { dnsLatency() }
+                                    }
+                                )
+                                SilcoDnsScannerSection { status = it }
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_port),
+                                    iconRes = R.drawable.ic_lock_24dp,
+                                    desc = stringResource(R.string.silco_tool_port_desc),
+                                    buttonText = stringResource(R.string.silco_tool_run),
+                                    busy = isBusy("port"),
+                                    result = results["port"],
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = {
+                                        runTool("port", R.string.silco_tool_port, 20_000) {
+                                            portCheck(portInput)
+                                        }
+                                    },
+                                    inputContent = {
+                                        ToolInputField(
+                                            value = portInput, onValueChange = { portInput = it },
+                                            labelRes = R.string.silco_tool_port_input, enabled = !isBusy("port"),
+                                        )
+                                    }
+                                )
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_domain),
+                                    iconRes = R.drawable.ic_search_24dp,
+                                    desc = stringResource(R.string.silco_tool_domain_desc),
+                                    buttonText = stringResource(R.string.silco_tool_run),
+                                    busy = isBusy("domain"),
+                                    result = results["domain"],
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = {
+                                        runTool("domain", R.string.silco_tool_domain, 20_000) {
+                                            domainCheck(domainInput)
+                                        }
+                                    },
+                                    inputContent = {
+                                        ToolInputField(
+                                            value = domainInput, onValueChange = { domainInput = it },
+                                            labelRes = R.string.silco_tool_domain_input, enabled = !isBusy("domain"),
+                                        )
+                                    }
+                                )
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_host),
+                                    iconRes = R.drawable.ic_shield_24dp,
+                                    desc = stringResource(R.string.silco_tool_host_desc),
+                                    buttonText = stringResource(R.string.silco_tool_run),
+                                    busy = isBusy("host"),
+                                    result = results["host"],
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = {
+                                        runTool("host", R.string.silco_tool_host, 20_000) {
+                                            hostFinder(hostInput)
+                                        }
+                                    },
+                                    inputContent = {
+                                        ToolInputField(
+                                            value = hostInput, onValueChange = { hostInput = it },
+                                            labelRes = R.string.silco_tool_host_input, enabled = !isBusy("host"),
+                                        )
+                                    }
+                                )
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_location),
+                                    iconRes = R.drawable.ic_globe_24dp,
+                                    desc = stringResource(R.string.silco_tool_location_desc),
+                                    buttonText = stringResource(R.string.silco_tool_run),
+                                    busy = isBusy("location"),
+                                    result = results["location"],
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = {
+                                        runTool("location", R.string.silco_tool_location, 20_000) {
+                                            locationFinder(locationInput)
+                                        }
+                                    },
+                                    inputContent = {
+                                        ToolInputField(
+                                            value = locationInput, onValueChange = { locationInput = it },
+                                            labelRes = R.string.silco_tool_location_input, enabled = !isBusy("location"),
+                                        )
+                                    }
+                                )
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_download),
+                                    iconRes = R.drawable.ic_cloud_download_24dp,
+                                    desc = stringResource(R.string.silco_tool_download_desc),
+                                    buttonText = stringResource(R.string.silco_tool_run),
+                                    busy = isBusy("download"),
+                                    result = results["download"],
+                                    divider = false,
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = {
+                                        runTool("download", R.string.silco_tool_download, 310_000) {
+                                            downloadFile(downloadInput)
+                                        }
+                                    },
+                                    inputContent = {
+                                        ToolInputField(
+                                            value = downloadInput, onValueChange = { downloadInput = it },
+                                            labelRes = R.string.silco_tool_download_input, enabled = !isBusy("download"),
+                                        )
+                                    }
+                                )
+                            }
+
+                            // ── Text & QR ────────────────────────────────
+                            ToolGroup(
+                                title = stringResource(R.string.silco_tools_section_text_qr),
+                                iconRes = R.drawable.ic_qu_scan_24dp,
+                                expanded = textExpanded,
+                                busy = listOf("b64enc", "b64dec", "qr").any { isBusy(it) },
+                                onExpandedChange = { textExpanded = it }
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                    ToolInputField(
+                                        value = textInput,
+                                        onValueChange = { textInput = it; qrBitmap = null },
+                                        labelRes = R.string.silco_tool_text_input,
+                                        enabled = !isBusy("b64enc") && !isBusy("b64dec") && !isBusy("qr"),
+                                        singleLine = false, minLines = 2, maxLines = 6,
+                                        keyboardType = KeyboardType.Text
+                                    )
+                                }
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_b64enc),
+                                    iconRes = R.drawable.ic_lock_24dp,
+                                    desc = stringResource(R.string.silco_tool_b64enc_desc),
+                                    buttonText = stringResource(R.string.silco_tool_run),
+                                    busy = isBusy("b64enc"),
+                                    result = results["b64enc"],
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = {
+                                        runTool("b64enc", R.string.silco_tool_b64enc, 10_000) {
+                                            base64Tool(textInput, true)
+                                        }
+                                    }
+                                )
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_b64dec),
+                                    iconRes = R.drawable.ic_privacy_24dp,
+                                    desc = stringResource(R.string.silco_tool_b64dec_desc),
+                                    buttonText = stringResource(R.string.silco_tool_run),
+                                    busy = isBusy("b64dec"),
+                                    result = results["b64dec"],
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = {
+                                        runTool("b64dec", R.string.silco_tool_b64dec, 10_000) {
+                                            base64Tool(textInput, false)
+                                        }
+                                    }
+                                )
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_qr),
+                                    iconRes = R.drawable.ic_qu_scan_24dp,
+                                    desc = stringResource(R.string.silco_tool_qr_desc),
+                                    buttonText = stringResource(R.string.silco_tool_run),
+                                    busy = isBusy("qr"),
+                                    result = results["qr"],
+                                    divider = false,
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = {
+                                        runTool("qr", R.string.silco_tool_qr, 15_000) {
+                                            makeQr(textInput) { qrBitmap = it }
+                                        }
+                                    },
+                                    extraContent = {
+                                        qrBitmap?.let { bitmap ->
+                                            Box(
+                                                Modifier.fillMaxWidth().padding(top = 10.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Image(
+                                                    bitmap.asImageBitmap(),
+                                                    contentDescription = stringResource(R.string.silco_tool_qr),
+                                                    modifier = Modifier.size(220.dp)
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .background(Color.White)
+                                                        .padding(8.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+
+                            // ── Config ───────────────────────────────────
+                            ToolGroup(
+                                title = stringResource(R.string.silco_tools_section_config),
+                                iconRes = R.drawable.ic_settings_24dp,
+                                expanded = configExpanded,
+                                busy = listOf("vlessmod", "extract").any { isBusy(it) },
+                                onExpandedChange = { configExpanded = it }
+                            ) {
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_vlessmod),
+                                    iconRes = R.drawable.ic_edit_24dp,
+                                    desc = stringResource(R.string.silco_tool_vlessmod_desc),
+                                    buttonText = stringResource(R.string.silco_tool_run),
+                                    busy = isBusy("vlessmod"),
+                                    result = results["vlessmod"],
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = {
+                                        runTool("vlessmod", R.string.silco_tool_vlessmod, 10_000) {
+                                            vlessModifier(vlessInput)
+                                        }
+                                    },
+                                    inputContent = {
+                                        ToolInputField(
+                                            value = vlessInput, onValueChange = { vlessInput = it },
+                                            labelRes = R.string.silco_tool_vless_input, enabled = !isBusy("vlessmod"),
+                                            singleLine = false, minLines = 3, maxLines = 8, keyboardType = KeyboardType.Ascii,
+                                        )
+                                    }
+                                )
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_extract),
+                                    iconRes = R.drawable.ic_description_24dp,
+                                    desc = stringResource(R.string.silco_tool_extract_desc),
+                                    buttonText = stringResource(R.string.silco_tool_run),
+                                    busy = isBusy("extract"),
+                                    result = results["extract"],
+                                    divider = false,
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = {
+                                        runTool("extract", R.string.silco_tool_extract, 30_000) {
+                                            extractConfigs(extractInput)
+                                        }
+                                    },
+                                    inputContent = {
+                                        ToolInputField(
+                                            value = extractInput, onValueChange = { extractInput = it },
+                                            labelRes = R.string.silco_tool_extract_input, enabled = !isBusy("extract"),
+                                            singleLine = false, minLines = 3, maxLines = 8, keyboardType = KeyboardType.Ascii,
+                                        )
+                                    }
+                                )
+                            }
+
+                            // ── Diagnostics ──────────────────────────────
+                            ToolGroup(
+                                title = stringResource(R.string.silco_tools_section_diagnostics),
+                                iconRes = R.drawable.ic_shield_24dp,
+                                expanded = diagnosticsExpanded,
+                                busy = listOf("leak", "selftest").any { isBusy(it) },
+                                onExpandedChange = { diagnosticsExpanded = it }
+                            ) {
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_leak),
+                                    iconRes = R.drawable.ic_shield_24dp,
+                                    desc = stringResource(R.string.silco_tool_leak_desc),
+                                    buttonText = stringResource(R.string.silco_tool_run),
+                                    busy = isBusy("leak"),
+                                    result = results["leak"],
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = {
+                                        runTool("leak", R.string.silco_tool_leak, 25_000) { leakTest() }
+                                    }
+                                )
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_selftest),
+                                    iconRes = R.drawable.ic_check_update_24dp,
+                                    desc = stringResource(R.string.silco_tool_selftest_desc),
+                                    buttonText = stringResource(R.string.silco_tool_run),
+                                    busy = isBusy("selftest"),
+                                    result = results["selftest"],
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = {
+                                        runTool("selftest", R.string.silco_tool_selftest, 20_000) {
+                                            selfTest()
+                                        }
+                                    }
+                                )
+                                ToolItem(
+                                    title = stringResource(R.string.silco_logs_open),
+                                    iconRes = R.drawable.ic_logcat_24dp,
+                                    desc = stringResource(R.string.silco_tool_logs_desc),
+                                    buttonText = stringResource(R.string.silco_tool_open),
+                                    busy = false,
+                                    result = null,
+                                    divider = false,
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = {
+                                        startActivity(
+                                            Intent(this@SilcoExtrasActivity, LogcatActivity::class.java)
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -283,13 +894,272 @@ class SilcoExtrasActivity : BaseComponentActivity() {
 
     @Composable
     private fun GlassCard(content: @Composable () -> Unit) {
+        // surface == background in both schemes, so the card needs its own
+        // container tone plus a border or it is invisible in light and dark.
         Column(
             Modifier.fillMaxWidth().padding(bottom = 12.dp)
                 .clip(RoundedCornerShape(20.dp))
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
-                .padding(16.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .border(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    RoundedCornerShape(20.dp)
+                )
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) { content() }
     }
+
+    /**
+     * One collapsible tool group as its own card, Settings-style but clearly
+     * separated: icon chip + bold header, animated expand, and a spinner in
+     * the header while any tool inside runs (visible even when collapsed).
+     */
+    @Composable
+    private fun ToolGroup(
+        title: String,
+        iconRes: Int,
+        expanded: Boolean,
+        busy: Boolean,
+        onExpandedChange: (Boolean) -> Unit,
+        content: @Composable () -> Unit
+    ) {
+        val chevron by animateFloatAsState(
+            if (expanded) 180f else 0f, label = "toolGroupChevron"
+        )
+        Column(
+            Modifier.fillMaxWidth()
+                .padding(start = 12.dp, end = 12.dp, top = 12.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .border(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    RoundedCornerShape(20.dp)
+                )
+        ) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .clickable { onExpandedChange(!expanded) }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painterResource(iconRes),
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                if (busy) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Icon(
+                    painterResource(R.drawable.ic_expand_more_24dp),
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp).rotate(chevron),
+                    tint = MaterialTheme.colorScheme.secondary
+                )
+            }
+            AnimatedVisibility(expanded) {
+                Column(Modifier.padding(bottom = 8.dp)) { content() }
+            }
+        }
+    }
+
+    /**
+     * Shared tool input: never autocorrects or capitalises (configs, hosts
+     * and Base64 must reach the tool exactly as pasted), locked while its
+     * tool runs, with a clear action on single-line fields.
+     */
+    @Composable
+    private fun ToolInputField(
+        value: String,
+        onValueChange: (String) -> Unit,
+        labelRes: Int,
+        enabled: Boolean,
+        singleLine: Boolean = true,
+        minLines: Int = 1,
+        maxLines: Int = 1,
+        keyboardType: KeyboardType = KeyboardType.Uri
+    ) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = { Text(stringResource(labelRes)) },
+            enabled = enabled,
+            singleLine = singleLine,
+            minLines = minLines,
+            maxLines = maxLines,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = keyboardType,
+                autoCorrectEnabled = false,
+                capitalization = KeyboardCapitalization.None
+            ),
+            trailingIcon = if (singleLine && value.isNotEmpty()) {
+                {
+                    IconButton(onClick = { onValueChange("") }, enabled = enabled) {
+                        Icon(
+                            painterResource(R.drawable.ic_delete_24dp),
+                            contentDescription = stringResource(R.string.action_clear),
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else null,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+
+    /** Inline result under a tool: selectable, capped height, copy action. */
+    @Composable
+    private fun ResultBox(result: String?, onCopy: () -> Unit) {
+        if (result.isNullOrEmpty()) return
+        val clipboard = LocalClipboardManager.current
+        Column(
+            Modifier.fillMaxWidth().padding(top = 10.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 2.dp)
+        ) {
+            // Capped + scrollable: a long config/IP list must not stretch the
+            // page (or the composition) without bound on a small phone; the
+            // copy action always copies the full result.
+            SelectionContainer {
+                Text(
+                    result,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.heightIn(max = 240.dp)
+                        .verticalScroll(rememberScrollState())
+                )
+            }
+            TextButton(
+                onClick = {
+                    clipboard.setText(AnnotatedString(result))
+                    onCopy()
+                },
+                modifier = Modifier.align(Alignment.End)
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_copy),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.silco_tool_copy))
+            }
+        }
+    }
+
+    @Composable
+    private fun RunButton(
+        busy: Boolean,
+        buttonText: String,
+        onRun: () -> Unit,
+        modifier: Modifier = Modifier
+    ) {
+        OutlinedButton(onClick = onRun, enabled = !busy, modifier = modifier) {
+            if (busy) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+            }
+            // One line: the longer busy label must not wrap the button taller
+            // and squeeze the title beside it on a narrow screen.
+            Text(
+                if (busy) stringResource(R.string.silco_tool_running_short) else buttonText,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+
+    /**
+     * One tool row, settings-style: icon chip + title with its own Run
+     * button (spinner only on this tool while it runs), description full
+     * width underneath so it is never squeezed or clipped, optional input
+     * above a full-width Run button, and the result inline underneath.
+     */
+    @Composable
+    private fun ToolItem(
+        title: String,
+        iconRes: Int,
+        desc: String?,
+        buttonText: String,
+        busy: Boolean,
+        result: String?,
+        onCopy: () -> Unit,
+        onRun: () -> Unit,
+        divider: Boolean = true,
+        inputContent: (@Composable () -> Unit)? = null,
+        extraContent: (@Composable () -> Unit)? = null
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painterResource(iconRes),
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                        tint = MaterialTheme.colorScheme.secondary
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                )
+                if (inputContent == null) {
+                    RunButton(busy, buttonText, onRun)
+                }
+            }
+            if (!desc.isNullOrEmpty()) {
+                Text(
+                    desc,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(start = 52.dp, top = 4.dp)
+                )
+            }
+            if (inputContent != null) {
+                Spacer(Modifier.height(10.dp))
+                inputContent()
+                Spacer(Modifier.height(8.dp))
+                RunButton(busy, buttonText, onRun, Modifier.fillMaxWidth())
+            }
+            ResultBox(result, onCopy)
+            extraContent?.invoke()
+        }
+        if (divider) {
+            HorizontalDivider(
+                Modifier.padding(start = 68.dp, end = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+            )
+        }
+    }
+
+    // ── Connection tools ─────────────────────────────────────────────────
 
     private suspend fun autoConnect(start: () -> Unit): String {
         LogUtil.i(AppConfig.TAG, "SilcoExtras: one-tap auto connect started")
@@ -299,93 +1169,240 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         if (guids.isEmpty()) return getString(R.string.silco_auto_no_emergency)
         // Bounded ping phase: socketConnectTime resolves DNS inside
         // InetSocketAddress with no timeout, so one dead hostname used to
-        // hang the whole test forever ("testing stuck"). Collect whatever
-        // finished by the deadline instead of awaiting every chunk.
-        val results = withContext(Dispatchers.IO) {
-            val deferreds = guids.map { guid ->
-                async {
-                    val p = MmkvManager.decodeServerConfig(guid)
-                    val host = p?.server.orEmpty()
-                    val port = p?.serverPort?.toIntOrNull() ?: 443
-                    val delay = if (host.isBlank()) -1
-                    else {
-                        val timeout = MmkvManager.decodeSettingsInt(KEY_PING_TIMEOUT, 1200)
-                        val samples = MmkvManager.decodeSettingsInt(KEY_PING_SAMPLES, 1).coerceIn(1, 3)
-                        val vals = (1..samples).map { SpeedtestManager.socketConnectTime(host, port, timeout) }.filter { it > 0 }.sorted()
-                        if (vals.isEmpty()) -1 else vals[vals.size / 2]
+        // hang the whole test forever ("testing stuck"). Ping each distinct
+        // endpoint once, at most 32 at a time (400 unbounded sockets/DNS
+        // lookups exhaust file descriptors), in a detached scope: at the
+        // deadline whatever finished is collected and the rest are
+        // cancelled without structured concurrency waiting on a stuck
+        // blocking DNS call. A late finisher only writes its delay value.
+        val timeout = MmkvManager.decodeSettingsInt(KEY_PING_TIMEOUT, 1200).coerceIn(200, 10_000)
+        val samples = MmkvManager.decodeSettingsInt(KEY_PING_SAMPLES, 1).coerceIn(1, 3)
+        val endpoints = LinkedHashMap<Pair<String, Int>, MutableList<String>>()
+        for (guid in guids) {
+            val profile = MmkvManager.decodeServerConfig(guid) ?: continue
+            val host = profile.server.orEmpty().trim()
+            val port = profile.serverPort?.toIntOrNull()
+            if (host.isEmpty() || port == null || port !in 1..65535 ||
+                !SilcoToolLogic.isValidHostOrIp(host)
+            ) continue
+            endpoints.getOrPut(host to port) { mutableListOf() } += guid
+        }
+        if (endpoints.isEmpty()) return getString(R.string.silco_auto_no_answer)
+        val pingScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val gate = Semaphore(32)
+        val deferreds = endpoints.map { (endpoint, endpointGuids) ->
+            pingScope.async {
+                gate.withPermit {
+                    val vals = (1..samples)
+                        .map { tcpMs(endpoint.first, endpoint.second, timeout) }
+                        .filter { it > 0 }.sorted()
+                    val delayMs = if (vals.isEmpty()) -1L else vals[vals.size / 2]
+                    if (delayMs > 0) {
+                        endpointGuids.forEach {
+                            MmkvManager.encodeServerTestDelayMillis(it, delayMs)
+                        }
                     }
-                    if (delay > 0) MmkvManager.encodeServerTestDelayMillis(guid, delay)
-                    guid to delay
+                    endpointGuids.first() to delayMs
                 }
             }
-            val deadline = System.currentTimeMillis() + 45_000
-            while (System.currentTimeMillis() < deadline && deferreds.any { !it.isCompleted }) {
-                kotlinx.coroutines.delay(500)
-            }
-            deferreds.filter { it.isCompleted && !it.isCancelled }
-                .mapNotNull { runCatching { it.await() }.getOrNull() }
         }
+        val deadline = System.currentTimeMillis() + 45_000
+        while (System.currentTimeMillis() < deadline && deferreds.any { !it.isCompleted }) {
+            delay(250)
+        }
+        val results = deferreds.filter { it.isCompleted && !it.isCancelled }
+            .mapNotNull { runCatching { it.await() }.getOrNull() }
+        deferreds.forEach { it.cancel() }
         val candidates = results.filter { it.second > 0 }.sortedBy { it.second }.take(3)
         if (candidates.isEmpty()) return getString(R.string.silco_auto_no_answer)
         // TCP-open is not traffic: claim connected only after the VPN core
         // proves a real request through the chosen server. Fall through to
         // the next candidate when one proves dead.
+        val previousGuid = MmkvManager.getSelectServer()
         for ((guid, _) in candidates) {
             MmkvManager.setSelectServer(guid)
             val corePing = SilcoConnect.startCoreAndProve(this, start, timeoutMs = 30_000)
             if (corePing != null) {
                 MmkvManager.encodeSettings(KEY_LAST_GUID, guid)
                 MmkvManager.encodeSettings(KEY_LAST_PING, corePing)
-                val name = MmkvManager.decodeServerConfig(guid)?.remarks.orEmpty()
+                val profile = MmkvManager.decodeServerConfig(guid)
+                val name = profile?.remarks?.ifBlank { profile.server.orEmpty() }.orEmpty()
                 return getString(R.string.silco_auto_connected, name, corePing)
             }
         }
+        // Total failure must not silently move the user's selection to a
+        // dead candidate.
+        if (!previousGuid.isNullOrBlank()) MmkvManager.setSelectServer(previousGuid)
         return getString(R.string.silco_auto_no_answer)
     }
 
+    /**
+     * TCP connect time, at least 1ms on success: socketConnectTime can
+     * return 0 for a sub-millisecond connect, which every tool here would
+     * otherwise read as failure (they all test `> 0`).
+     */
+    private fun tcpMs(host: String, port: Int, timeoutMs: Int): Long =
+        SpeedtestManager.socketConnectTime(host, port, timeoutMs)
+            .let { if (it == 0L) 1L else it }
 
-    private fun ipInfo(): String {
-        val info = SpeedtestManager.getRemoteIPInfo()
-        return if (info?.ipAddress != null) getString(
-            R.string.silco_ip_info, info.ipAddress,
-            info.country ?: getString(R.string.silco_unknown)
-        ) else getString(R.string.silco_ip_failed)
+    /** Bounded HTTP client for the tools; every call has connect/read/call caps. */
+    private fun httpClient(callTimeoutSec: Long = 15): OkHttpClient =
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(callTimeoutSec, TimeUnit.SECONDS)
+            .build()
+
+    private fun fetchJson(url: String): JSONObject? {
+        val request = Request.Builder().url(url)
+            .header("User-Agent", "SilcoNG")
+            .header("Accept", "application/json")
+            .build()
+        return httpClient().newCall(request).execute().use { res ->
+            if (!res.isSuccessful) null
+            else res.body?.string()?.takeIf { it.isNotBlank() }
+                ?.let { runCatching { JSONObject(it) }.getOrNull() }
+        }
     }
 
+    /**
+     * Real exit IP + location. The core's own IP API (through the local
+     * proxy) is tried first so proxy-only mode is measured correctly; the
+     * direct HTTPS lookup is the fallback and enriches city/ISP.
+     */
+    private fun ipInfo(): String {
+        val remote = runCatching { SpeedtestManager.getRemoteIPInfo() }.getOrNull()
+        val remoteIp = remote?.ipAddress?.takeIf { it.isNotBlank() }
+        if (remoteIp != null) {
+            locationFor(remoteIp)?.let { return it }
+            return getString(
+                R.string.silco_ip_info, remoteIp,
+                remote.country ?: getString(R.string.silco_unknown)
+            )
+        }
+        return locationFor(null) ?: getString(R.string.silco_ip_failed)
+    }
+
+    /** HTTPS location lookup (ipwho.is), parsed into readable lines. */
+    private fun locationFor(ip: String?): String? {
+        // The API takes an IP literal; anything else is not looked up (and
+        // form-encoding would mangle an IPv6 literal's colons).
+        if (!ip.isNullOrBlank() && !SilcoToolLogic.isIpv4(ip) && !SilcoToolLogic.isIpv6(ip)) {
+            return null
+        }
+        val path = ip?.substringBefore('%').orEmpty()
+        val json = fetchJson("https://ipwho.is/$path") ?: return null
+        if (!json.optBoolean("success", false)) return null
+        val unknown = getString(R.string.silco_unknown)
+        val cityRegion = listOf(json.optString("city"), json.optString("region"))
+            .filter { it.isNotBlank() }.joinToString(", ").ifEmpty { unknown }
+        val isp = json.optJSONObject("connection")?.optString("isp")
+            ?.takeIf { it.isNotBlank() } ?: unknown
+        return getString(
+            R.string.silco_location_result,
+            json.optString("ip").ifEmpty { ip ?: unknown },
+            json.optString("country").ifEmpty { unknown },
+            cityRegion,
+            isp
+        )
+    }
+
+    private fun locationFinder(input: String): String {
+        val target = input.trim()
+        if (target.isEmpty()) return locationFor(null) ?: getString(R.string.silco_location_none)
+        // Accept a bare IP/host, or a pasted URL/host:port; validate first.
+        val parsed = SilcoToolLogic.parseHostPorts(target, listOf(443))
+        if (parsed.error != null) {
+            return getString(R.string.silco_tool_invalid_host, target)
+        }
+        // The location API takes IPs, so a hostname is resolved first.
+        val ip = if (SilcoToolLogic.isIpv4(parsed.host) || SilcoToolLogic.isIpv6(parsed.host)) {
+            parsed.host
+        } else {
+            runCatching { InetAddress.getByName(parsed.host).hostAddress }.getOrNull()
+                ?: return getString(R.string.silco_tool_invalid_host, target)
+        }
+        return locationFor(ip) ?: getString(R.string.silco_location_none)
+    }
+
+    /**
+     * Download speed with hard bounds: at most ~8 seconds of reading (or
+     * 10 MB), connect/read/call timeouts, so a dead or trickling link
+     * reports a result or an error instead of hanging forever.
+     */
     private fun speedTest(): String {
-        val url = "https://speed.cloudflare.com/__down?bytes=5000000"
-        val start = System.currentTimeMillis()
+        val request = Request.Builder()
+            .url("https://speed.cloudflare.com/__down?bytes=10000000")
+            .header("User-Agent", "SilcoNG")
+            // Count wire bytes, not transparently decompressed ones.
+            .header("Accept-Encoding", "identity")
+            .build()
+        val client = OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .callTimeout(30, TimeUnit.SECONDS)
+            .build()
+        var start = System.currentTimeMillis()
         var bytes = 0L
-        URL(url).openStream().use { input ->
-            val buf = ByteArray(65536)
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                bytes += n
+        try {
+            client.newCall(request).execute().use { res ->
+                if (!res.isSuccessful) return getString(R.string.silco_http_failed, res.code)
+                val body = res.body ?: return getString(R.string.silco_download_empty)
+                body.byteStream().use { input ->
+                    // Time the transfer itself, not DNS/connect/TLS setup.
+                    start = System.currentTimeMillis()
+                    val buf = ByteArray(65536)
+                    while (System.currentTimeMillis() - start < 8_000) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        bytes += n
+                    }
+                }
             }
+        } catch (e: Exception) {
+            // A link that dies mid-transfer still measured something;
+            // report the partial rate instead of a bare error.
+            if (bytes <= 0) throw e
+            LogUtil.w(AppConfig.TAG, "SilcoExtras speed test partial: ${e.message}")
         }
         val secs = (System.currentTimeMillis() - start) / 1000.0
-        val mbps = if (secs > 0) bytes * 8 / secs / 1_000_000 else 0.0
-        return getString(R.string.silco_speed_result, "%.1f".format(mbps))
+        if (bytes <= 0 || secs <= 0) return getString(R.string.silco_download_empty)
+        val mbps = bytes * 8 / secs / 1_000_000
+        return getString(R.string.silco_speed_result, "%.1f".format(java.util.Locale.US, mbps)) + "\n" +
+            getString(
+                R.string.silco_speed_detail,
+                "%.1f".format(java.util.Locale.US, bytes / 1_000_000.0),
+                "%.1f".format(java.util.Locale.US, secs)
+            )
     }
 
     private fun manualPing(): String {
         val guid = MmkvManager.getSelectServer() ?: return getString(R.string.silco_no_server_selected)
         val p = MmkvManager.decodeServerConfig(guid) ?: return getString(R.string.silco_server_not_found)
-        val delay = SpeedtestManager.socketConnectTime(
-            p.server.orEmpty(), p.serverPort?.toIntOrNull() ?: 443, 2000
-        )
-        if (delay > 0) {
-            MmkvManager.encodeServerTestDelayMillis(guid, delay)
-            MmkvManager.encodeSettings(KEY_LAST_PING, delay)
-            return getString(R.string.silco_ping_result, p.remarks, delay)
+        val host = p.server.orEmpty().trim()
+        val port = p.serverPort?.toIntOrNull()
+        if (host.isEmpty() || port == null || port !in 1..65535 ||
+            !SilcoToolLogic.isValidHostOrIp(host)
+        ) {
+            return getString(R.string.silco_ping_invalid_server, p.remarks)
         }
-        return getString(R.string.silco_ping_no_answer, p.remarks)
+        val timeout = MmkvManager.decodeSettingsInt(KEY_PING_TIMEOUT, 1200).coerceIn(200, 10_000)
+        val samples = MmkvManager.decodeSettingsInt(KEY_PING_SAMPLES, 1).coerceIn(1, 3)
+        val vals = (1..samples)
+            .map { tcpMs(host, port, timeout) }
+            .filter { it > 0 }.sorted()
+        if (vals.isEmpty()) return getString(R.string.silco_ping_no_answer, p.remarks)
+        val median = vals[vals.size / 2]
+        MmkvManager.encodeServerTestDelayMillis(guid, median)
+        MmkvManager.encodeSettings(KEY_LAST_PING, median)
+        return getString(R.string.silco_ping_result, p.remarks, median)
     }
 
     private suspend fun lastConnection(start: () -> Unit): String {
-        val guid = MmkvManager.decodeSettingsString(KEY_LAST_GUID)
-            ?: MmkvManager.getSelectServer() ?: return getString(R.string.silco_last_none)
+        val guid = MmkvManager.decodeSettingsString(KEY_LAST_GUID)?.takeIf { it.isNotBlank() }
+            ?: MmkvManager.getSelectServer()?.takeIf { it.isNotBlank() }
+            ?: return getString(R.string.silco_last_none)
         val p = MmkvManager.decodeServerConfig(guid) ?: return getString(R.string.silco_last_gone)
         MmkvManager.setSelectServer(guid)
         // No claim without through-core proof (same gate as every lane).
@@ -396,160 +1413,858 @@ class SilcoExtrasActivity : BaseComponentActivity() {
             getString(R.string.silco_last_ping_suffix, corePing)
     }
 
+    // ── Network tools ────────────────────────────────────────────────────
 
-    /** MahsaNG-style clean-IP scanner: real TCP connect time to Cloudflare ranges. */
-    private fun ipScanner(): String {
+    /** Clean-IP scanner: parallel real TCP connect times to Cloudflare ranges. */
+    private suspend fun ipScanner(): String {
         val candidates = listOf(
             "104.16.0.1", "104.17.0.1", "104.18.0.1", "104.19.0.1", "104.20.0.1",
             "104.21.0.1", "104.22.0.1", "104.24.0.1", "104.25.0.1", "104.26.0.1",
             "104.27.0.1", "172.64.0.1", "172.65.0.1", "172.66.0.1", "172.67.0.1",
             "162.159.0.1", "162.159.1.1", "188.114.96.1", "188.114.97.1", "190.93.244.1"
         )
-        val results = candidates.map { ip ->
-            ip to SpeedtestManager.socketConnectTime(ip, 443, 1500)
-        }.filter { it.second > 0 }.sortedBy { it.second }.take(5)
+        val results = coroutineScope {
+            candidates.map { ip ->
+                async(Dispatchers.IO) { ip to tcpMs(ip, 443, 1500) }
+            }.awaitAll()
+        }.filter { it.second > 0 }.sortedBy { it.second }.take(8)
         if (results.isEmpty()) return getString(R.string.silco_ipscan_none)
-        return getString(R.string.silco_ipscan_best, results.joinToString("\n") { "${it.first} — ${it.second}ms" })
+        return getString(
+            R.string.silco_ipscan_best,
+            results.joinToString("\n") { "${it.first} — ${it.second}ms" }
+        )
     }
 
-    /** MahsaNG-style DNS latency test: real UDP query time per resolver. */
-    private fun dnsLatency(): String {
+    /** DNS latency: parallel real UDP queries, response ID/QR verified. */
+    private suspend fun dnsLatency(): String {
         val resolvers = listOf("1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "94.140.14.14")
-        val results = resolvers.map { dns ->
-            val t0 = System.currentTimeMillis()
-            val ok = try {
-                java.net.DatagramSocket().use { socket ->
-                    socket.soTimeout = 2000
-                    val query = byteArrayOf(
-                        0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                        0x07, 'e'.code.toByte(), 'x'.code.toByte(), 'a'.code.toByte(), 'm'.code.toByte(),
-                        'p'.code.toByte(), 'l'.code.toByte(), 'e'.code.toByte(),
-                        0x03, 'c'.code.toByte(), 'o'.code.toByte(), 'm'.code.toByte(),
-                        0x00, 0x00, 0x01, 0x00, 0x01
-                    )
-                    socket.send(java.net.DatagramPacket(query, query.size, java.net.InetAddress.getByName(dns), 53))
-                    val buf = ByteArray(512)
-                    socket.receive(java.net.DatagramPacket(buf, buf.size))
-                    true
-                }
-            } catch (e: Exception) { false }
-            dns to if (ok) System.currentTimeMillis() - t0 else -1L
+        val results = coroutineScope {
+            resolvers.map { dns ->
+                async(Dispatchers.IO) { dns to dnsQueryMs(dns) }
+            }.awaitAll()
         }.filter { it.second > 0 }.sortedBy { it.second }
         if (results.isEmpty()) return getString(R.string.silco_dns_none)
-        return getString(R.string.silco_dns_latency, results.joinToString("\n") { "${it.first} — ${it.second}ms" })
+        return getString(
+            R.string.silco_dns_latency,
+            results.joinToString("\n") { "${it.first} — ${it.second}ms" }
+        )
     }
 
+    private fun dnsQueryMs(dns: String): Long {
+        val t0 = System.currentTimeMillis()
+        return try {
+            DatagramSocket().use { socket ->
+                socket.soTimeout = 2000
+                // Connected socket: only this resolver's packets are
+                // delivered, so a stray/spoofed datagram cannot fake a
+                // fast answer. The query ID is random per query.
+                socket.connect(InetAddress.getByName(dns), 53)
+                val id = kotlin.random.Random.nextInt(0, 65536)
+                val query = byteArrayOf(
+                    (id shr 8).toByte(), id.toByte(), 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x07, 'e'.code.toByte(), 'x'.code.toByte(), 'a'.code.toByte(), 'm'.code.toByte(),
+                    'p'.code.toByte(), 'l'.code.toByte(), 'e'.code.toByte(),
+                    0x03, 'c'.code.toByte(), 'o'.code.toByte(), 'm'.code.toByte(),
+                    0x00, 0x00, 0x01, 0x00, 0x01
+                )
+                socket.send(DatagramPacket(query, query.size))
+                val buf = ByteArray(512)
+                val packet = DatagramPacket(buf, buf.size)
+                socket.receive(packet)
+                // A reply only counts if it answers our query (matching ID,
+                // QR bit set); a stray packet is not a DNS answer.
+                val ok = packet.length >= query.size &&
+                    buf[0] == query[0] && buf[1] == query[1] &&
+                    (buf[2].toInt() and 0x80) != 0 &&
+                    (buf[2].toInt() and 0x02) == 0 && // not truncated
+                    (buf[3].toInt() and 0x0F) == 0 && // rcode NOERROR
+                    // The question section must echo ours, not some other query.
+                    (12 until query.size).all { buf[it] == query[it] }
+                if (ok) (System.currentTimeMillis() - t0).coerceAtLeast(1) else -1L
+            }
+        } catch (e: Exception) {
+            -1L
+        }
+    }
+
+    /**
+     * Port checker. Accepts `host`, `host:port`, `host:80,443`,
+     * `https://host:8443/path` and `[ipv6]:port`; explicit ports are the
+     * ones scanned, otherwise the common set is scanned in parallel.
+     */
+    private suspend fun portCheck(input: String): String {
+        if (input.isBlank()) return getString(R.string.silco_tool_enter_host)
+        val parsed = SilcoToolLogic.parseHostPorts(input, DEFAULT_PORTS)
+        when (parsed.error) {
+            SilcoToolLogic.ParseError.EMPTY -> return getString(R.string.silco_tool_enter_host)
+            SilcoToolLogic.ParseError.INVALID_HOST ->
+                return getString(R.string.silco_tool_invalid_host, input.trim())
+            SilcoToolLogic.ParseError.INVALID_PORT ->
+                return getString(R.string.silco_tool_invalid_port, input.trim())
+            null -> Unit
+        }
+        // Resolve once: per-port connects would each repeat the (unbounded)
+        // DNS lookup, up to 32 times for one check.
+        val address = runCatching { InetAddress.getByName(parsed.host).hostAddress }
+            .getOrNull()?.substringBefore('%')
+            ?: return getString(R.string.silco_tool_invalid_host, parsed.host)
+        val open = coroutineScope {
+            parsed.ports.map { port ->
+                async(Dispatchers.IO) {
+                    port to tcpMs(address, port, 1500)
+                }
+            }.awaitAll()
+        }.filter { it.second > 0 }.sortedBy { it.first }
+        return if (open.isEmpty()) getString(R.string.silco_port_none, parsed.host)
+        else getString(
+            R.string.silco_port_open, parsed.host,
+            open.joinToString { "${it.first} (${it.second}ms)" }
+        )
+    }
+
+    /** Domain checker: the entered domains (host[:port] list) or defaults, in parallel. */
+    private suspend fun domainCheck(input: String): String {
+        val defaults = listOf(
+            "google.com", "youtube.com", "telegram.org",
+            "instagram.com", "github.com", "cloudflare.com"
+        )
+        val (targets, invalid) = SilcoToolLogic.parseHostList(input, defaults)
+        val lines = coroutineScope {
+            targets.map { (host, port) ->
+                async(Dispatchers.IO) {
+                    val ms = tcpMs(host, port, 2500)
+                    if (ms > 0) getString(R.string.silco_domain_reachable, host, ms)
+                    else getString(R.string.silco_domain_unreachable, host)
+                }
+            }.awaitAll()
+        }
+        return (lines + invalid.map { getString(R.string.silco_tool_invalid_host, it) })
+            .joinToString("\n")
+    }
+
+    /**
+     * Host / SNI finder: a real TLS handshake to a Cloudflare edge IP with
+     * each host as SNI, in parallel. A host that completes the handshake is
+     * usable as a clean SNI/host; a bare TCP answer proves nothing.
+     */
+    private suspend fun hostFinder(input: String): String {
+        val defaults = listOf(
+            "speed.cloudflare.com", "www.cloudflare.com", "cdn.cloudflare.net",
+            "workers.dev", "pages.dev"
+        )
+        val (targets, invalid) = SilcoToolLogic.parseHostList(input, defaults)
+        // An IP literal cannot be an SNI host name; report it as invalid
+        // instead of a misleading "no answer".
+        val (hostTargets, ipTargets) = targets.partition { (host, _) ->
+            !SilcoToolLogic.isIpv4(host) && !SilcoToolLogic.isIpv6(host)
+        }
+        val lines = coroutineScope {
+            hostTargets.map { (host, port) ->
+                async(Dispatchers.IO) {
+                    val ms = tlsSniMs(host, port)
+                    if (ms > 0) getString(R.string.silco_host_answered, host, ms)
+                    else getString(R.string.silco_host_no_answer, host)
+                }
+            }.awaitAll()
+        }
+        return (lines + (invalid + ipTargets.map { it.first })
+            .map { getString(R.string.silco_tool_invalid_host, it) })
+            .joinToString("\n")
+    }
+
+    private fun tlsSniMs(host: String, port: Int): Long {
+        val t0 = System.currentTimeMillis()
+        var socket: SSLSocket? = null
+        return try {
+            socket = SSLSocketFactory.getDefault().createSocket() as SSLSocket
+            socket.connect(InetSocketAddress("104.16.0.1", port), 2500)
+            socket.soTimeout = 2500
+            socket.sslParameters = socket.sslParameters.apply {
+                serverNames = listOf(SNIHostName(host))
+                // The certificate must actually be valid for this SNI;
+                // a handshake with an unrelated default cert proves the
+                // host is NOT usable as a clean SNI.
+                endpointIdentificationAlgorithm = "HTTPS"
+            }
+            socket.startHandshake()
+            (System.currentTimeMillis() - t0).coerceAtLeast(1)
+        } catch (e: Exception) {
+            -1L
+        } finally {
+            runCatching { socket?.close() }
+        }
+    }
+
+    /**
+     * Download into the app's own Downloads directory (scoped storage: no
+     * permission, always writable, removed with the app). The file name is
+     * sanitised, existing files are never overwritten, and a partial file
+     * from a failed/incomplete download is deleted.
+     */
+    private fun downloadFile(input: String): String {
+        val raw = input.trim()
+        if (raw.isEmpty()) return getString(R.string.silco_download_hint)
+        val url = raw.toHttpUrlOrNull()
+            ?: return getString(R.string.silco_tool_invalid_url, raw)
+        if (url.scheme != "http" && url.scheme != "https") {
+            return getString(R.string.silco_tool_invalid_url, raw)
+        }
+        val dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+            ?: File(filesDir, Environment.DIRECTORY_DOWNLOADS)
+        if (!dir.exists() && !dir.mkdirs()) {
+            return getString(R.string.silco_error_detail, dir.absolutePath)
+        }
+        val client = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(300, TimeUnit.SECONDS)
+            .build()
+        val request = Request.Builder().url(url).header("User-Agent", "SilcoNG").build()
+        var file: File? = null
+        try {
+            client.newCall(request).execute().use { res ->
+                if (!res.isSuccessful) return getString(R.string.silco_download_failed, res.code)
+                val body = res.body ?: return getString(R.string.silco_download_empty)
+                // Name after redirects/Content-Disposition, not just the
+                // pasted URL (".../download?id=1" carries no file name).
+                val name = SilcoToolLogic.sanitizeFileName(
+                    SilcoToolLogic.contentDispositionFileName(res.header("Content-Disposition"))
+                        ?: res.request.url.pathSegments.lastOrNull().orEmpty(),
+                    "silco-download"
+                )
+                var candidate = File(dir, name)
+                var suffix = 1
+                while (candidate.exists()) {
+                    val dot = name.lastIndexOf('.')
+                    candidate = if (dot > 0) {
+                        File(dir, "${name.substring(0, dot)} ($suffix)${name.substring(dot)}")
+                    } else {
+                        File(dir, "$name ($suffix)")
+                    }
+                    suffix++
+                }
+                file = candidate
+                val expected = body.contentLength()
+                var written = 0L
+                body.byteStream().use { stream ->
+                    candidate.outputStream().use { out ->
+                        val buf = ByteArray(65536)
+                        while (true) {
+                            val n = stream.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            written += n
+                        }
+                    }
+                }
+                if (written <= 0) {
+                    candidate.delete()
+                    return getString(R.string.silco_download_empty)
+                }
+                if (expected > 0 && written < expected) {
+                    candidate.delete()
+                    return getString(R.string.silco_download_incomplete)
+                }
+            }
+        } catch (e: Exception) {
+            file?.delete()
+            throw e
+        }
+        val saved = file ?: return getString(R.string.silco_download_empty)
+        return getString(
+            R.string.silco_download_done, saved.absolutePath,
+            "%.1f".format(java.util.Locale.US, saved.length() / 1024.0)
+        )
+    }
+
+    // ── Text & QR tools ──────────────────────────────────────────────────
 
     private fun base64Tool(input: String, encode: Boolean): String {
-        val text = input.trim(); if (text.isEmpty()) return getString(R.string.silco_text_empty)
-        return if (encode) android.util.Base64.encodeToString(text.toByteArray(), android.util.Base64.NO_WRAP)
-        else runCatching { String(android.util.Base64.decode(text, android.util.Base64.DEFAULT)) }
-            .getOrElse { getString(R.string.silco_decode_failed, it.message) }
-    }
-
-    private fun portCheck(input: String): String {
-        val host = input.trim().ifEmpty { "1.1.1.1" }
-        val ports = listOf(80, 443, 53, 8080, 8443, 2053, 2083, 2087, 2096, 8880)
-        val open = ports.filter { SpeedtestManager.socketConnectTime(host, it, 1200) > 0 }
-        return if (open.isEmpty()) getString(R.string.silco_port_none, host)
-        else getString(R.string.silco_port_open, host, open.joinToString())
-    }
-
-    private fun domainCheck(): String {
-        val sites = listOf("google.com", "youtube.com", "telegram.org", "instagram.com", "github.com", "cloudflare.com")
-        return sites.joinToString("\n") { site ->
-            val ms = SpeedtestManager.socketConnectTime(site, 443, 2000)
-            if (ms > 0) getString(R.string.silco_domain_reachable, site, ms)
-            else getString(R.string.silco_domain_unreachable, site)
+        // Encoding takes the text exactly as typed, so an all-space
+        // payload is data, not empty input.
+        if (if (encode) input.isEmpty() else input.isBlank()) {
+            return getString(R.string.silco_text_empty)
+        }
+        return if (encode) {
+            // Encode the text exactly as typed; trimming would silently
+            // change the payload (leading/trailing spaces are data).
+            val (standard, urlSafe) = SilcoToolLogic.base64Encode(input)
+            getString(R.string.silco_b64_standard, standard) + "\n" +
+                getString(R.string.silco_b64_urlsafe, urlSafe)
+        } else {
+            SilcoToolLogic.base64Decode(input)
+                ?: getString(R.string.silco_decode_failed, getString(R.string.silco_b64_invalid))
         }
     }
 
-    private fun hostFinder(): String {
-        val hosts = listOf("speed.cloudflare.com", "www.cloudflare.com", "cdn.cloudflare.net", "workers.dev", "pages.dev")
-        return hosts.joinToString("\n") { host ->
-            val ms = SpeedtestManager.socketConnectTime(host, 443, 2000)
-            if (ms > 0) getString(R.string.silco_host_answered, host, ms)
-            else getString(R.string.silco_host_no_answer, host)
+    private fun makeQr(input: String, onBitmap: (android.graphics.Bitmap?) -> Unit): String {
+        val text = input.trim()
+        if (text.isEmpty()) {
+            onBitmap(null)
+            return getString(R.string.silco_text_empty)
         }
+        if (text.length > 1800) {
+            onBitmap(null)
+            return getString(R.string.silco_qr_too_long)
+        }
+        val bitmap = runCatching { QRCodeDecoder.createQRCode(text, 512) }.getOrNull()
+        onBitmap(bitmap)
+        return if (bitmap != null) getString(R.string.silco_qr_created)
+        else getString(R.string.silco_qr_failed)
     }
 
-    private fun leakTest(): String = ipInfo() + "\n" + dnsLatency()
+    // ── Config tools ─────────────────────────────────────────────────────
 
+    /**
+     * Config IP modifier: only the authority host (and port, when the
+     * replacement carries one) changes. Userinfo, query (SNI/host/path…)
+     * and the remark fragment are preserved exactly.
+     */
     private fun vlessModifier(input: String): String {
         val lines = input.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        val config = lines.firstOrNull { it.startsWith("vless://") || it.startsWith("trojan://") }
-            ?: return getString(R.string.silco_vless_hint)
-        val ips = lines.drop(1)
-        if (ips.isEmpty()) return getString(R.string.silco_vless_ips_hint)
-        return ips.joinToString("\n") { ip ->
-            config.replace(Regex("@[^:/]+"), "@$ip")
+        if (lines.isEmpty()) return getString(R.string.silco_vless_hint)
+        val configIndex = lines.indexOfFirst { it.contains("://") && it.contains("@") }
+        if (configIndex < 0) return getString(R.string.silco_vless_hint)
+        val config = lines[configIndex]
+        val replacements = lines.filterIndexed { index, _ -> index != configIndex }
+        if (replacements.isEmpty()) return getString(R.string.silco_vless_ips_hint)
+        val modified = mutableListOf<String>()
+        var invalid = (replacements.size - 100).coerceAtLeast(0)
+        for (replacement in replacements.take(100)) {
+            // Another config line is not a replacement host; extracting
+            // its host silently would produce a config nobody asked for.
+            val out = if (replacement.contains("://")) null
+            else SilcoToolLogic.modifyConfigHost(config, replacement)
+            if (out == null) invalid++ else modified += out
         }
+        if (modified.isEmpty()) return getString(R.string.silco_vless_no_valid)
+        val result = modified.distinct().joinToString("\n")
+        return if (invalid > 0) {
+            result + "\n" + getString(R.string.silco_vless_invalid_lines, invalid)
+        } else result
     }
 
+    /**
+     * Extract configs from pasted text (also from a Base64 blob), import
+     * them, and report found vs actually imported. Trailing punctuation
+     * from chat/markdown and HTML entities are cleaned first.
+     */
     private fun extractConfigs(input: String): String {
-        val found = Regex("(vless|vmess|ss|trojan|hysteria2|hy2)://[^\\s\"'<>]+")
-            .findAll(input).map { it.value }.distinct().toList()
+        if (input.isBlank()) return getString(R.string.silco_text_empty)
+        val found = SilcoToolLogic.extractConfigs(input)
         if (found.isEmpty()) return getString(R.string.silco_extract_none)
-        val (count, _) = com.v2ray.ang.handler.AngConfigManager
-            .importBatchConfig(found.joinToString("\n"), "", true)
+        val (count, _) = AngConfigManager.importBatchConfig(found.joinToString("\n"), "", true)
         LogUtil.i(AppConfig.TAG, "SilcoExtras: extracted ${found.size} configs, imported $count")
-        DataChangeBus.notify(DataChangeBus.Reason.SERVERS)
-        return getString(R.string.silco_extract_done, found.size, count)
-    }
-
-    private fun downloadFile(input: String): String {
-        val url = input.trim(); if (!url.startsWith("http")) return getString(R.string.silco_download_hint)
-        val name = url.substringAfterLast('/').substringBefore('?').ifEmpty { "silco-download" }
-        val dir = android.os.Environment.getExternalStoragePublicDirectory(
-            android.os.Environment.DIRECTORY_DOWNLOADS)
-        val file = java.io.File(dir, name)
-        val client = okhttp3.OkHttpClient()
-        client.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { res ->
-            if (!res.isSuccessful) return getString(R.string.silco_download_failed, res.code)
-            file.outputStream().use { out -> res.body?.byteStream()?.copyTo(out) }
+        if (count > 0) DataChangeBus.notify(DataChangeBus.Reason.SERVERS)
+        val head = if (count > 0) {
+            getString(R.string.silco_extract_done, found.size, count)
+        } else {
+            getString(R.string.silco_extract_none_imported, found.size)
         }
-        return getString(R.string.silco_download_done, file.absolutePath, file.length() / 1024)
+        val listed = found.take(20).joinToString("\n")
+        val more = if (found.size > 20) "\n…" else ""
+        return head + "\n" + listed + more
     }
 
-    private fun locationFinder(input: String): String {
-        val ip = input.trim(); if (ip.isEmpty()) return ipInfo()
-        val client = okhttp3.OkHttpClient()
-        val body = client.newCall(okhttp3.Request.Builder()
-            .url("http://ip-api.com/json/$ip?fields=country,city,isp,query").build())
-            .execute().use { it.body?.string().orEmpty() }
-        return body.ifEmpty { getString(R.string.silco_location_none) }
+    // ── Diagnostics ──────────────────────────────────────────────────────
+
+    /**
+     * Real leak test: the actual exit IP/location, whether a VPN transport
+     * is up, which DNS servers the VPN network itself uses versus the
+     * physical network's (same resolver on both = DNS can bypass the
+     * tunnel), and a global IPv6 address on the physical network with no
+     * IPv6 inside the VPN (IPv6 leak risk).
+     */
+    private fun leakTest(): String {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val networks = cm?.allNetworks?.toList().orEmpty()
+        fun caps(n: android.net.Network) = cm?.getNetworkCapabilities(n)
+        fun link(n: android.net.Network) = cm?.getLinkProperties(n)
+        val vpnNetwork = networks.firstOrNull {
+            caps(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        }
+        val physical = networks.filter {
+            it != vpnNetwork &&
+                caps(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        }
+        val vpnDns = vpnNetwork?.let { link(it)?.dnsServers }
+            ?.mapNotNull { it.hostAddress }?.toSet().orEmpty()
+        val physicalDns = physical.flatMap { link(it)?.dnsServers.orEmpty() }
+            .mapNotNull { it.hostAddress }.toSet()
+        val shownDns = if (vpnNetwork != null) vpnDns else physicalDns
+
+        val lines = mutableListOf<String>()
+        lines += ipInfo()
+        lines += getString(
+            R.string.silco_leak_vpn,
+            getString(if (vpnNetwork != null) R.string.silco_yes else R.string.silco_no)
+        )
+        lines += getString(
+            R.string.silco_leak_dns,
+            shownDns.joinToString().ifEmpty { getString(R.string.silco_unknown) }
+        )
+        when {
+            vpnNetwork == null -> lines += getString(R.string.silco_leak_no_vpn)
+            vpnDns.isEmpty() -> lines += getString(R.string.silco_leak_dns_unknown)
+            vpnDns.intersect(physicalDns).isNotEmpty() ->
+                lines += getString(R.string.silco_leak_dns_possible)
+            else -> lines += getString(R.string.silco_leak_ok)
+        }
+        if (vpnNetwork != null) {
+            val physicalV6 = physical.flatMap { link(it)?.linkAddresses.orEmpty() }
+                .mapNotNull { it.address.hostAddress }
+                .any { it.contains(':') && !SilcoToolLogic.isPrivateOrLocalIp(it) }
+            val vpnV6 = link(vpnNetwork)?.linkAddresses.orEmpty()
+                .mapNotNull { it.address.hostAddress }
+                .any { it.contains(':') && !SilcoToolLogic.isPrivateOrLocalIp(it) }
+            if (physicalV6 && !vpnV6) lines += getString(R.string.silco_leak_ipv6_possible)
+        }
+        return lines.joinToString("\n")
     }
 
-    private fun selfTest(): String {
+    private suspend fun selfTest(): String {
         val checks = mutableListOf<String>()
-        checks += getString(R.string.silco_selftest_core, runCatching {
-            if (com.v2ray.ang.core.CoreNativeManager.initCoreEnv(this)) {
-                getString(R.string.silco_selftest_ready)
-            } else {
-                getString(R.string.silco_selftest_error, "native core unavailable")
+        checks += getString(
+            R.string.silco_selftest_core,
+            runCatching {
+                if (com.v2ray.ang.core.CoreNativeManager.initCoreEnv(this)) {
+                    getString(R.string.silco_selftest_ready)
+                } else {
+                    getString(R.string.silco_selftest_error, "native core unavailable")
+                }
+            }.getOrElse { getString(R.string.silco_selftest_error, it.message) }
+        )
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val vpnUp = cm?.allNetworks?.any {
+            cm.getNetworkCapabilities(it)
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        } == true
+        checks += getString(
+            R.string.silco_leak_vpn,
+            getString(if (vpnUp) R.string.silco_yes else R.string.silco_no)
+        )
+        val (internetMs, dns) = coroutineScope {
+            val internet = async(Dispatchers.IO) {
+                tcpMs("1.1.1.1", 443, 2500)
             }
-        }.getOrElse { getString(R.string.silco_selftest_error, it.message) })
-        checks += "DNS: " + dnsLatency().lines().firstOrNull().orEmpty()
+            val dnsResult = async(Dispatchers.IO) { dnsLatency() }
+            internet.await() to dnsResult.await()
+        }
         checks += getString(
             R.string.silco_selftest_internet,
-            if (SpeedtestManager.socketConnectTime("1.1.1.1", 443, 2000) > 0)
-                getString(R.string.silco_selftest_connected)
+            if (internetMs > 0) getString(R.string.silco_selftest_connected)
             else getString(R.string.silco_selftest_disconnected)
         )
+        checks += "DNS: " + dns.lines().getOrNull(1).orEmpty()
+            .ifEmpty { dns.lines().firstOrNull().orEmpty() }
+        val selected = MmkvManager.getSelectServer()
+            ?.let { MmkvManager.decodeServerConfig(it)?.remarks }
+        checks += if (selected.isNullOrBlank()) {
+            getString(R.string.silco_no_server_selected)
+        } else {
+            getString(R.string.silco_selftest_selected, selected)
+        }
         return checks.joinToString("\n")
     }
 
     companion object {
         private const val KEY_LAST_GUID = "silco_last_guid"
         private const val KEY_LAST_PING = "silco_last_ping"
-        private const val WARP_REMARKS = "SilcoNG WARP"
+        private val TIMEOUT_OPTIONS = listOf(600, 1200, 2000, 3000)
+        private val DEFAULT_PORTS = listOf(80, 443, 53, 8080, 8443, 2053, 2083, 2087, 2096, 8880)
         const val EXTRA_SECTION = "silco_section"
+        /** Result extra: SilcoConnect.Lane name main should connect. */
+        const val EXTRA_CONNECT_LANE = "silco_connect_lane"
         const val SECTION_TOOLS = "tools"
         const val SECTION_WARP = "warp"
         const val SECTION_PSIPHON = "psiphon"
-        const val SECTION_EMERGENCY = "emergency"
+        const val SECTION_CDN = "cdn"
         const val KEY_AUTO_OPEN = "silco_auto_open"
         private const val KEY_PING_TIMEOUT = "silco_ping_timeout"
         private const val KEY_PING_SAMPLES = "silco_ping_samples"
+    }
+}
+
+/**
+ * Pure parsing/validation for the Tools screen, kept free of Android APIs
+ * so it is unit-testable: host[:port] parsing, Base64 (standard + URL-safe),
+ * config extraction, config host replacement and file-name sanitising.
+ */
+internal object SilcoToolLogic {
+
+    private const val MAX_LIST_TARGETS = 100
+
+    enum class ParseError { EMPTY, INVALID_HOST, INVALID_PORT }
+
+    data class HostPorts(
+        val host: String,
+        val ports: List<Int>,
+        val error: ParseError? = null
+    )
+
+    private val HOSTNAME_LABEL = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+
+    fun isIpv4(text: String): Boolean {
+        val parts = text.split('.')
+        return parts.size == 4 && parts.all { part ->
+            part.isNotEmpty() && part.length <= 3 && part.all { it.isDigit() } &&
+                (part.length == 1 || part[0] != '0') && part.toInt() in 0..255
+        }
+    }
+
+    fun isIpv6(text: String): Boolean {
+        // Optional zone id ("fe80::1%eth0"); the address part must be strict:
+        // at most one "::", no stray leading/trailing single colon, an IPv4
+        // tail only as the final group, and exactly 8 groups uncompressed.
+        val address = text.substringBefore('%')
+        if (text.contains('%') && text.substringAfter('%').let {
+                it.isEmpty() || !it.all { c -> c.isLetterOrDigit() || c in "._-" }
+            }
+        ) return false
+        if (!address.contains(':')) return false
+        val compressions = address.split("::").size - 1
+        if (compressions > 1) return false
+        fun groupUnits(groups: List<String>, isTail: Boolean): Int? {
+            var units = 0
+            for ((index, group) in groups.withIndex()) {
+                when {
+                    group.isEmpty() -> return null
+                    isIpv4(group) -> {
+                        if (!isTail || index != groups.lastIndex) return null
+                        units += 2
+                    }
+                    group.length <= 4 && group.all {
+                        it.isDigit() || it.lowercaseChar() in 'a'..'f'
+                    } -> units += 1
+                    else -> return null
+                }
+            }
+            return units
+        }
+        return if (compressions == 1) {
+            val head = address.substringBefore("::")
+            val tail = address.substringAfter("::")
+            val headUnits = if (head.isEmpty()) 0
+            else groupUnits(head.split(':'), isTail = false) ?: return false
+            val tailUnits = if (tail.isEmpty()) 0
+            else groupUnits(tail.split(':'), isTail = true) ?: return false
+            // "::" stands for at least one all-zero group.
+            headUnits + tailUnits <= 7
+        } else {
+            groupUnits(address.split(':'), isTail = true) == 8
+        }
+    }
+
+    /** Punycode form of a (possibly internationalised) host name, or the input. */
+    fun toAsciiHost(host: String): String =
+        if (host.all { it.code < 128 }) host
+        else runCatching { java.net.IDN.toASCII(host) }.getOrDefault(host)
+
+    fun isValidHostOrIp(text: String): Boolean {
+        val host = toAsciiHost(text.trim().trimEnd('.'))
+        if (host.isEmpty() || host.length > 253) return false
+        if (isIpv4(host) || isIpv6(host)) return true
+        if (host.contains(':') || host.contains(' ') || host.contains('_')) return false
+        // A dotted all-numeric name that is not a valid IPv4 is not a host.
+        if (host.all { it.isDigit() || it == '.' }) return false
+        return host.split('.').all { HOSTNAME_LABEL.matches(it) }
+    }
+
+    fun isPrivateOrLocalIp(text: String): Boolean {
+        val ip = text.substringBefore('%').lowercase()
+        if (isIpv4(ip)) {
+            val o = ip.split('.').map { it.toInt() }
+            return o[0] == 10 || o[0] == 127 || o[0] == 0 ||
+                (o[0] == 192 && o[1] == 168) ||
+                (o[0] == 172 && o[1] in 16..31) ||
+                (o[0] == 169 && o[1] == 254) ||
+                (o[0] == 100 && o[1] in 64..127) ||
+                (o[0] == 192 && o[1] == 0 && o[2] == 0) ||
+                (o[0] == 192 && o[1] == 0 && o[2] == 2) ||
+                (o[0] == 198 && o[1] == 51 && o[2] == 100) ||
+                (o[0] == 203 && o[1] == 0 && o[2] == 113) ||
+                (o[0] == 198 && o[1] in 18..19) ||
+                o[0] >= 224 // multicast + reserved, incl. 255.255.255.255
+        }
+        if (!isIpv6(ip)) return false
+        // IPv4-mapped/compatible forms inherit the IPv4 verdict.
+        val mapped = ip.substringAfterLast(':')
+        if (isIpv4(mapped) && (ip.startsWith("::ffff:") || ip.startsWith("::"))) {
+            return isPrivateOrLocalIp(mapped)
+        }
+        if (ip == "::" || ip == "::1") return true
+        val firstGroup = ip.substringBefore(':').ifEmpty { "0" }.toIntOrNull(16) ?: return false
+        return (firstGroup and 0xFFC0) == 0xFE80 || // fe80::/10 link-local
+            (firstGroup and 0xFE00) == 0xFC00 || // fc00::/7 unique-local
+            (firstGroup and 0xFF00) == 0xFF00 || // ff00::/8 multicast
+            ip.startsWith("2001:db8:") || ip == "2001:db8::" // documentation
+    }
+
+    /**
+     * Parses `host`, `host:port`, `host:80,443`, `scheme://user@host:8443/p`
+     * and `[ipv6]:port`. A bare IPv6 address (several colons, no brackets)
+     * is taken as the host with the default ports.
+     */
+    fun parseHostPorts(input: String, defaultPorts: List<Int>): HostPorts {
+        var text = input.trim()
+        if (text.isEmpty()) return HostPorts("", emptyList(), ParseError.EMPTY)
+        text = text.replace(Regex("^[A-Za-z][A-Za-z0-9+.-]*://"), "")
+        text = text.substringBefore('/').substringBefore('?').substringBefore('#')
+        if (text.contains('@')) text = text.substringAfterLast('@')
+        if (text.isEmpty()) return HostPorts("", emptyList(), ParseError.EMPTY)
+
+        var host: String
+        var portPart: String? = null
+        var bracketed = false
+        if (text.startsWith("[")) {
+            bracketed = true
+            val close = text.indexOf(']')
+            if (close < 0) return HostPorts(text, emptyList(), ParseError.INVALID_HOST)
+            host = text.substring(1, close)
+            val rest = text.substring(close + 1)
+            if (rest.isNotEmpty()) {
+                if (!rest.startsWith(":")) return HostPorts(host, emptyList(), ParseError.INVALID_HOST)
+                portPart = rest.substring(1)
+            }
+        } else if (text.count { it == ':' } == 1) {
+            host = text.substringBefore(':')
+            portPart = text.substringAfter(':')
+        } else {
+            host = text
+        }
+        host = toAsciiHost(host.trim().trimEnd('.'))
+        // Brackets are IP-literal syntax; "[example.com]" is not a host.
+        if (bracketed && !isIpv4(host) && !isIpv6(host)) {
+            return HostPorts(host, emptyList(), ParseError.INVALID_HOST)
+        }
+        if (!isValidHostOrIp(host)) return HostPorts(host, emptyList(), ParseError.INVALID_HOST)
+
+        if (portPart == null) return HostPorts(host, defaultPorts)
+        // A colon was typed, so an empty port ("host:", "host:,") is an
+        // error, not a silent fall-back to the default ports.
+        val ports = portPart.split(',').map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { token -> if (token.all { it.isDigit() }) token.toIntOrNull() else null }
+        if (ports.isEmpty() || ports.any { it == null || it !in 1..65535 } || ports.size > 32) {
+            return HostPorts(host, emptyList(), ParseError.INVALID_PORT)
+        }
+        return HostPorts(host, ports.filterNotNull().distinct())
+    }
+
+    /**
+     * Parses a host list (lines/commas/semicolons/spaces, each `host[:port]`),
+     * falling back to [defaults] when the input is empty. Returns the valid
+     * (host, port) targets plus the entries that did not parse.
+     */
+    fun parseHostList(
+        input: String,
+        defaults: List<String>
+    ): Pair<List<Pair<String, Int>>, List<String>> {
+        // Split on whitespace/semicolons first, then on commas — but a comma
+        // between port numbers ("a.com:80,443") belongs to that entry, it
+        // does not start a new one. Pure-number comma segments rejoin the
+        // previous entry; every listed port becomes its own target.
+        val allEntries = if (input.isBlank()) defaults
+        else input.split(Regex("[\\s;]+")).filter { it.isNotBlank() }.flatMap { token ->
+            val parts = mutableListOf<String>()
+            for (segment in token.split(',')) {
+                if (segment.isNotEmpty() && segment.all { it.isDigit() } &&
+                    parts.isNotEmpty() && parts.last().contains(':')
+                ) {
+                    parts[parts.lastIndex] = parts.last() + "," + segment
+                } else if (segment.isNotBlank()) {
+                    parts += segment
+                }
+            }
+            parts
+        }
+        val targets = mutableListOf<Pair<String, Int>>()
+        val invalid = mutableListOf<String>()
+        for (entry in allEntries.take(20)) {
+            val parsed = parseHostPorts(entry, listOf(443))
+            if (parsed.error != null) {
+                invalid += entry
+            } else {
+                // Cap the expanded (host, port) targets: 20 entries of 32
+                // ports each would otherwise fire 640 parallel connects.
+                var dropped = false
+                for (port in parsed.ports) {
+                    if (targets.size >= MAX_LIST_TARGETS) {
+                        dropped = true
+                        break
+                    }
+                    targets += parsed.host to port
+                }
+                if (dropped) invalid += entry
+            }
+        }
+        // Entries past the 20-entry cap are reported, not silently dropped
+        // (bounded, so a huge paste cannot flood the result).
+        invalid += allEntries.drop(20).take(20)
+        return targets.distinct() to invalid
+    }
+
+    /** Standard Base64 and URL-safe (no padding) encodings of [text]. */
+    fun base64Encode(text: String): Pair<String, String> {
+        val bytes = text.encodeToByteArray()
+        val standard = Base64.Default.encode(bytes)
+        val urlSafe = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).encode(bytes)
+        return standard to urlSafe
+    }
+
+    /**
+     * Decodes standard or URL-safe Base64, with or without padding, ignoring
+     * whitespace. Returns null for anything that is not valid Base64 UTF-8.
+     */
+    fun base64Decode(text: String): String? {
+        val cleaned = text.trimStart('\uFEFF').filterNot { it.isWhitespace() }
+        if (cleaned.isEmpty()) return null
+        val padding = cleaned.length - cleaned.trimEnd('=').length
+        val unpadded = cleaned.trimEnd('=')
+        if (unpadded.isEmpty() || unpadded.contains('=')) return null
+        // Padding, when present, must be exactly the amount the length needs.
+        if (padding > 2) return null
+        if (padding > 0 && (cleaned.length % 4 != 0 || unpadded.length % 4 != 4 - padding)) {
+            return null
+        }
+        if (unpadded.length % 4 == 1) return null
+        if (!unpadded.all {
+                it.isLetterOrDigit() || it == '+' || it == '/' || it == '-' || it == '_'
+            }
+        ) return null
+        // Standard and URL-safe alphabets do not mix in one blob.
+        if (unpadded.any { it == '+' || it == '/' } &&
+            unpadded.any { it == '-' || it == '_' }
+        ) return null
+        val standard = unpadded.replace('-', '+').replace('_', '/')
+        return try {
+            val bytes = Base64.Default.withPadding(Base64.PaddingOption.ABSENT_OPTIONAL)
+                .decode(standard)
+            // Strict UTF-8: binary garbage is not decoded text (the lenient
+            // decodeToString would silently substitute U+FFFD).
+            java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private val CONFIG_REGEX = Regex(
+        """(?i)(?<![A-Za-z0-9])(vless|vmess|ss|trojan|hysteria2|hy2|hysteria|tuic|socks5|socks4|socks|wireguard|masque|v2rayn)://[^\s"'<>`]+"""
+    )
+
+    /**
+     * Finds share-link configs in free text. HTML entities are unescaped,
+     * trailing chat/markdown punctuation is stripped, schemes are
+     * lower-cased, duplicates removed. If nothing is found and the whole
+     * text is a Base64 blob, it is decoded and searched again.
+     */
+    fun extractConfigs(text: String): List<String> = extractConfigs(text, depth = 0)
+
+    private fun extractConfigs(text: String, depth: Int): List<String> {
+        val unescaped = text
+            .replace("&amp;", "&")
+            .replace("&#38;", "&")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+        val found = CONFIG_REGEX.findAll(unescaped).map { match ->
+            val raw = match.value.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}')
+            val schemeEnd = raw.indexOf("://")
+            raw.substring(0, schemeEnd).lowercase() + raw.substring(schemeEnd)
+        }.distinct().take(500).toList()
+        if (found.isNotEmpty() || depth >= 2) return found
+        // No plain configs: the text may be a Base64 subscription blob, on
+        // its own or labelled ("sub: <blob>"). Try the whole text, then
+        // each long Base64-looking token in it.
+        val candidates = (listOf(text.trim()) +
+            Regex("[A-Za-z0-9+/=_-]{24,}").findAll(text).map { it.value }.take(10)).distinct()
+        for (candidate in candidates) {
+            val decoded = base64Decode(candidate) ?: continue
+            if (decoded == candidate) continue
+            val inner = extractConfigs(decoded, depth + 1)
+            if (inner.isNotEmpty()) return inner
+        }
+        return emptyList()
+    }
+
+    /**
+     * Replaces only the authority host of a share link, preserving userinfo,
+     * path, query and fragment exactly. [replacement] is `host`,
+     * `host:port` or `[ipv6]:port`; without a port the config's own port is
+     * kept. Returns null when either side does not parse.
+     */
+    fun modifyConfigHost(config: String, replacement: String): String? {
+        val schemeEnd = config.indexOf("://")
+        if (schemeEnd <= 0) return null
+        val rest = config.substring(schemeEnd + 3)
+        val authorityEnd = rest.indexOfFirst { it == '/' || it == '?' || it == '#' }
+            .let { if (it < 0) rest.length else it }
+        val authority = rest.substring(0, authorityEnd)
+        val suffix = rest.substring(authorityEnd)
+        val at = authority.lastIndexOf('@')
+        if (at < 0) return null
+        val userinfo = authority.substring(0, at + 1)
+        val oldHostPort = authority.substring(at + 1)
+        val oldPort: String? = if (oldHostPort.startsWith("[")) {
+            val close = oldHostPort.indexOf(']')
+            if (close < 0) return null
+            oldHostPort.substring(close + 1).removePrefix(":").ifEmpty { null }
+        } else if (oldHostPort.count { it == ':' } == 1) {
+            oldHostPort.substringAfter(':').ifEmpty { null }
+        } else null
+        if (oldPort != null && (oldPort.toIntOrNull() ?: 0) !in 1..65535) return null
+
+        val parsed = parseHostPorts(replacement.trim(), emptyList())
+        // One replacement line makes one config: a multi-port replacement
+        // ("1.2.3.4:80,443") must not silently drop every port but the first.
+        if (parsed.error != null || parsed.ports.size > 1) return null
+        val newHost = if (isIpv6(parsed.host)) "[${parsed.host}]" else parsed.host
+        val newPort = parsed.ports.firstOrNull()?.toString() ?: oldPort
+        val portPart = if (newPort != null) ":$newPort" else ""
+        return config.substring(0, schemeEnd + 3) + userinfo + newHost + portPart + suffix
+    }
+
+    /**
+     * File name from a Content-Disposition header (`filename*=UTF-8''…`
+     * wins over `filename="…"`), or null when the header carries none.
+     * The result still goes through [sanitizeFileName] before use.
+     */
+    fun contentDispositionFileName(header: String?): String? {
+        if (header.isNullOrBlank()) return null
+        Regex("""(?i)filename\*\s*=\s*[^']*'[^']*'([^;]+)""").find(header)?.let { match ->
+            val encoded = match.groupValues[1].trim().trim('"')
+            val decoded = runCatching {
+                java.net.URLDecoder.decode(encoded.replace("+", "%2B"), "UTF-8")
+            }.getOrNull()
+            if (!decoded.isNullOrBlank()) return decoded
+        }
+        Regex("""(?i)filename\s*=\s*"([^"]+)"""").find(header)?.let {
+            return it.groupValues[1].takeIf { name -> name.isNotBlank() }
+        }
+        Regex("""(?i)filename\s*=\s*([^;]+)""").find(header)?.let {
+            return it.groupValues[1].trim().trim('"').takeIf { name -> name.isNotBlank() }
+        }
+        return null
+    }
+
+    /** Safe single file name: no paths, no illegal characters, bounded length. */
+    fun sanitizeFileName(raw: String, fallback: String): String {
+        var name = raw.substringAfterLast('/').substringAfterLast('\\').trim()
+        name = name.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]"), "_")
+            .trim('.', ' ')
+        if (name.isEmpty() || name == "." || name == "..") return fallback
+        if (name.length > 120) {
+            val dot = name.lastIndexOf('.')
+            name = if (dot > 0 && name.length - dot <= 10) {
+                name.substring(0, 120 - (name.length - dot)) + name.substring(dot)
+            } else {
+                name.substring(0, 120)
+            }
+        }
+        return name
     }
 }

@@ -610,7 +610,7 @@
     <string name="silco_auto_desc">Obtém servidores de emergência, mede o ping real e liga ao melhor.</string>
     <string name="silco_auto_connect">Ligar</string>
     <string name="silco_warp_title">Modo WARP</string>
-    <string name="silco_warp_desc">Ligação separada Cloudflare WARP (MASQUE).</string>
+    <string name="silco_warp_desc">Ligação separada Cloudflare WARP (WireGuard).</string>
     <string name="silco_warp_connect">Ligar com WARP</string>
     <string name="silco_psiphon_title">Psiphon</string>
     <string name="silco_psiphon_desc">Transporte de emergência Psiphon. Liga primeiro, prova tráfego real e depois transporta todo o aparelho.</string>

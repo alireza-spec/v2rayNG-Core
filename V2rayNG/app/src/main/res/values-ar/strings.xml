@@ -621,7 +621,7 @@
     <string name="silco_auto_desc">يجلب خوادم الطوارئ ويقيس البينغ الحقيقي ويتصل بالأفضل.</string>
     <string name="silco_auto_connect">اتصال</string>
     <string name="silco_warp_title">وضع WARP</string>
-    <string name="silco_warp_desc">اتصال منفصل عبر Cloudflare WARP (MASQUE).</string>
+    <string name="silco_warp_desc">اتصال منفصل عبر Cloudflare WARP (WireGuard).</string>
     <string name="silco_warp_connect">الاتصال عبر WARP</string>
     <string name="silco_psiphon_title">Psiphon</string>
     <string name="silco_psiphon_desc">نقل الطوارئ Psiphon. يتصل أولاً ويثبت حركة حقيقية ثم يحمل الجهاز كله.</string>

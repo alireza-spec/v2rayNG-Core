@@ -454,7 +454,10 @@ object SettingsManager {
         return if (second) {
             AppConfig.DELAY_TEST_URL2
         } else {
+            // A cleared settings field stores ""; an empty test URL
+            // fails every real-ping instead of falling back.
             MmkvManager.decodeSettingsString(AppConfig.PREF_DELAY_TEST_URL)
+                ?.trim()?.takeIf { it.isNotEmpty() }
                 ?: AppConfig.DELAY_TEST_URL
         }
     }
@@ -464,8 +467,9 @@ object SettingsManager {
      * @return The number of concurrent real-ping tests (clamped to 1..64).
      */
     fun getRealPingConcurrency(): Int {
-        val value = MmkvManager.decodeSettingsString(AppConfig.PREF_REAL_PING_CONCURRENCY)?.toIntOrNull() ?: 16
-        return value.coerceIn(1, 128)
+        val value = MmkvManager.decodeSettingsString(AppConfig.PREF_REAL_PING_CONCURRENCY)
+            ?.trim()?.toIntOrNull() ?: 16
+        return value.coerceIn(1, 64)
     }
 
     /**
@@ -477,7 +481,7 @@ object SettingsManager {
      *         if no valid selection is found or if the stored index is invalid.
      */
     fun getCurrentVpnInterfaceAddressConfig(): VpnInterfaceAddressConfig {
-        val selectedIndex = MmkvManager.decodeSettingsString(AppConfig.PREF_VPN_INTERFACE_ADDRESS_CONFIG_INDEX, "0")?.toInt()
+        val selectedIndex = MmkvManager.decodeSettingsString(AppConfig.PREF_VPN_INTERFACE_ADDRESS_CONFIG_INDEX, "0")?.trim()?.toIntOrNull()
         return VpnInterfaceAddressConfig.getConfigByIndex(selectedIndex ?: 0)
     }
 

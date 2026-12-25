@@ -25,7 +25,7 @@ object SpeedtestManager {
      * @param port The port to connect to.
      * @return The connection time in milliseconds, or -1 if the connection failed.
      */
-    fun socketConnectTime(url: String, port: Int, timeoutMs: Int = 1500): Long {
+    fun socketConnectTime(url: String, port: Int, timeoutMs: Int = 3000): Long {
         var socket: Socket? = null
         val start = System.currentTimeMillis()
 

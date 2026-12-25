@@ -1,0 +1,262 @@
+package com.v2ray.ang.handler
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
+import com.v2ray.ang.AppConfig
+import com.v2ray.ang.dto.TestServiceMessage
+import com.v2ray.ang.dto.entities.ProfileItem
+import com.v2ray.ang.enums.EConfigType
+import com.v2ray.ang.helper.MessageHelper
+import com.v2ray.ang.util.LogUtil
+import java.util.UUID
+
+/**
+ * Auto real-delay test after adding: a new subscription or new
+ * configs are tested immediately, but ONLY the really-new configs
+ * of that one group. Existing configs keep their ping until the
+ * user runs a manual test; other groups are never touched.
+ *
+ * Batches run one at a time through CoreTestService (the same real
+ * delay engine as the manual test), deduplicated by GUID, and a
+ * manual cancel drops the queue too. Results land in the stored
+ * ping of each tested GUID; CoreTestService sorts that one group
+ * afterwards when Auto sort after testing is on.
+ */
+object AutoRealDelay {
+
+    enum class Kind { SUBSCRIPTION, CONFIGS }
+
+    data class Batch(val groupId: String, val guids: List<String>, val kind: Kind)
+
+    /** Both switches default ON; off really means no auto test. */
+    fun shouldAutoTest(
+        kind: Kind,
+        subscriptionEnabled: Boolean,
+        configsEnabled: Boolean
+    ): Boolean = when (kind) {
+        Kind.SUBSCRIPTION -> subscriptionEnabled
+        Kind.CONFIGS -> configsEnabled
+    }
+
+    fun subscriptionEnabled(): Boolean = runCatching {
+        MmkvManager.decodeSettingsBool(
+            AppConfig.PREF_AUTO_REAL_DELAY_AFTER_SUBSCRIPTION,
+            AppConfig.DEFAULT_AUTO_REAL_DELAY_AFTER_SUBSCRIPTION
+        )
+    }.getOrDefault(AppConfig.DEFAULT_AUTO_REAL_DELAY_AFTER_SUBSCRIPTION)
+
+    fun configsEnabled(): Boolean = runCatching {
+        MmkvManager.decodeSettingsBool(
+            AppConfig.PREF_AUTO_REAL_DELAY_AFTER_CONFIGS,
+            AppConfig.DEFAULT_AUTO_REAL_DELAY_AFTER_CONFIGS
+        )
+    }.getOrDefault(AppConfig.DEFAULT_AUTO_REAL_DELAY_AFTER_CONFIGS)
+
+    /**
+     * A config the auto test may run: never a system profile, never
+     * a group/complex profile, and never plain VLESS-no-TLS to a
+     * public address (the core refuses it with a red error; it is
+     * skipped silently instead of faking a result).
+     */
+    fun isTestable(profile: ProfileItem): Boolean {
+        if (profile.systemProfile == true) return false
+        if (profile.remarks in MmkvManager.SYSTEM_REMARKS) return false
+        if (profile.configType == EConfigType.POLICYGROUP ||
+            profile.configType == EConfigType.PROXYCHAIN ||
+            profile.configType == EConfigType.CUSTOM_OUTBOUND
+        ) return false
+        return isConnectable(profile)
+    }
+
+    /** Same plain-VLESS rule as the connect paths. */
+    internal fun isConnectable(p: ProfileItem): Boolean {
+        if (p.configType != EConfigType.VLESS) return true
+        val security = p.security.orEmpty().trim().lowercase()
+        if (security == "tls" || security == "reality") return true
+        val encryption = p.method.orEmpty().trim().lowercase()
+        if (encryption.isNotEmpty() && encryption != "none") return true
+        val host = p.server.orEmpty().trim().trim('[', ']')
+        if (host.isEmpty()) return false
+        if (!host.all { it.isDigit() || it == '.' } && !host.contains(":")) return true
+        val parts = host.split(".").map { it.toIntOrNull() }
+        if (parts.size == 4 && parts.all { it != null && it in 0..255 }) {
+            val a = parts[0]!!
+            val b = parts[1]!!
+            return a == 10 || a == 127 || (a == 172 && b in 16..31) ||
+                (a == 192 && b == 168) || (a == 169 && b == 254) || a == 0
+        }
+        val lower = host.lowercase()
+        return lower == "::1" || lower.startsWith("fe80:") ||
+            lower.startsWith("fc") || lower.startsWith("fd")
+    }
+
+    /**
+     * Really-new GUIDs of one incoming batch: identity not present
+     * in the group before the add, and no ping inherited by identity
+     * from anywhere ([preservedGuids]). Duplicates inside the batch
+     * itself test once. Existing configs are never selected, so
+     * their stored ping cannot be reset or replaced by an auto test.
+     */
+    fun selectNewGuids(
+        incoming: Map<String, ProfileItem>,
+        existingProfiles: Collection<ProfileItem?>,
+        preservedGuids: Set<String>
+    ): List<String> {
+        val existingIdentities = existingProfiles.filterNotNull()
+            .mapTo(HashSet()) { it.duplicateIdentity() }
+        val seenIdentities = HashSet<ProfileItem>()
+        return incoming.entries.mapNotNull { (guid, profile) ->
+            if (guid in preservedGuids) return@mapNotNull null
+            if (!isTestable(profile)) return@mapNotNull null
+            val identity = profile.duplicateIdentity()
+            if (identity in existingIdentities) return@mapNotNull null
+            if (!seenIdentities.add(identity)) return@mapNotNull null
+            guid
+        }
+    }
+
+    /** GUIDs of [batch] not already queued or running. */
+    internal fun dedupeBatch(
+        batch: Batch,
+        queuedGuids: Set<String>,
+        runningGuids: Set<String>
+    ): Batch = batch.copy(
+        guids = batch.guids.distinct()
+            .filter { it !in queuedGuids && it !in runningGuids }
+    )
+
+    // ── Queue ────────────────────────────────────────────────────────
+
+    private const val REQUEST_PREFIX = "auto-real-delay-"
+
+    fun isAutoRequestId(requestId: String): Boolean =
+        requestId.startsWith(REQUEST_PREFIX)
+
+    @Volatile private var appContext: Context? = null
+    private val lock = Any()
+    private val queue = ArrayDeque<Batch>()
+    private var running: Batch? = null
+    private var runningRequestId: String? = null
+    private var receiverRegistered = false
+
+    fun init(context: Context) {
+        appContext = context.applicationContext
+    }
+
+    /**
+     * Queues one isolated batch. No-op when the matching switch is
+     * off, the batch is empty, or every GUID is already queued or
+     * running. Never blocks the caller or the UI.
+     */
+    fun enqueue(batch: Batch) {
+        if (batch.guids.isEmpty()) return
+        if (!shouldAutoTest(batch.kind, subscriptionEnabled(), configsEnabled())) {
+            LogUtil.i(
+                AppConfig.TAG,
+                "AutoRealDelay: ${batch.kind} auto test off, skipping ${batch.guids.size}"
+            )
+            return
+        }
+        val ctx = appContext ?: return
+        synchronized(lock) {
+            val queuedGuids = queue.flatMapTo(HashSet()) { it.guids }
+            val deduped = dedupeBatch(
+                batch, queuedGuids, running?.guids?.toSet().orEmpty()
+            )
+            if (deduped.guids.isEmpty()) return
+            queue.addLast(deduped)
+            LogUtil.i(
+                AppConfig.TAG,
+                "AutoRealDelay: queued ${deduped.guids.size} new ${batch.kind} " +
+                    "configs in group ${batch.groupId.ifEmpty { "default" }}"
+            )
+            ensureReceiverLocked(ctx)
+            startNextLocked(ctx)
+        }
+    }
+
+    /** Manual cancel: the running auto batch and the queue go too. */
+    fun cancelAll() {
+        synchronized(lock) {
+            queue.clear()
+            running = null
+            runningRequestId = null
+        }
+    }
+
+    private fun ensureReceiverLocked(ctx: Context) {
+        if (receiverRegistered) return
+        receiverRegistered = true
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                val requestId =
+                    intent?.getStringExtra(MessageHelper.EXTRA_REQUEST_ID).orEmpty()
+                if (!requestId.startsWith(REQUEST_PREFIX)) return
+                val what = intent?.getIntExtra("key", -1) ?: -1
+                synchronized(lock) {
+                    if (requestId != runningRequestId) return
+                    running = null
+                    runningRequestId = null
+                    if (what == AppConfig.MSG_MEASURE_CONFIG_CANCEL) {
+                        // Cancelled (manual cancel stops the service):
+                        // drop the queue instead of restarting tests
+                        // the user just stopped.
+                        queue.clear()
+                        return
+                    }
+                    startNextLocked(ctx)
+                }
+            }
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                ctx, receiver,
+                IntentFilter(AppConfig.BROADCAST_ACTION_ACTIVITY),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        }.onFailure {
+            receiverRegistered = false
+            LogUtil.e(AppConfig.TAG, "AutoRealDelay: receiver failed", it)
+        }
+    }
+
+    private fun startNextLocked(ctx: Context) {
+        if (running != null) return
+        val next = queue.removeFirstOrNull() ?: return
+        running = next
+        val requestId = REQUEST_PREFIX + UUID.randomUUID()
+        runningRequestId = requestId
+        LogUtil.i(
+            AppConfig.TAG,
+            "AutoRealDelay: testing ${next.guids.size} new configs " +
+                "in group ${next.groupId.ifEmpty { "default" }}"
+        )
+        MessageHelper.sendMsg2TestService(
+            ctx,
+            TestServiceMessage(
+                key = AppConfig.MSG_MEASURE_CONFIG_START,
+                subscriptionId = next.groupId,
+                serverGuids = next.guids,
+                autoTest = true
+            ),
+            requestId
+        )
+        // Watchdog: if the test process died without a finish/cancel
+        // broadcast, unstick the queue instead of blocking forever.
+        val watchdogMs = 30_000L + next.guids.size * 5_000L
+        Thread {
+            Thread.sleep(watchdogMs)
+            synchronized(lock) {
+                if (runningRequestId == requestId) {
+                    LogUtil.w(AppConfig.TAG, "AutoRealDelay: watchdog, next batch")
+                    running = null
+                    runningRequestId = null
+                    startNextLocked(ctx)
+                }
+            }
+        }.apply { isDaemon = true }.start()
+    }
+}

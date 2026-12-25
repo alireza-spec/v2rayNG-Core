@@ -24,6 +24,28 @@ plugins {
 
 val stripGoClasses = Attribute.of("silcong.stripGoClasses", Boolean::class.javaObjectType)
 
+// Persistent SilcoNG signing identity (see SIGNING.md at the repo root).
+// Without these env vars AGP falls back to a freshly generated debug
+// keystore on every CI runner, so each release is signed with a different
+// certificate and Android refuses to install it over the previous version.
+// CI supplies the keystore from GitHub secrets; the values never live in
+// the repo. A partial set is a hard error, never a silent fallback.
+val silcongSigningEnv = listOf(
+    "SILCONG_KEYSTORE_PATH",
+    "SILCONG_KEYSTORE_PASSWORD",
+    "SILCONG_KEY_ALIAS",
+    "SILCONG_KEY_PASSWORD"
+).associateWith { providers.environmentVariable(it).orNull }
+val silcongSigningPresent = silcongSigningEnv.filterValues { !it.isNullOrBlank() }
+val hasSilcongSigning = silcongSigningPresent.size == silcongSigningEnv.size
+if (silcongSigningPresent.isNotEmpty() && !hasSilcongSigning) {
+    throw GradleException(
+        "Partial SilcoNG signing configuration: missing " +
+            (silcongSigningEnv.keys - silcongSigningPresent.keys).joinToString(", ") +
+            ". Set all four env vars or none (see SIGNING.md)."
+    )
+}
+
 android {
     namespace = "com.v2ray.ang"
     compileSdk {
@@ -40,8 +62,8 @@ android {
         applicationId = "app.silcong.vpn"
         minSdk = 24
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.0.3"
 
         val abiFilterList = providers.gradleProperty("ABI_FILTERS").orNull?.split(';')
         splits {
@@ -65,9 +87,27 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (hasSilcongSigning) {
+            create("silcong") {
+                storeFile = file(silcongSigningEnv.getValue("SILCONG_KEYSTORE_PATH")!!)
+                storePassword = silcongSigningEnv.getValue("SILCONG_KEYSTORE_PASSWORD")
+                keyAlias = silcongSigningEnv.getValue("SILCONG_KEY_ALIAS")
+                keyPassword = silcongSigningEnv.getValue("SILCONG_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
+            // CI publishes the playstore debug variant, so it must carry the
+            // persistent certificate too, not the runner's ephemeral debug
+            // key. Without the env vars (local dev, test.yml) AGP's default
+            // debug keystore is used and the APK is not publishable.
+            if (hasSilcongSigning) {
+                signingConfig = signingConfigs.getByName("silcong")
+            }
         }
         release {
             isMinifyEnabled = false
@@ -75,6 +115,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // Same persistent identity as debug; without the env vars the
+            // release APK is left unsigned rather than signed with a
+            // throwaway key.
+            if (hasSilcongSigning) {
+                signingConfig = signingConfigs.getByName("silcong")
+            }
         }
     }
 
@@ -128,12 +174,9 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
-            // Both gomobile AARs ship libgojni.so; keep libv2ray's, matching
-            // the retained go.* classes (see StripGoClassesTransform).
-            pickFirsts += "lib/arm64-v8a/libgojni.so"
-            pickFirsts += "lib/armeabi-v7a/libgojni.so"
-            pickFirsts += "lib/x86/libgojni.so"
-            pickFirsts += "lib/x86_64/libgojni.so"
+            // No pickFirsts for libgojni.so: CI renames Psiphon's copy to
+            // libpsiphon.so (see build.yml), so a duplicate here is a real
+            // clash and must fail the build, not silently drop a runtime.
         }
     }
 
@@ -220,7 +263,8 @@ dependencies {
     implementation(libs.mmkv.static)
     implementation(libs.gson)
     implementation(libs.okhttp)
-    // Psiphon AAR stripped of duplicate go classes in CI, in libs/
+    // Psiphon AAR prepared in CI (go classes stripped, native lib
+    // renamed to libpsiphon.so), in libs/
 
     // Reactive and Utility Libraries
     implementation(libs.kotlinx.coroutines.android)

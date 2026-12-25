@@ -613,7 +613,7 @@
     <string name="silco_auto_desc">سرورهای اضطراری را می‌گیرد، پینگ واقعی را می‌سنجد و به بهترین وصل می‌شود.</string>
     <string name="silco_auto_connect">اتصال</string>
     <string name="silco_warp_title">حالت WARP</string>
-    <string name="silco_warp_desc">اتصال جداگانه Cloudflare WARP (MASQUE).</string>
+    <string name="silco_warp_desc">اتصال جداگانه Cloudflare WARP (WireGuard).</string>
     <string name="silco_warp_connect">اتصال با WARP</string>
     <string name="silco_psiphon_title">سایفون</string>
     <string name="silco_psiphon_desc">مسیر اضطراری سایفون. اول وصل می‌شود، ترافیک واقعی را ثابت می‌کند، بعد کل گوشی را می‌برد.</string>

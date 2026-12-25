@@ -94,12 +94,13 @@ fun FlagImage(code: String, height: Dp = 18.dp, modifier: Modifier = Modifier) {
     Canvas(modifier.size(height * aspect, height).clip(flagClipShape)) {
         if (cc == "ir") {
             drawIranLionSun(size.width, size.height)
-        } else if (sprite != null && entry != null) {
-            val cell = sprite.width / 16
+        } else if (entry != null && sprite?.also { } != null) {
+            val bmp = sprite!!
+            val cell = bmp.width / 16
             val idx = entry.first
             val fh = (cell / aspect).toInt().coerceAtMost(cell)
             drawImage(
-                image = sprite,
+                image = bmp,
                 srcOffset = IntOffset((idx % 16) * cell, (idx / 16) * cell + (cell - fh) / 2),
                 srcSize = IntSize(cell, fh),
                 dstSize = IntSize(size.width.toInt(), size.height.toInt())

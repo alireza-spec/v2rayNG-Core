@@ -290,7 +290,17 @@ object MmkvManager {
      * @return The server GUID.
      */
     fun encodeServerConfig(guid: String, config: ProfileItem): String {
-        val key = guid.ifBlank { Utils.getUuid() }
+        config.remarks = VeloceLogic.sanitizeName(config.remarks)
+        // Re-adding the same config to the same group updates it in
+        // place (same GUID/ping/selection) instead of duplicating.
+        val key = guid.ifBlank {
+            val groupId = getSubscriptionId(config.subscriptionId)
+            decodeServerList(groupId).firstOrNull { existing ->
+                decodeServerConfig(existing)?.duplicateIdentity() == config.duplicateIdentity()
+            } ?: Utils.getUuid()
+        }
+        var isNewProfile = false
+        var preservedDelay = false
         withProfileIndexLock {
             // A profile stored under a fresh GUID inherits the ping result of the
             // same config; an existing result of its own is never overwritten.
@@ -299,6 +309,7 @@ object MmkvManager {
             } else {
                 emptyMap()
             }
+            preservedDelay = preservedDelays.isNotEmpty()
             requireStorageWrite(
                 profileFullStorage.encode(key, JsonUtil.toJson(config)),
                 "Failed to save profile payload",
@@ -310,6 +321,7 @@ object MmkvManager {
             val serverList = decodeServerList(subId)
 
             if (!serverList.contains(key)) {
+                isNewProfile = true
                 serverList.add(0, key)
                 requireStorageWrite(
                     persistServerList(serverList, subId),
@@ -325,6 +337,18 @@ object MmkvManager {
         }
 
         DataChangeBus.notify(DataChangeBus.Reason.SERVERS)
+        // Auto real-delay after adding a single config (manual, file,
+        // QR): only a genuinely new, testable profile with no
+        // inherited ping. Edits and system profiles never queue.
+        if (isNewProfile && !preservedDelay && AutoRealDelay.isTestable(config)) {
+            AutoRealDelay.enqueue(
+                AutoRealDelay.Batch(
+                    groupId = getSubscriptionId(config.subscriptionId),
+                    guids = listOf(key),
+                    kind = AutoRealDelay.Kind.CONFIGS
+                )
+            )
+        }
         return key
     }
 
@@ -344,8 +368,39 @@ object MmkvManager {
     ) {
         if (profiles.isEmpty()) return
 
+        var autoBatch: AutoRealDelay.Batch? = null
         withProfileIndexLock {
             val existingGroupServers = decodeServerList(subscriptionId).toList()
+            // Append dedupe: an identical config already in the group
+            // (or earlier in this batch) is updated under its existing
+            // GUID, keeping ping and selection; no duplicate row.
+            val effectiveProfiles: Map<String, ProfileItem>
+            val effectiveRaw: Map<String, String>
+            if (append) {
+                profiles.values.forEach {
+                    it.remarks = VeloceLogic.sanitizeName(it.remarks)
+                }
+                val existing = existingGroupServers.associateWith { decodeServerConfig(it) }
+                val resolved = VeloceLogic.dedupeGuids(profiles, existing)
+                val merged = LinkedHashMap<String, ProfileItem>()
+                val mergedRaw = HashMap<String, String>()
+                effectiveProfiles.forEach { (guid, profile) ->
+                    val target = resolved[guid] ?: guid
+                    if (target in existingGroupServers) {
+                        profile.addedTime = existing[target]?.addedTime ?: profile.addedTime
+                    }
+                    merged[target] = profile
+                    rawConfigs[guid]?.let { mergedRaw[target] = it }
+                }
+                effectiveProfiles = merged
+                effectiveRaw = mergedRaw
+            } else {
+                profiles.values.forEach {
+                    it.remarks = VeloceLogic.sanitizeName(it.remarks)
+                }
+                effectiveProfiles = profiles
+                effectiveRaw = rawConfigs
+            }
             val replacedServers = if (append) {
                 emptyList()
             } else {
@@ -355,7 +410,27 @@ object MmkvManager {
             // (and their GUID-keyed results) are removed below. This is what keeps
             // pings alive across a subscription add, refresh or import: only a ping
             // test run by the user may replace a result.
-            val preservedDelays = preservedTestDelays(profiles, existingGroupServers)
+            val preservedDelays = preservedTestDelays(effectiveProfiles, existingGroupServers)
+            // Auto real-delay: only really-new configs of THIS group.
+            // Identity already in the group, or a ping inherited by
+            // identity, means not new: its ping stays untouched.
+            val newGuids = AutoRealDelay.selectNewGuids(
+                incoming = effectiveProfiles,
+                existingProfiles = existingGroupServers.map { decodeServerConfig(it) },
+                preservedGuids = preservedDelays.keys
+            )
+            if (newGuids.isNotEmpty()) {
+                val groupId = getSubscriptionId(subscriptionId)
+                autoBatch = AutoRealDelay.Batch(
+                    groupId = groupId,
+                    guids = newGuids,
+                    kind = if (groupId == DEFAULT_SUBSCRIPTION_ID) {
+                        AutoRealDelay.Kind.CONFIGS
+                    } else {
+                        AutoRealDelay.Kind.SUBSCRIPTION
+                    }
+                )
+            }
             val previousSelection = getSelectServer()
             val selectedProfile = if (!append &&
                 previousSelection != null &&
@@ -366,17 +441,17 @@ object MmkvManager {
                 null
             }
             val replacementSelection = ProfileReplacement.findSelectedReplacement(
-                profiles = profiles,
+                profiles = effectiveProfiles,
                 currentSelection = previousSelection,
                 selectedProfile = selectedProfile,
             )
 
-            profiles.forEach { (guid, profile) ->
+            effectiveProfiles.forEach { (guid, profile) ->
                 requireStorageWrite(
                     profileFullStorage.encode(guid, JsonUtil.toJson(profile)),
                     "Failed to save profile payload",
                 )
-                rawConfigs[guid]?.let { raw ->
+                effectiveRaw[guid]?.let { raw ->
                     requireStorageWrite(
                         serverRawStorage.encode(guid, raw),
                         "Failed to save raw profile payload",
@@ -390,11 +465,11 @@ object MmkvManager {
             } else {
                 ProfileReplacement.findKeptGroups(
                     replacedProfiles = replacedServers.associateWith(::decodeServerConfig),
-                    profiles = profiles.values,
+                    profiles = effectiveProfiles.values,
                 ).toMutableList()
             }
             val indexedServers = serverList.toHashSet()
-            profiles.keys.forEach { guid ->
+            effectiveProfiles.keys.forEach { guid ->
                 if (indexedServers.add(guid)) {
                     serverList.add(0, guid)
                 }
@@ -422,6 +497,7 @@ object MmkvManager {
             removeProfilePayloads(removablePayloads)
         }
         DataChangeBus.notify(DataChangeBus.Reason.SERVERS)
+        autoBatch?.let { AutoRealDelay.enqueue(it) }
     }
 
     /**
@@ -429,9 +505,13 @@ object MmkvManager {
      *
      * @param guid The server GUID.
      */
-    /** SilcoNG internal lane profiles are system/locked: visible in the
-     *  list, but cleanup, subscription sync and user delete must never
-     *  remove them. Only an explicit identity reset passes force=true. */
+    /** SilcoNG internal lane profiles are system/locked: visible in
+     *  the list, no edit/share. Cleanup, subscription sync and bulk
+     *  delete never remove them; only an explicit confirmed user
+     *  delete (or identity reset) passes force=true, and the profile
+     *  is recreated on the next connection. */
+    internal fun canRemoveServer(isSystem: Boolean, force: Boolean): Boolean =
+        force || !isSystem
     fun isSystemProfile(guid: String): Boolean {
         val p = decodeServerConfig(guid) ?: return false
         return p.systemProfile == true || p.remarks in SYSTEM_REMARKS
@@ -540,7 +620,7 @@ object MmkvManager {
         if (guid.isBlank()) {
             return
         }
-        if (!force && isSystemProfile(guid)) return
+        if (!canRemoveServer(isSystemProfile(guid), force)) return
 
         // Get config to determine which subscription to update
         val config = decodeServerConfig(guid)

@@ -44,8 +44,6 @@ object SettingsManager {
         //ensureDefaultSubscription()
         initRoutingRulesets(context)
         migrateServerListToSubscriptions()
-        migrateHysteria2PinSHA256()
-        migrateProxyChainProfileList()
     }
 
     /**
@@ -345,6 +343,31 @@ object SettingsManager {
         return MmkvManager.decodeSettingsString(AppConfig.PREF_SOCKS_USERNAME)?.trim()?.takeIf { it.isNotEmpty() }
     }
 
+    /** First private LAN IPv4 of an up, non-loopback interface. */
+    fun lanIpAddress(): String? = runCatching {
+        java.net.NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp && !it.isLoopback && !it.isVirtual }
+            .flatMap { it.inetAddresses.toList() }
+            .mapNotNull { it.hostAddress }
+            .firstOrNull { VeloceLogic.isPrivateLanIp(it) }
+    }.getOrNull()
+
+    /** Resolved LAN-sharing bind; null means no LAN address found. */
+    fun lanSharingBind(): String? = VeloceLogic.resolveBind(
+        MmkvManager.decodeSettingsString(AppConfig.PREF_LAN_SHARING_BIND, "lan"),
+        lanIpAddress()
+    )
+
+    fun lanSharingMode(): VeloceLogic.LanMode = VeloceLogic.lanMode(
+        MmkvManager.decodeSettingsString(AppConfig.PREF_LAN_SHARING_MODE, "mixed")
+    )
+
+    fun lanSharingPort(): Int {
+        val custom = MmkvManager.decodeSettingsString(AppConfig.PREF_LAN_SHARING_PORT)
+            ?.trim()?.toIntOrNull()
+        return if (custom != null && custom in 1..65534) custom else getSocksPort()
+    }
+
     fun getSocksPassword(): String? {
         return MmkvManager.decodeSettingsString(AppConfig.PREF_SOCKS_PASSWORD)?.trim()?.takeIf { it.isNotEmpty() }
     }
@@ -468,9 +491,13 @@ object SettingsManager {
      */
     fun getRealPingConcurrency(): Int {
         val value = MmkvManager.decodeSettingsString(AppConfig.PREF_REAL_PING_CONCURRENCY)
-            ?.trim()?.toIntOrNull() ?: 16
-        return value.coerceIn(1, 64)
+            ?.trim()?.toIntOrNull() ?: 8
+        return value.coerceIn(1, 32)
     }
+
+    /** Warm (default): two requests, only the second is reported. Cold: one. */
+    fun isWarmDelayTest(): Boolean =
+        MmkvManager.decodeSettingsString(AppConfig.PREF_DELAY_TEST_MODE, "warm") != "cold"
 
     /**
      * Retrieves the currently selected VPN interface address configuration.
@@ -568,6 +595,12 @@ object SettingsManager {
         if (MmkvManager.decodeSettingsString(key).isNullOrEmpty()) {
             MmkvManager.encodeSettings(key, default)
         }
+    }
+
+    /** Heavy one-time profile scans, run after the first UI frame. */
+    fun initDeferred() {
+        migrateHysteria2PinSHA256()
+        migrateProxyChainProfileList()
     }
 
     private fun migrateHysteria2PinSHA256() {

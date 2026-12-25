@@ -15,7 +15,9 @@ import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.isNotNullEmpty
 import com.v2ray.ang.fmt.CustomFmt
 import com.v2ray.ang.fmt.CustomOutboundFmt
+import com.v2ray.ang.fmt.HttpFmt
 import com.v2ray.ang.fmt.Hysteria2Fmt
+import com.v2ray.ang.fmt.HysteriaFmt
 import com.v2ray.ang.fmt.MasqueFmt
 import com.v2ray.ang.fmt.ShadowsocksFmt
 import com.v2ray.ang.fmt.SocksFmt
@@ -54,6 +56,8 @@ object AngConfigManager {
             EConfigType.HYSTERIA2.protocolScheme to Hysteria2Fmt::parse,
             EConfigType.MASQUE.protocolScheme to MasqueFmt::parse,
             AppConfig.HY2 to Hysteria2Fmt::parse,
+            EConfigType.HYSTERIA.protocolScheme to HysteriaFmt::parse,
+            EConfigType.HTTP.protocolScheme to HttpFmt::parse,
         )
     }
 
@@ -172,7 +176,7 @@ object AngConfigManager {
      */
     fun refreshSubscriptionUsage(it: SubscriptionCache): Boolean {
         return try {
-            if (it.guid.isEmpty() || it.subscription.url.isEmpty()) return false
+            if (it.guid.isEmpty() || it.subscription.isLocal || it.subscription.url.isEmpty()) return false
             val url = HttpUtil.toIdnUrl(it.subscription.url)
             if (!Utils.isValidUrl(url)) return false
             if (!it.subscription.allowInsecureUrl && !Utils.isValidSubUrl(url)) return false
@@ -240,6 +244,8 @@ object AngConfigManager {
                 EConfigType.WIREGUARD -> WireguardFmt.toUri(config)
                 EConfigType.HYSTERIA2 -> Hysteria2Fmt.toUri(config)
                 EConfigType.MASQUE -> MasqueFmt.toUri(config)
+                EConfigType.HTTP -> HttpFmt.toUri(config)
+                EConfigType.HYSTERIA -> HysteriaFmt.toUri(config)
                 else -> {}
             }
         } catch (e: Exception) {
@@ -563,7 +569,7 @@ object AngConfigManager {
     fun updateConfigViaSub(it: SubscriptionCache): SubscriptionUpdateResult {
         try {
             // Check if disabled
-            if (!it.subscription.enabled) {
+            if (!it.subscription.enabled || it.subscription.isLocal) {
                 return SubscriptionUpdateResult(skipCount = 1)
             }
 
@@ -668,8 +674,9 @@ object AngConfigManager {
      *
      * @param subId The subscription ID.
      */
-    fun removeInvalidServer(subId: String) {
+    fun removeInvalidServer(subId: String, onlyGuids: Set<String>? = null) {
         val serverList = MmkvManager.decodeServerList(subId)
+            .filter { onlyGuids == null || it in onlyGuids }
         val invalidServers = serverList.filter {
             val aff = MmkvManager.decodeServerAffiliationInfo(it)
             aff != null && aff.testDelayMillis < 0L

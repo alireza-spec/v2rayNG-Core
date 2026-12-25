@@ -25,12 +25,18 @@ object SpeedtestManager {
      * @param port The port to connect to.
      * @return The connection time in milliseconds, or -1 if the connection failed.
      */
-    fun socketConnectTime(url: String, port: Int, timeoutMs: Int = 3000): Long {
+    fun socketConnectTime(
+        url: String,
+        port: Int,
+        timeoutMs: Int = 3000,
+        socketRegistry: MutableSet<Socket>? = null,
+    ): Long {
         var socket: Socket? = null
         val start = System.currentTimeMillis()
 
         try {
             socket = Socket()
+            socketRegistry?.add(socket)
             socket.connect(InetSocketAddress(url, port), timeoutMs)
 
             return System.currentTimeMillis() - start
@@ -41,6 +47,7 @@ object SpeedtestManager {
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to establish socket connection to $url:$port", e)
         } finally {
+            socket?.let { socketRegistry?.remove(it) }
             socket?.let { s ->
                 try {
                     if (!s.isClosed) {
@@ -51,6 +58,11 @@ object SpeedtestManager {
             }
         }
         return -1
+    }
+
+    /** Close every registered in-flight socket (real cancel). */
+    fun closeSockets(registry: Collection<Socket>) {
+        registry.toList().forEach { runCatching { it.close() } }
     }
 
     fun getRemoteIPInfo(): RemoteEndpointInfo? {

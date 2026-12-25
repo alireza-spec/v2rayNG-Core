@@ -21,6 +21,23 @@ object SettingsChangeManager {
         AppConfig.PREF_UI_MODE_NIGHT,
         AppConfig.PREF_DYNAMIC_COLOR,
         AppConfig.PREF_IS_BOOTED,
+        AppConfig.PREF_SPEED_ENABLED,
+        AppConfig.PREF_DELAY_TEST_URL,
+        AppConfig.PREF_DELAY_TEST_MODE,
+        AppConfig.PREF_REAL_PING_CONCURRENCY,
+        AppConfig.PREF_IP_API_URL,
+        AppConfig.PREF_AUTO_REMOVE_INVALID_AFTER_TEST,
+        AppConfig.PREF_AUTO_SORT_AFTER_TEST,
+        AppConfig.PREF_AUTO_REAL_DELAY_AFTER_SUBSCRIPTION,
+        AppConfig.PREF_AUTO_REAL_DELAY_AFTER_CONFIGS,
+        AppConfig.PREF_AUTO_SWITCH_ENABLED,
+        AppConfig.PREF_AUTO_SWITCH_INTERVAL,
+        AppConfig.PREF_AUTO_SWITCH_FAILURES,
+        AppConfig.PREF_AUTO_SWITCH_MAX,
+        AppConfig.PREF_CONFIG_HEALTH_ENABLED,
+        AppConfig.PREF_REAL_SPEED_TEST_ENABLED,
+        AppConfig.PREF_CHECK_UPDATE_PRE_RELEASE,
+        AppConfig.PREF_UPDATE_SUBSCRIPTION,
     )
 
     /**

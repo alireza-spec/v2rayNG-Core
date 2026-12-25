@@ -49,7 +49,7 @@ class TvMainActivity : MainActivity() {
         CompositionLocalProvider(LocalBringIntoViewSpec provides scrollSpec) {
             TvMainScreen(mainViewModel, { action ->
                 val type = when (action) {
-                    MainAction.ImportQRcode -> return@TvMainScreen qrScanner.launch(Unit)
+                    is MainAction.ImportQRcode -> return@TvMainScreen qrScanner.launch(Unit)
                     is MainAction.ImportManually -> EConfigType.fromInt(action.type)
                     is MainAction.EditServer -> action.profile.configType
                     else -> null

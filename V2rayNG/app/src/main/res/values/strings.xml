@@ -1285,6 +1285,9 @@
     <string name="silco_delete_selected">Delete Selected Configs</string>
     <string name="silco_test_selected">Test Real Delay of Selected</string>
     <string name="silco_select_all">Select All</string>
+        <string name="silco_favourites_group">★ Favourites</string>
+    <string name="silco_favourite_add">Add to favourites</string>
+    <string name="silco_favourite_remove">Remove from favourites</string>
     <string name="silco_cancel_selection">Cancel Selection</string>
     <string name="silco_selected_count">%1$d selected</string>
     <string name="silco_delete_selected_confirm">Delete %1$d selected configs?</string>

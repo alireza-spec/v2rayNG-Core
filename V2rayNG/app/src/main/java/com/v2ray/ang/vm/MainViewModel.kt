@@ -31,6 +31,7 @@ import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.matchesPattern
 import com.v2ray.ang.extension.serializable
 import com.v2ray.ang.handler.AngConfigManager
+import com.v2ray.ang.handler.AutoRealDelay
 import com.v2ray.ang.handler.DataChangeBus
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
@@ -346,8 +347,15 @@ class MainViewModel(
             }
 
             is MainServiceEvent.MeasureConfigSuccess -> {
-                val request = testRequests.bulk?.takeIf { it.id == event.requestId } ?: return
-                queueTestResult(event.result, request)
+                val request = testRequests.bulk?.takeIf { it.id == event.requestId }
+                if (request != null) {
+                    queueTestResult(event.result, request)
+                } else if (AutoRealDelay.isAutoRequestId(event.requestId)) {
+                    // Auto test after adding: show the real ping on
+                    // its row at once, without locking the UI into a
+                    // manual Testing state.
+                    applyAutoTestResult(event.result)
+                }
             }
 
             is MainServiceEvent.MeasureConfigNotify -> {
@@ -357,6 +365,14 @@ class MainViewModel(
             }
 
             is MainServiceEvent.MeasureConfigFinish -> {
+                if (AutoRealDelay.isAutoRequestId(event.requestId)) {
+                    // Pick up the sorted order + stored pings.
+                    viewModelScope.launch(ioDispatcher) {
+                        cacheMutex.withLock { groupDataCache.clear() }
+                        reloadAllGroups(_uiState.value.groups.map { it.id })
+                    }
+                    return
+                }
                 val request = testRequests.bulk?.takeIf { it.id == event.requestId } ?: return
                 val scheduledFlush = testResultFlushJob
                 testResultFlushJob = viewModelScope.launch {
@@ -375,6 +391,19 @@ class MainViewModel(
 
             MainServiceEvent.SubUpdateFinish -> {
                 setupGroupTab(forceRefresh = true)
+            }
+        }
+    }
+
+    private fun applyAutoTestResult(result: RealPingResult) {
+        val updates = mapOf(result.guid to result.delayMillis)
+        groupUiFlows.values.forEach { flow ->
+            flow.update { current ->
+                if (current.rows.none { it.guid == result.guid }) current
+                else current.copy(
+                    servers = applyTestDelayResults(current.servers, updates),
+                    rows = applyTestDelayResultsToRows(current.rows, updates),
+                )
             }
         }
     }
@@ -428,7 +457,23 @@ class MainViewModel(
     private fun formatConnectionTestResult(result: ConnectionTestResult): String {
         val status = if (result.delayMillis >= 0) {
             val delay = getString(R.string.server_test_delay_value, result.delayMillis)
-            getString(R.string.connection_test_available, delay)
+            // A Psiphon/WARP exit names its lane: "Psiphon Connected
+            // in X ms", never the generic line. The lane comes from
+            // the live status, or from the selected system profile
+            // after a process restart cleared that status.
+            val lane = SilcoConnect.status.value
+                .takeIf { it.connected }?.lane
+                ?: SilcoConnect.laneForRemarks(
+                    MmkvManager.getSelectServer()
+                        ?.let { MmkvManager.decodeServerConfig(it)?.remarks }
+                )
+            when (lane) {
+                SilcoConnect.Lane.PSIPHON ->
+                    getString(R.string.silco_psiphon_connected_in, delay)
+                SilcoConnect.Lane.WARP ->
+                    getString(R.string.silco_warp_connected_in, delay)
+                else -> getString(R.string.connection_test_available, delay)
+            }
         } else {
             val detail = result.errorMessage.ifBlank {
                 getString(R.string.connection_test_empty_message)
@@ -479,16 +524,21 @@ class MainViewModel(
             MainAction.SortByTestResults -> sortByTestResultsAsync()
             MainAction.UpdateSubscriptions -> updateSubscriptionsOnly(uiState.value.selectedGroupId.ifEmpty { null })
             MainAction.ExportAll -> exportAllAsync()
+            is MainAction.ExportSelected -> exportSelectedAsync(action.guids)
+            is MainAction.DeleteSelected ->
+                deleteSelectedAsync(action.guids, action.confirmedSystemDelete)
+            is MainAction.TestSelected ->
+                testSelectedRealPing(action.guids, action.groupId)
             is MainAction.SelectGroup -> subscriptionIdChanged(action.groupId)
             MainAction.SyncEmergencyServers -> syncEmergencyServers()
             is MainAction.ReorderGroups -> reorderGroups(action.orderedGroupIds)
             is MainAction.DeleteSubscription -> deleteSubscription(action.groupId)
             is MainAction.EditSubscription -> editSubscription(action)
             is MainAction.SelectServer -> updateSelectedGuid(action.guid)
-            is MainAction.RemoveServer -> removeServerAndRefresh(action.guid)
+            is MainAction.RemoveServer -> removeServerAndRefresh(action.guid, action.confirmedSystemDelete)
             is MainAction.Search -> filterConfig(action.query)
-            is MainAction.ImportBatchConfig -> importBatchConfig(action.configText)
-            MainAction.ImportClipboard -> importClipboardAsync()
+            is MainAction.ImportBatchConfig -> importBatchConfig(action.configText, action.destinationId)
+            is MainAction.ImportClipboard -> importClipboardAsync(action.destinationId)
             is MainAction.ShareClipboard -> {
                 if (MmkvManager.isShareLockedProfile(action.guid)) {
                     toast(R.string.silco_emergency_locked)
@@ -519,8 +569,8 @@ class MainViewModel(
             MainAction.ImportSubscriptionLinks,
             MainAction.ToggleService,
             MainAction.TestCurrentServer,
-            MainAction.ImportQRcode,
-            MainAction.ImportConfigLocal,
+            is MainAction.ImportQRcode,
+            is MainAction.ImportConfigLocal,
             is MainAction.ImportManually,
             MainAction.RestartService,
             MainAction.LocateSelectedServer,
@@ -629,8 +679,11 @@ class MainViewModel(
         if (now - lastUsageAutoRefreshAt < 60_000L) return
         lastUsageAutoRefreshAt = now
         viewModelScope.launch(ioDispatcher) {
+            // Fast start: first frame and list first, usage refresh after.
+            delay(3_000)
             val targets = getSubscriptions().filter { cache ->
-                cache.subscription.url.isNotEmpty() &&
+                !cache.subscription.isLocal &&
+                    cache.subscription.url.isNotEmpty() &&
                     cache.subscription.remarks != com.v2ray.ang.core.SilcoConnect.EMERGENCY_NAME &&
                     (cache.subscription.usageInfo?.fetchedAt ?: 0L) < now - 5 * 60_000L
             }
@@ -655,7 +708,7 @@ class MainViewModel(
             flow.update { it.copy(usageRefreshing = true) }
             try {
                 val cache = getSubscriptions().firstOrNull { it.guid == groupId } ?: return@launch
-                if (cache.subscription.url.isEmpty() ||
+                if (cache.subscription.isLocal || cache.subscription.url.isEmpty() ||
                     cache.subscription.remarks == com.v2ray.ang.core.SilcoConnect.EMERGENCY_NAME
                 ) return@launch
                 AngConfigManager.refreshSubscriptionUsage(cache)
@@ -815,10 +868,10 @@ class MainViewModel(
     }
 
     // ---------- Business actions (coroutine-based) ----------
-    private fun importClipboardAsync() {
+    private fun importClipboardAsync(destinationId: String? = null) {
         try {
             val text = Utils.getClipboard(app)
-            importBatchConfig(text)
+            importBatchConfig(text, destinationId)
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to import config from clipboard", e)
             toastError(R.string.toast_failure)
@@ -838,16 +891,20 @@ class MainViewModel(
         }
     }
 
-    private fun importBatchConfig(configText: String) {
+    private fun importBatchConfig(configText: String, destinationId: String? = null) {
         launchLoading {
             withContext(ioDispatcher) {
                 try {
+                    val destination = destinationId ?: uiState.value.selectedGroupId
                     val (count, countSub) = importBatchConfigFromText(
-                        configText, uiState.value.selectedGroupId, true
+                        configText, destination, true
                     )
                     when {
                         count > 0 -> {
                             toast(getString(R.string.title_import_config_count, count))
+                            if (destination.isNotEmpty()) {
+                                subscriptionIdChanged(destination)
+                            }
                             setupGroupTab(forceRefresh = true)
                         }
 
@@ -873,6 +930,122 @@ class MainViewModel(
                 refreshSelectedGuid()
             }
         )
+    }
+
+    private fun exportSelectedAsync(guids: List<String>) {
+        launchLoading {
+            withContext(ioDispatcher) {
+                val (exportable, skipped) =
+                    com.v2ray.ang.handler.VeloceLogic.partitionExportable(guids) {
+                        MmkvManager.isShareLockedProfile(it)
+                    }
+                val ret = if (exportable.isEmpty()) 0
+                else shareNonCustomConfigsToClipboard(exportable)
+                when {
+                    ret > 0 && skipped.isNotEmpty() -> toast(
+                        getString(
+                            R.string.silco_export_selected_skipped,
+                            ret, skipped.size
+                        )
+                    )
+                    ret > 0 -> toast(
+                        getString(R.string.title_export_config_count, ret)
+                    )
+                    skipped.isNotEmpty() -> toastError(
+                        getString(
+                            R.string.silco_export_selected_all_skipped,
+                            skipped.size
+                        )
+                    )
+                    else -> toastError(R.string.toast_failure)
+                }
+            }
+        }
+    }
+
+    private fun deleteSelectedAsync(
+        guids: List<String>,
+        confirmedSystemDelete: Boolean,
+    ) {
+        launchLoading {
+            withContext(ioDispatcher) {
+                val (normal, system) =
+                    com.v2ray.ang.handler.VeloceLogic.partitionDeletable(guids) {
+                        MmkvManager.isSystemProfile(it)
+                    }
+                var deleted = 0
+                normal.forEach { guid ->
+                    // The running selected config is never deleted
+                    // from under the core.
+                    if (guid == uiState.value.selectedGuid &&
+                        uiState.value.isRunning
+                    ) return@forEach
+                    val existed = decodeServerConfig(guid) != null
+                    removeServer(guid)
+                    if (existed && decodeServerConfig(guid) == null) deleted++
+                }
+                if (confirmedSystemDelete && system.isNotEmpty()) {
+                    SilcoConnect.cancelConnectJob()
+                    system.forEach { guid ->
+                        val remarks = decodeServerConfig(guid)?.remarks
+                        when (SilcoConnect.laneForRemarks(remarks)) {
+                            SilcoConnect.Lane.PSIPHON ->
+                                SilcoConnect.disconnectPsiphon(app)
+                            SilcoConnect.Lane.WARP ->
+                                SilcoConnect.disconnectWarp(app)
+                            else -> SilcoConnect.clear()
+                        }
+                        val existed = decodeServerConfig(guid) != null
+                        MmkvManager.removeServer(guid, force = true)
+                        if (existed && decodeServerConfig(guid) == null) deleted++
+                    }
+                }
+                cacheMutex.withLock { groupDataCache.clear() }
+                setupGroupTab(forceRefresh = true)
+                toast(getString(R.string.title_del_config_count, deleted))
+            }
+        }
+    }
+
+    /** Real-delay test for exactly [guids] of [groupId]; nothing else
+     *  is tested, reset or sorted. Auto-sort (when on) reorders only
+     *  this group in the test service. */
+    fun testSelectedRealPing(guids: List<String>, groupId: String) {
+        if (guids.isEmpty()) return
+        cancelAllPing()
+        val request = testRequests.beginBulk(groupId)
+        mutableServerGroupState(groupId).update { current ->
+            current.copy(
+                servers = current.servers.map {
+                    if (it.guid in guids) it.copy(testDelayMillis = 0L) else it
+                },
+                rows = current.rows.map {
+                    if (it.guid in guids) it.copy(testDelayMillis = 0L) else it
+                }
+            )
+        }
+        _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }
+        val message = TestServiceMessage(
+            key = AppConfig.MSG_MEASURE_CONFIG_START,
+            subscriptionId = groupId,
+            serverGuids = guids,
+            onlyTcp = false
+        )
+        bulkTestJob = viewModelScope.launch {
+            withContext(ioDispatcher) { clearAllTestDelayResults(guids) }
+            sendMsg2TestService(message, request.id)
+            delay(
+                bulkTestWatchdogMs(
+                    count = guids.size,
+                    onlyTcp = false,
+                    concurrency = SettingsManager.getRealPingConcurrency()
+                )
+            )
+            if (testRequests.bulk?.id == request.id) {
+                cancelAllPingService()
+                onTestsFinished(request.id, cancelled = true)
+            }
+        }
     }
 
     private fun exportAllAsync() {
@@ -1213,19 +1386,36 @@ class MainViewModel(
         _uiState.update { it.copy(selectedGuid = getSelectServer()) }
     }
 
-    fun removeServerAndRefresh(guid: String) {
-        if (MmkvManager.isSystemProfile(guid)) {
+    fun removeServerAndRefresh(guid: String, confirmedSystemDelete: Boolean = false) {
+        val isSystem = MmkvManager.isSystemProfile(guid)
+        if (isSystem && !confirmedSystemDelete) {
+            // Bulk/menu paths never delete a system profile; only the
+            // explicit confirmed trash tap does.
             toast(R.string.silco_system_locked)
             return
         }
-        if (guid == uiState.value.selectedGuid) {
+        if (!isSystem && guid == uiState.value.selectedGuid) {
             toast(R.string.toast_action_not_allowed)
             return
         }
+        if (isSystem) {
+            // Never leave a running core pointing at a deleted
+            // profile: cancel + disconnect its lane first. The
+            // profile is recreated on the next connection.
+            val remarks = MmkvManager.decodeServerConfig(guid)?.remarks
+            SilcoConnect.cancelConnectJob()
+            when (SilcoConnect.laneForRemarks(remarks)) {
+                SilcoConnect.Lane.PSIPHON -> SilcoConnect.disconnectPsiphon(app)
+                SilcoConnect.Lane.WARP -> SilcoConnect.disconnectWarp(app)
+                else -> SilcoConnect.clear()
+            }
+        }
         viewModelScope.launch(ioDispatcher) {
-            removeServer(guid)
+            if (isSystem) MmkvManager.removeServer(guid, force = true)
+            else removeServer(guid)
             cacheMutex.withLock { groupDataCache.clear() }
             setupGroupTab(forceRefresh = true).join()
+            refreshSelectedGuid()
         }
     }
 
@@ -1269,6 +1459,7 @@ class MainViewModel(
 
     // ---------- Testing ----------
     fun cancelAllPing() {
+        AutoRealDelay.cancelAll()
         bulkTestJob?.cancel()
         bulkTestJob = null
         testRequests.cancelBulk()
@@ -1312,7 +1503,9 @@ class MainViewModel(
         val message = TestServiceMessage(
             key = AppConfig.MSG_MEASURE_CONFIG_START,
             subscriptionId = groupId,
-            serverGuids = if (uiState.value.searchQuery.isNotEmpty()) serverGuids else emptyList(),
+            // Always explicit: the test service must never widen a
+            // batch to a whole group or every server by fallback.
+            serverGuids = serverGuids,
             onlyTcp = onlyTcp
         )
         _uiState.update {
@@ -1568,7 +1761,7 @@ class MainViewModel(
 
     private companion object {
         const val SEARCH_QUERY_KEY = "main_search_query"
-        const val TEST_RESULT_FLUSH_INTERVAL_MS = 500L
+        const val TEST_RESULT_FLUSH_INTERVAL_MS = 120L
         const val CURRENT_TEST_WATCHDOG_MS = 30_000L
         const val DATA_CHANGE_DEBOUNCE_MS = 350L
     }

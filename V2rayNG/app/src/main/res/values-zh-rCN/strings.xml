@@ -611,7 +611,7 @@
     <string name="silco_auto_desc">获取紧急服务器，测量真实延迟并连接最佳服务器。</string>
     <string name="silco_auto_connect">连接</string>
     <string name="silco_warp_title">WARP 模式</string>
-    <string name="silco_warp_desc">独立的 Cloudflare WARP (MASQUE) 连接。</string>
+    <string name="silco_warp_desc">独立的 Cloudflare WARP (WireGuard) 连接。</string>
     <string name="silco_warp_connect">使用 WARP 连接</string>
     <string name="silco_psiphon_title">Psiphon</string>
     <string name="silco_psiphon_desc">Psiphon 紧急传输。先连接，证明真实流量，然后承载整个设备。</string>

@@ -11,7 +11,8 @@ class MainImportMenuTest {
 
     @Test
     fun tvMoreMenuLeavesRestartToTheToolbarAndOmitsDeleteAll() {
-        assertEquals(listOf(MainMoreMenuAction.RestartService, MainMoreMenuAction.DeleteAll, MainMoreMenuAction.UpdateSubscriptionsMore),
+        // SelectConfigs is phone multi-select only; TV has no selection UI.
+        assertEquals(listOf(MainMoreMenuAction.RestartService, MainMoreMenuAction.DeleteAll, MainMoreMenuAction.SelectConfigs, MainMoreMenuAction.UpdateSubscriptionsMore),
             MainMoreMenuAction.entries - tvMoreMenuActions.toSet())
     }
 

@@ -37,7 +37,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
-import androidx.compose.ui.input.pointer.changedToUpOrCanceled
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.res.painterResource
@@ -443,7 +442,7 @@ private fun Modifier.longHoldObserver(onLongHold: () -> Unit): Modifier =
                     }
                     val change = event.changes.firstOrNull { it.id == down.id } ?: continue
                     lastUptime = change.uptimeMillis
-                    if (change.changedToUpOrCanceled()) {
+                    if (!change.pressed) {
                         pressed = false
                     } else {
                         val delta = change.positionChange()

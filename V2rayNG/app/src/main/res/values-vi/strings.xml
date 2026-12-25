@@ -611,7 +611,7 @@
     <string name="silco_auto_desc">Lấy máy chủ khẩn cấp, đo ping thật và kết nối tới máy chủ tốt nhất.</string>
     <string name="silco_auto_connect">Kết nối</string>
     <string name="silco_warp_title">Chế độ WARP</string>
-    <string name="silco_warp_desc">Kết nối riêng Cloudflare WARP (MASQUE).</string>
+    <string name="silco_warp_desc">Kết nối riêng Cloudflare WARP (WireGuard).</string>
     <string name="silco_warp_connect">Kết nối bằng WARP</string>
     <string name="silco_psiphon_title">Psiphon</string>
     <string name="silco_psiphon_desc">Vận chuyển khẩn cấp Psiphon. Kết nối trước, chứng minh lưu lượng thật rồi mang toàn bộ thiết bị.</string>

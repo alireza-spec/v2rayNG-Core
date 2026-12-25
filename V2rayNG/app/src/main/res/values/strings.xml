@@ -1202,6 +1202,7 @@
     <string name="silco_warp_internal_bad">Keys, local address or Reserved are invalid; nothing saved.</string>
     <string name="silco_warp_paste">Paste WireGuard config</string>
     <string name="silco_warp_paste_bad">Clipboard has no WireGuard config with both keys.</string>
+    <string name="silco_warp_paste_filled">Config pasted into the fields. Add the reserved bytes if missing, then save.</string>
     <string name="silco_warp_create_new">Create new</string>
     <string name="silco_warp_created">New WARP identity created; applies on next connect.</string>
     <string name="silco_warp_create_failed">Could not register a new WARP identity; check your internet.</string>

@@ -15,6 +15,8 @@ data class SubscriptionItem(
     var userAgent: String? = null,
     var requestHeaders: String? = null,
     var usageInfo: SubscriptionUsageInfo? = null,
+    /** Local named group with no subscription URL; never auto-updated. */
+    var isLocal: Boolean = false,
     /** Last proven-traffic connection using a config of this subscription
      *  (epoch millis); 0 = never recorded, shown nowhere. */
     var lastConnectedAt: Long = 0,

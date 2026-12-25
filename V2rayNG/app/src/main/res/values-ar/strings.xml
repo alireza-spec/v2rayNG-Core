@@ -730,6 +730,9 @@
     <string name="silco_delete_selected">حذف التكوينات المحددة</string>
     <string name="silco_test_selected">اختبار التأخير الحقيقي للمحدد</string>
     <string name="silco_select_all">تحديد الكل</string>
+        <string name="silco_favourites_group">★ المفضلة</string>
+    <string name="silco_favourite_add">إضافة إلى المفضلة</string>
+    <string name="silco_favourite_remove">إزالة من المفضلة</string>
     <string name="silco_cancel_selection">إلغاء التحديد</string>
     <string name="silco_selected_count">حُدد %1$d</string>
     <string name="routing_rule_block_ads">حظر الإعلانات والمتتبعات</string>
@@ -1242,6 +1245,7 @@
     <string name="silco_warp_internal_bad">المفاتيح أو العنوان المحلي أو المحجوز غير صالحة؛ لم يُحفظ شيء.</string>
     <string name="silco_warp_paste">لصق تكوين WireGuard</string>
     <string name="silco_warp_paste_bad">لا تحتوي الحافظة على تكوين WireGuard بالمفتاحين.</string>
+    <string name="silco_warp_paste_filled">تم لصق الإعدادات في الحقول. أضف بايتات reserved إن نقصت ثم احفظ.</string>
     <string name="silco_warp_create_new">إنشاء جديد</string>
     <string name="silco_warp_created">أُنشئت هوية WARP جديدة؛ تُطبق عند الاتصال التالي.</string>
     <string name="silco_warp_create_failed">تعذر تسجيل هوية WARP جديدة؛ تحقق من الإنترنت.</string>

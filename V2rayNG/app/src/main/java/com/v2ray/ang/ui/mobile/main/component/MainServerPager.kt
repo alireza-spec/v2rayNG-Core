@@ -1,7 +1,22 @@
 package com.v2ray.ang.ui.mobile.main.component
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,11 +54,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import com.v2ray.ang.ui.mobile.compose.FlagImage
 import com.v2ray.ang.ui.mobile.compose.extractFlag
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -176,13 +195,18 @@ fun GroupPagerPage(
     onShareServer: (String, ProfileItem) -> Unit,
     onMoreServer: (String, ProfileItem) -> Unit,
     onRemoveServer: (String, String) -> Unit,
+    selectionMode: Boolean = false,
+    selectedGuids: Set<String> = emptySet(),
+    onToggleSelect: (String) -> Unit = {},
+    onLongPressSelect: (String) -> Unit = {},
     contentPadding: PaddingValues
 ) {
     val groupStateFlow = remember(groupId) {
         mainViewModel.serverGroupState(groupId)
     }
     val groupState by groupStateFlow.collectAsStateWithLifecycle()
-    val canReorder = groupState.canReorder(groupId, searchQuery)
+    val canReorder = !selectionMode &&
+        groupState.canReorder(groupId, searchQuery)
     val groupLocateTarget = locateTarget?.takeIf { it.groupId == groupId }
     val actions = remember(
         onSelectServer,
@@ -217,6 +241,10 @@ fun GroupPagerPage(
         doubleColumnDisplay = doubleColumnDisplay,
         actions = actions,
         onLocateHandled = { groupLocateTarget?.let { mainViewModel.onAction(MainAction.LocateHandled(it)) } },
+                selectionMode = selectionMode,
+                selectedGuids = selectedGuids,
+                onToggleSelect = onToggleSelect,
+                onLongPressSelect = onLongPressSelect,
                 onMoveServer = { from, to ->
                     mainViewModel.onAction(MainAction.MoveServer(groupId, from, to))
                 },
@@ -243,6 +271,10 @@ private fun ServerListPage(
     canReorder: Boolean,
     doubleColumnDisplay: Boolean,
     actions: ServerRowActions,
+    selectionMode: Boolean = false,
+    selectedGuids: Set<String> = emptySet(),
+    onToggleSelect: (String) -> Unit = {},
+    onLongPressSelect: (String) -> Unit = {},
     onLocateHandled: () -> Unit,
     onMoveServer: (String, String) -> Unit,
     contentPadding: PaddingValues
@@ -276,7 +308,11 @@ private fun ServerListPage(
                         row = row,
                         isSelected = row.guid == selectedGuid,
                         doubleColumnDisplay = true,
-                        actions = actions
+                        actions = actions,
+                        selectionMode = selectionMode,
+                        isChecked = row.guid in selectedGuids,
+                        onToggleSelect = onToggleSelect,
+                        onLongPressSelect = onLongPressSelect
                     )
                 }
                 if (canReorder && reorderableGridState != null) {
@@ -327,7 +363,11 @@ private fun ServerListPage(
                                 ServerItemRow(
                                     row = row,
                                     isSelected = row.guid == selectedGuid,
-                                    actions = actions
+                                    actions = actions,
+                                    selectionMode = selectionMode,
+                                    isChecked = row.guid in selectedGuids,
+                                    onToggleSelect = onToggleSelect,
+                                    onLongPressSelect = onLongPressSelect
                                 )
                             }
                             ItemDivider()
@@ -337,7 +377,11 @@ private fun ServerListPage(
                     ServerItemRow(
                         row = row,
                         isSelected = row.guid == selectedGuid,
-                        actions = actions
+                        actions = actions,
+                        selectionMode = selectionMode,
+                        isChecked = row.guid in selectedGuids,
+                        onToggleSelect = onToggleSelect,
+                        onLongPressSelect = onLongPressSelect
                     )
                     ItemDivider()
                 }
@@ -384,13 +428,21 @@ private fun LocateTargetEffect(
 private fun ServerItemRow(
     row: ServerRowUiModel,
     isSelected: Boolean,
-    actions: ServerRowActions
+    actions: ServerRowActions,
+    selectionMode: Boolean = false,
+    isChecked: Boolean = false,
+    onToggleSelect: (String) -> Unit = {},
+    onLongPressSelect: (String) -> Unit = {},
 ) {
     ServerListItem(
         row = row,
         isSelected = isSelected,
         doubleColumnDisplay = false,
-        actions = actions
+        actions = actions,
+        selectionMode = selectionMode,
+        isChecked = isChecked,
+        onToggleSelect = onToggleSelect,
+        onLongPressSelect = onLongPressSelect
     )
 }
 
@@ -399,25 +451,38 @@ private fun ServerItemColumn(
     row: ServerRowUiModel,
     isSelected: Boolean,
     doubleColumnDisplay: Boolean,
-    actions: ServerRowActions
+    actions: ServerRowActions,
+    selectionMode: Boolean = false,
+    isChecked: Boolean = false,
+    onToggleSelect: (String) -> Unit = {},
+    onLongPressSelect: (String) -> Unit = {},
 ) {
     Column {
         ServerListItem(
             row = row,
             isSelected = isSelected,
             doubleColumnDisplay = doubleColumnDisplay,
-            actions = actions
+            actions = actions,
+            selectionMode = selectionMode,
+            isChecked = isChecked,
+            onToggleSelect = onToggleSelect,
+            onLongPressSelect = onLongPressSelect
         )
         ItemDivider()
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ServerListItem(
     row: ServerRowUiModel,
     isSelected: Boolean,
     doubleColumnDisplay: Boolean,
-    actions: ServerRowActions
+    actions: ServerRowActions,
+    selectionMode: Boolean = false,
+    isChecked: Boolean = false,
+    onToggleSelect: (String) -> Unit = {},
+    onLongPressSelect: (String) -> Unit = {},
 ) {
     val isSystem = row.profile.systemProfile == true ||
         row.profile.remarks in MmkvManager.SYSTEM_REMARKS
@@ -435,17 +500,79 @@ private fun ServerListItem(
     } else {
         null
     }
+    // Hold ~3 seconds to enter multi-select (first held config is
+    // checked automatically). In selection mode a tap toggles.
+    val baseViewConfiguration = LocalViewConfiguration.current
+    val longPressConfiguration = remember(baseViewConfiguration) {
+        object : ViewConfiguration by baseViewConfiguration {
+            override val longPressTimeoutMillis: Long = 3_000L
+        }
+    }
+    // Checked rows get a layered, theme-aware wash over the whole
+    // row: surfaceContainerHighest is several steps lighter than the
+    // near-black dark surface and several steps darker than the white
+    // light surface, blended with primaryContainer so it follows the
+    // app/dynamic theme. Animated with the checkbox motion; text,
+    // ping and icons stay on their theme colors and remain readable.
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val checkedRowColor = lerp(
+        MaterialTheme.colorScheme.surfaceContainerHighest,
+        MaterialTheme.colorScheme.primaryContainer,
+        0.35f
+    )
+    val rowBackground by animateColorAsState(
+        targetValue = if (selectionMode && isChecked) checkedRowColor
+        else Color.Transparent,
+        animationSpec = tween(220),
+        label = "selectionRowBackground"
+    )
+    CompositionLocalProvider(
+        LocalViewConfiguration provides longPressConfiguration
+    ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .background(rowBackground)
             .height(IntrinsicSize.Min)
             .semantics {
                 if (selectedStateDescription != null) {
                     stateDescription = selectedStateDescription
                 }
             }
-            .clickable { actions.select(row.guid) }
+            .combinedClickable(
+                onClick = {
+                    if (selectionMode) onToggleSelect(row.guid)
+                    else actions.select(row.guid)
+                },
+                onLongClick = {
+                    if (!selectionMode) onLongPressSelect(row.guid)
+                }
+            )
     ) {
+        AnimatedVisibility(
+            visible = selectionMode,
+            enter = expandHorizontally(tween(220)) +
+                slideInHorizontally(tween(220)) { if (isRtl) it else -it } + fadeIn(tween(220)),
+            exit = shrinkHorizontally(tween(200)) +
+                slideOutHorizontally(tween(200)) { if (isRtl) it else -it } + fadeOut(tween(200))
+        ) {
+            Checkbox(
+                checked = isChecked,
+                onCheckedChange = { onToggleSelect(row.guid) },
+                colors = CheckboxDefaults.colors(
+                    checkedColor = MaterialTheme.colorScheme.primary,
+                    checkmarkColor = MaterialTheme.colorScheme.onPrimary,
+                    uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    disabledCheckedColor = MaterialTheme.colorScheme.primary
+                        .copy(alpha = 0.5f),
+                    disabledUncheckedColor = MaterialTheme.colorScheme
+                        .onSurfaceVariant.copy(alpha = 0.5f),
+                    disabledIndeterminateColor = MaterialTheme.colorScheme
+                        .primary.copy(alpha = 0.5f)
+                ),
+                modifier = Modifier.padding(start = 4.dp)
+            )
+        }
         Box(
             Modifier
                 .width(10.dp)
@@ -475,7 +602,10 @@ private fun ServerListItem(
                 val titleStyle = MaterialTheme.typography.bodyLarge
                 Text(row.displayRemarks, Modifier.weight(1f), style = remember(titleStyle) { titleStyle.copy(lineBreak = LineBreak.Paragraph) }, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (isSystem) {
-                    // Locked system profile: badge only, no share/edit/delete.
+                    // Locked system profile: lock + System badge, no
+                    // share/edit. Delete exists but only behind a
+                    // confirmation dialog; the profile is recreated
+                    // on the next connection.
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             painterResource(R.drawable.ic_lock_24dp),
@@ -490,49 +620,37 @@ private fun ServerListItem(
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1
                         )
-                    }
-                } else if (isEmergency) {
-                    // Emergency: locked badge, no share/edit. Monochrome
-                    // Telegram outline beside delete; connect/ping/delete stay.
-                    Icon(
-                        painterResource(R.drawable.ic_lock_24dp),
-                        stringResource(R.string.silco_locked),
-                        Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.width(2.dp))
-                    Text(
-                        stringResource(R.string.silco_locked),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1
-                    )
-                    if (doubleColumnDisplay) {
-                        IconButton(onClick = { actions.more(row.guid, row.profile) }, Modifier.size(36.dp)) {
-                            Icon(
-                                painterResource(R.drawable.ic_more_vert_24dp),
-                                stringResource(R.string.acc_more),
-                                Modifier.size(24.dp)
-                            )
-                        }
-                    } else {
                         IconButton(
-                            onClick = { Utils.openUri(context, AppConfig.TG_CHANNEL_URL) },
+                            onClick = { actions.remove(row.guid, row.remarks) },
                             Modifier.size(36.dp)
                         ) {
-                            Icon(
-                                painterResource(R.drawable.ic_telegram_24dp),
-                                stringResource(R.string.sub_usage_telegram),
-                                Modifier.size(24.dp)
-                            )
-                        }
-                        IconButton(onClick = { actions.remove(row.guid, row.remarks) }, Modifier.size(36.dp)) {
                             Icon(
                                 painterResource(R.drawable.ic_delete_24dp),
                                 stringResource(R.string.acc_delete),
                                 Modifier.size(24.dp)
                             )
                         }
+                    }
+                } else if (isEmergency) {
+                    // Emergency: no Locked badge/icon and no share/edit
+                    // (the absence shows the lock; the logic still
+                    // locks). Only Telegram + delete, both layouts.
+                    IconButton(
+                        onClick = { Utils.openUri(context, AppConfig.TG_CHANNEL_URL) },
+                        Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_telegram_24dp),
+                            stringResource(R.string.sub_usage_telegram),
+                            Modifier.size(24.dp)
+                        )
+                    }
+                    IconButton(onClick = { actions.remove(row.guid, row.remarks) }, Modifier.size(36.dp)) {
+                        Icon(
+                            painterResource(R.drawable.ic_delete_24dp),
+                            stringResource(R.string.acc_delete),
+                            Modifier.size(24.dp)
+                        )
                     }
                 } else if (doubleColumnDisplay) {
                     IconButton(onClick = { actions.more(row.guid, row.profile) }, Modifier.size(36.dp)) {
@@ -650,6 +768,7 @@ private fun ServerListItem(
                 )
             }
         }
+    }
     }
 }
 

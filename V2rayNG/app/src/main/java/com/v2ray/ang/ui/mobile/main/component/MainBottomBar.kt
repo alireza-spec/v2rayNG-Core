@@ -6,6 +6,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.v2ray.ang.R
 import com.v2ray.ang.core.SilcoConnect
+import com.v2ray.ang.ui.mobile.compose.FlagImage
 import com.v2ray.ang.ui.mobile.compose.colorFabActive
 import com.v2ray.ang.ui.mobile.compose.colorPing
 import com.v2ray.ang.ui.mobile.compose.colorFabInactiveDark
@@ -78,7 +81,10 @@ fun MainBottomBar(
     onAction: (MainAction) -> Unit,
     modifier: Modifier = Modifier,
     isConnecting: Boolean = false,
-    connectMode: SilcoConnect.Mode = SilcoConnect.Mode.DEFAULT
+    connectMode: SilcoConnect.Mode = SilcoConnect.Mode.DEFAULT,
+    /** Real exit country code; its FlagImage sits before the
+     *  connected text (Iran = Lion and Sun, never an emoji). */
+    flagCountryCode: String = ""
 ) {
     val scope = rememberCoroutineScope()
     val rotationAnim = remember { Animatable(0f) }
@@ -146,6 +152,11 @@ fun MainBottomBar(
                         // At most two lines of a fixed line height, shrinking the font if needed, so a longer
                         // message (for example a ping result in Persian) never makes the bar taller.
                         var fontSizeSp by remember(displayText) { mutableFloatStateOf(TEXT_MAX_SP) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (flagCountryCode.length == 2) {
+                            FlagImage(code = flagCountryCode, height = 18.dp)
+                            Spacer(Modifier.size(8.dp))
+                        }
                         Text(
                             text = displayText,
                             style = MaterialTheme.typography.bodyMedium.copy(
@@ -164,8 +175,11 @@ fun MainBottomBar(
                                     fontSizeSp = (fontSizeSp - 1f).coerceAtLeast(TEXT_MIN_SP)
                                 }
                             },
-                            modifier = Modifier.semantics { contentDescription = displayText }
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .semantics { contentDescription = displayText }
                         )
+                        }
                     }
                 }
                 FloatingActionButton(

@@ -37,9 +37,16 @@ import com.v2ray.ang.ui.mobile.compose.LocalDarkTheme
 import com.v2ray.ang.ui.mobile.compose.QRCodeDialog
 import com.v2ray.ang.ui.mobile.compose.SubscriptionUpdateDialog
 import com.v2ray.ang.ui.mobile.main.MainAction
+import com.v2ray.ang.ui.mobile.main.MainStatus
 import com.v2ray.ang.vm.MainViewModel
 import androidx.compose.ui.platform.LocalContext
 import com.v2ray.ang.core.SilcoConnect
+import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.VeloceLogic
+import androidx.activity.compose.BackHandler
+import com.v2ray.ang.ui.mobile.compose.DeleteConfirmDialog
+import androidx.compose.ui.res.stringResource
+import com.v2ray.ang.R
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -81,6 +88,24 @@ fun MainScreen(
     var showSubImport by remember { mutableStateOf(false) }
     var showImportServers by remember { mutableStateOf(false) }
     var showModes by remember { mutableStateOf(false) }
+    // Multi-select: long-press (~3s) a config to enter; selection is
+    // bound to one group and cleared on tab change / back / action.
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedGuids by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectionGroupId by remember { mutableStateOf("") }
+    var showDeleteSelectedConfirm by remember { mutableStateOf(false) }
+    var pendingImport by remember { mutableStateOf<MainAction?>(null) }
+    fun exitSelection() {
+        selectionMode = false
+        selectedGuids = emptySet()
+        selectionGroupId = ""
+    }
+    BackHandler(enabled = selectionMode) { exitSelection() }
+    LaunchedEffect(uiState.selectedGroupId) {
+        if (selectionMode && selectionGroupId != uiState.selectedGroupId) {
+            exitSelection()
+        }
+    }
     val connectMode by SilcoConnect.mode.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { SilcoConnect.cleanupReadySubs() }
@@ -88,8 +113,18 @@ fun MainScreen(
         mainViewModel.refreshAllSubscriptionUsageOnEntry()
     }
     val context = LocalContext.current
+    val localGroups = groups.filter { group ->
+        MmkvManager.decodeSubscription(group.id)?.isLocal == true
+    }
     val wrappedOnAction: (MainAction) -> Unit = { action ->
+        val isLocalImport = action is MainAction.ImportClipboard ||
+            action is MainAction.ImportConfigLocal ||
+            action is MainAction.ImportQRcode ||
+            action is MainAction.ImportManually ||
+            action is MainAction.ImportBatchConfig
         when {
+            isLocalImport && localGroups.isNotEmpty() &&
+                pendingImport == null -> pendingImport = action
             action == MainAction.ImportSubscriptionLinks -> showSubImport = true
             action == MainAction.ToggleService && !isRunning &&
                 !silcoStatus.connected && !silcoStatus.connecting &&
@@ -107,8 +142,11 @@ fun MainScreen(
         }
     }
     val removeServer: (String, String) -> Unit = { guid, profileName ->
-        if (confirmRemove) {
-            showRemoveConfirm = ServerDeleteTarget(guid, profileName)
+        // System profiles always confirm, whatever the general
+        // confirm-remove preference says.
+        val isSystem = MmkvManager.isSystemProfile(guid)
+        if (confirmRemove || isSystem) {
+            showRemoveConfirm = ServerDeleteTarget(guid, profileName, isSystem)
         } else {
             onAction(MainAction.RemoveServer(guid))
         }
@@ -155,7 +193,15 @@ fun MainScreen(
         onConfirmDelInvalid = { showDelInvalidConfirm = false; onAction(MainAction.RemoveInvalidServers) },
         showRemoveConfirm = showRemoveConfirm,
         onDismissRemove = { showRemoveConfirm = null },
-        onConfirmRemove = { guid -> showRemoveConfirm = null; onAction(MainAction.RemoveServer(guid)) }
+        onConfirmRemove = { target ->
+            showRemoveConfirm = null
+            onAction(
+                MainAction.RemoveServer(
+                    target.guid,
+                    confirmedSystemDelete = target.isSystem
+                )
+            )
+        }
     )
 
     if (shareTarget != null) {
@@ -234,8 +280,75 @@ fun MainScreen(
     if (showImportServers) {
         ImportServersDialog(
             onDismiss = { showImportServers = false },
-            onImportText = { text -> onAction(MainAction.ImportBatchConfig(text)) },
-            onImportClipboard = { onAction(MainAction.ImportClipboard) }
+            onImportText = { text ->
+                wrappedOnAction(MainAction.ImportBatchConfig(text))
+            },
+            onImportClipboard = { wrappedOnAction(MainAction.ImportClipboard()) }
+        )
+    }
+
+    if (pendingImport != null) {
+        val destinations = buildList {
+            groups.firstOrNull { it.id == uiState.selectedGroupId }
+                ?.let { add(it.id to it.remarks) }
+            localGroups.forEach { group ->
+                if (group.id != uiState.selectedGroupId) {
+                    add(group.id to group.remarks)
+                }
+            }
+            if (none { it.first == com.v2ray.ang.AppConfig.DEFAULT_SUBSCRIPTION_ID }) {
+                add(
+                    com.v2ray.ang.AppConfig.DEFAULT_SUBSCRIPTION_ID to
+                        stringResource(R.string.silco_default_group)
+                )
+            }
+        }
+        ImportDestinationDialog(
+            groups = destinations,
+            selectedGroupId = uiState.selectedGroupId,
+            onDismiss = { pendingImport = null },
+            onPick = { destinationId ->
+                val action = pendingImport
+                pendingImport = null
+                when (action) {
+                    is MainAction.ImportClipboard ->
+                        onAction(MainAction.ImportClipboard(destinationId))
+                    is MainAction.ImportConfigLocal ->
+                        onAction(MainAction.ImportConfigLocal(destinationId))
+                    is MainAction.ImportQRcode ->
+                        onAction(MainAction.ImportQRcode(destinationId))
+                    is MainAction.ImportManually ->
+                        onAction(MainAction.ImportManually(action.type, destinationId))
+                    is MainAction.ImportBatchConfig ->
+                        onAction(
+                            MainAction.ImportBatchConfig(
+                                action.configText, destinationId
+                            )
+                        )
+                    else -> Unit
+                }
+            }
+        )
+    }
+    if (showDeleteSelectedConfirm) {
+        val hasSystem = selectedGuids.any { MmkvManager.isSystemProfile(it) }
+        DeleteConfirmDialog(
+            message = stringResource(
+                R.string.silco_delete_selected_confirm, selectedGuids.size
+            ) + if (hasSystem) {
+                "\n\n" + stringResource(R.string.silco_delete_system_body)
+            } else "",
+            onConfirm = {
+                val guids = selectedGuids.toList()
+                showDeleteSelectedConfirm = false
+                exitSelection()
+                onAction(
+                    MainAction.DeleteSelected(
+                        guids, confirmedSystemDelete = hasSystem
+                    )
+                )
+            },
+            onDismiss = { showDeleteSelectedConfirm = false }
         )
     }
 
@@ -267,6 +380,26 @@ fun MainScreen(
                     onMenuClick = { scope.launch { drawerState.open() } },
                     onModesClick = { showModes = true },
                     connectMode = connectMode,
+                    selectionCount = if (selectionMode) selectedGuids.size else null,
+                    onCancelSelection = { exitSelection() },
+                    onSelectionAction = { selectionAction ->
+                        when (selectionAction) {
+                            SelectionMenuAction.Export -> {
+                                val guids = selectedGuids.toList()
+                                exitSelection()
+                                onAction(MainAction.ExportSelected(guids))
+                            }
+                            SelectionMenuAction.Delete ->
+                                showDeleteSelectedConfirm = true
+                            SelectionMenuAction.Test -> {
+                                val guids = selectedGuids.toList()
+                                val groupId = selectionGroupId
+                                exitSelection()
+                                onAction(MainAction.TestSelected(guids, groupId))
+                            }
+                            SelectionMenuAction.Cancel -> exitSelection()
+                        }
+                    },
                     onAction = wrappedOnAction,
                     onMoreMenuAction = { action ->
                         when (action) {
@@ -275,6 +408,14 @@ fun MainScreen(
                             MainMoreMenuAction.DeleteDuplicate -> showDelDuplicateConfirm = true
                             MainMoreMenuAction.DeleteInvalid -> showDelInvalidConfirm = true
                             MainMoreMenuAction.ExportAll -> onAction(MainAction.ExportAll)
+                            MainMoreMenuAction.SelectConfigs -> {
+                                // Menu entry: checkboxes and the top ×
+                                // slide in, nothing is pre-checked; the
+                                // user picks configs one by one.
+                                selectionGroupId = uiState.selectedGroupId
+                                selectedGuids = emptySet()
+                                selectionMode = true
+                            }
                             MainMoreMenuAction.LocateSelected -> onAction(MainAction.LocateSelectedServer)
                             MainMoreMenuAction.SortByTestResults -> onAction(MainAction.SortByTestResults)
                             MainMoreMenuAction.TestAll -> onAction(MainAction.TestAllServers)
@@ -356,6 +497,20 @@ fun MainScreen(
                                     shareTarget = Triple(guid, profile, true)
                                 },
                                 onRemoveServer = removeServer,
+                                selectionMode = selectionMode &&
+                                    selectionGroupId == group.id,
+                                selectedGuids = selectedGuids,
+                                onToggleSelect = { guid ->
+                                    selectedGuids =
+                                        VeloceLogic.toggleSelection(
+                                            selectedGuids, guid
+                                        )
+                                },
+                                onLongPressSelect = { guid ->
+                                    selectionGroupId = group.id
+                                    selectionMode = true
+                                    selectedGuids = setOf(guid)
+                                },
                                 contentPadding = PaddingValues(
                                     start = 0.dp,
                                     top = 0.dp,
@@ -370,6 +525,16 @@ fun MainScreen(
                     displayText = if (silcoStatus.message.isNotEmpty() &&
                         (silcoStatus.connecting || silcoStatus.connected)
                     ) silcoStatus.message else displayText,
+                    flagCountryCode = when {
+                        silcoStatus.connected && silcoStatus.countryCode.length == 2 ->
+                            silcoStatus.countryCode
+                        // Generic test result after a process restart:
+                        // its country is the real exit code.
+                        uiState.status is MainStatus.ConnectionTest ->
+                            (uiState.status as MainStatus.ConnectionTest)
+                                .result.country.orEmpty()
+                        else -> ""
+                    },
                     isRunning = isRunning || silcoStatus.connected || silcoStatus.connecting,
                     isDarkTheme = isDarkTheme,
                     onAction = wrappedOnAction,

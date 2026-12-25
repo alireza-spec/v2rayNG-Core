@@ -1,6 +1,16 @@
 package com.v2ray.ang.ui.mobile.main.component
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -28,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -52,6 +64,9 @@ fun MainTopBar(
     onMenuClick: () -> Unit,
     onModesClick: () -> Unit,
     connectMode: SilcoConnect.Mode = SilcoConnect.Mode.DEFAULT,
+    selectionCount: Int? = null,
+    onSelectionAction: (SelectionMenuAction) -> Unit = {},
+    onCancelSelection: () -> Unit = {},
     onAction: (MainAction) -> Unit,
     onMoreMenuAction: (MainMoreMenuAction) -> Unit
 ) {
@@ -61,10 +76,15 @@ fun MainTopBar(
     val moreMenuScrollState = rememberScrollState()
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val maxMenuHeight = LocalConfiguration.current.screenHeightDp.dp - statusBarHeight - navBarHeight - 20.dp
 
     AppTopBar(
-        title = stringResource(R.string.title_server),
+        title = if (selectionCount != null) {
+            stringResource(R.string.silco_selected_count, selectionCount)
+        } else {
+            stringResource(R.string.title_server)
+        },
         onBackClick = {},
         isLoading = isLoading,
         isSearchActive = showSearch,
@@ -78,8 +98,37 @@ fun MainTopBar(
                     Icon(painterResource(R.drawable.ic_arrow_back_24dp), contentDescription = stringResource(R.string.acc_back))
                 }
             } else {
-                IconButton(onClick = onMenuClick) {
-                    Icon(painterResource(R.drawable.ic_menu_24dp), contentDescription = stringResource(R.string.acc_open_menu))
+                // Selection mode: a clean × slides in before the
+                // hamburger, pushing it and the title one slot over;
+                // leaving selection slides everything back. Same
+                // 220ms motion as the row checkboxes.
+                Row(
+                    modifier = Modifier.animateContentSize(tween(220)),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AnimatedVisibility(
+                        visible = selectionCount != null,
+                        enter = expandHorizontally(tween(220)) +
+                            slideInHorizontally(tween(220)) { if (isRtl) it else -it } +
+                            fadeIn(tween(220)),
+                        exit = shrinkHorizontally(tween(200)) +
+                            slideOutHorizontally(tween(200)) { if (isRtl) it else -it } +
+                            fadeOut(tween(200))
+                    ) {
+                        IconButton(onClick = onCancelSelection) {
+                            Icon(
+                                painterResource(R.drawable.ic_close_24dp),
+                                contentDescription = stringResource(
+                                    R.string.silco_cancel_selection
+                                ),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                    IconButton(onClick = onMenuClick) {
+                        Icon(painterResource(R.drawable.ic_menu_24dp), contentDescription = stringResource(R.string.acc_open_menu))
+                    }
                 }
             }
         },
@@ -173,9 +222,16 @@ fun MainTopBar(
                         .heightIn(max = maxMenuHeight)
                         .verticalScrollbar(moreMenuScrollState)
                 ) {
-                    MoreMenuContent { action ->
-                        showMenu = false
-                        onMoreMenuAction(action)
+                    if (selectionCount != null) {
+                        SelectionMenuContent { action ->
+                            showMenu = false
+                            onSelectionAction(action)
+                        }
+                    } else {
+                        MoreMenuContent { action ->
+                            showMenu = false
+                            onMoreMenuAction(action)
+                        }
                     }
                 }
             }

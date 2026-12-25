@@ -9,11 +9,20 @@ import com.v2ray.ang.ui.mobile.compose.DeleteConfirmDialog
 data class ServerDeleteTarget(
     val guid: String,
     val profileName: String,
+    /** Locked system profile: confirmation is mandatory and the
+     *  dialog says it will be recreated on the next connection. */
+    val isSystem: Boolean = false,
 ) {
     companion object {
         val Saver = listSaver<ServerDeleteTarget?, String>(
-            save = { target -> target?.let { listOf(it.guid, it.profileName) }.orEmpty() },
-            restore = { ServerDeleteTarget(it[0], it[1]) },
+            save = { target ->
+                target?.let {
+                    listOf(it.guid, it.profileName, it.isSystem.toString())
+                }.orEmpty()
+            },
+            restore = {
+                ServerDeleteTarget(it[0], it[1], it.getOrNull(2) == "true")
+            },
         )
     }
 }
@@ -31,7 +40,7 @@ fun MainDialogs(
     onConfirmDelInvalid: () -> Unit,
     showRemoveConfirm: ServerDeleteTarget?,
     onDismissRemove: () -> Unit,
-    onConfirmRemove: (String) -> Unit,
+    onConfirmRemove: (ServerDeleteTarget) -> Unit,
 ) {
     if (showDelAllConfirm) {
         DeleteConfirmDialog(
@@ -55,11 +64,21 @@ fun MainDialogs(
         )
     }
     showRemoveConfirm?.let { target ->
-        DeleteConfirmDialog(
-            message = stringResource(R.string.confirm_delete_profile),
-            itemName = target.profileName,
-            onConfirm = { onConfirmRemove(target.guid) },
-            onDismiss = onDismissRemove
-        )
+        if (target.isSystem) {
+            DeleteConfirmDialog(
+                message = stringResource(
+                    R.string.silco_delete_system_title, target.profileName
+                ) + "\n\n" + stringResource(R.string.silco_delete_system_body),
+                onConfirm = { onConfirmRemove(target) },
+                onDismiss = onDismissRemove
+            )
+        } else {
+            DeleteConfirmDialog(
+                message = stringResource(R.string.confirm_delete_profile),
+                itemName = target.profileName,
+                onConfirm = { onConfirmRemove(target) },
+                onDismiss = onDismissRemove
+            )
+        }
     }
 }

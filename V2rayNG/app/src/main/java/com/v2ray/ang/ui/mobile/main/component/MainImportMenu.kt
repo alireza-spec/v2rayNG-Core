@@ -13,9 +13,9 @@ import com.v2ray.ang.ui.mobile.compose.SelectListDialog
 import com.v2ray.ang.ui.mobile.main.MainAction
 
 internal enum class ImportMenuAction(@StringRes val labelRes: Int, val action: MainAction) {
-    QRCode(R.string.menu_item_import_config_qrcode, MainAction.ImportQRcode),
-    Clipboard(R.string.menu_item_import_config_clipboard, MainAction.ImportClipboard),
-    LocalFile(R.string.menu_item_import_config_local, MainAction.ImportConfigLocal),
+    QRCode(R.string.menu_item_import_config_qrcode, MainAction.ImportQRcode()),
+    Clipboard(R.string.menu_item_import_config_clipboard, MainAction.ImportClipboard()),
+    LocalFile(R.string.menu_item_import_config_local, MainAction.ImportConfigLocal()),
     SubscriptionLinks(R.string.silco_import_sub_links, MainAction.ImportSubscriptionLinks),
     PolicyGroup(R.string.menu_item_import_config_policy_group, MainAction.ImportManually(EConfigType.POLICYGROUP.value)),
     ProxyChain(R.string.menu_item_import_config_proxy_chain, MainAction.ImportManually(EConfigType.PROXYCHAIN.value)),
@@ -36,6 +36,7 @@ enum class MainMoreMenuAction(@StringRes val labelRes: Int) {
     DeleteDuplicate(R.string.title_del_duplicate_config),
     DeleteInvalid(R.string.title_del_invalid_config),
     ExportAll(R.string.title_export_all),
+    SelectConfigs(R.string.silco_select_configs),
     LocateSelected(R.string.title_locate_selected_config),
     SortByTestResults(R.string.title_sort_by_test_results),
     TestAll(R.string.title_ping_all_server),
@@ -74,6 +75,21 @@ fun ImportMenuContent(onAction: (MainAction) -> Unit) = AppDropdownMenuItems(
     labelRes = { it.labelRes },
     onSelected = { onAction(it.action) }
 )
+
+enum class SelectionMenuAction(@StringRes val labelRes: Int) {
+    Export(R.string.silco_export_selected),
+    Delete(R.string.silco_delete_selected),
+    Test(R.string.silco_test_selected),
+    Cancel(R.string.silco_cancel_selection),
+}
+
+@Composable
+fun SelectionMenuContent(onSelected: (SelectionMenuAction) -> Unit) =
+    AppDropdownMenuItems(
+        items = SelectionMenuAction.entries,
+        labelRes = { it.labelRes },
+        onSelected = onSelected
+    )
 
 @Composable
 fun MoreMenuContent(onSelected: (MainMoreMenuAction) -> Unit) = AppDropdownMenuItems(

@@ -304,3 +304,45 @@ private fun SettingsLink(label: String, onClick: () -> Unit) {
             .clickable { onClick() }
     )
 }
+
+/** Destination picker for a local import: current group, Default, or
+ *  any local group. Shown only when a local group exists. */
+@Composable
+fun ImportDestinationDialog(
+    groups: List<Pair<String, String>>,
+    selectedGroupId: String,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.silco_import_destination)) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                groups.forEach { (id, remarks) ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPick(id) }
+                            .padding(vertical = 6.dp)
+                    ) {
+                        RadioButton(
+                            selected = id == selectedGroupId,
+                            onClick = { onPick(id) }
+                        )
+                        Text(remarks, modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.silco_cancel)) }
+        }
+    )
+}

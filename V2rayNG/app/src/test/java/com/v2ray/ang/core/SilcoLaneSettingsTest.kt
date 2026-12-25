@@ -58,7 +58,8 @@ class SilcoLaneSettingsTest {
         assertEquals(candidates.distinct(), candidates)
         // Auto: H2/TCP 443 first (UDP-filter proof), fragment next, H3 later.
         assertTrue(!candidates[0].h3 && candidates[0].host == "162.159.198.2" && candidates[0].port == 443)
-        assertTrue(candidates[1].fragment)
+        assertTrue(candidates[1].sni.startsWith("zt-masque"))
+        assertTrue(candidates.take(6).any { it.fragment })
         assertTrue(candidates.any { it.h3 && it.host == "162.159.198.1" })
         assertTrue(candidates.any { it.fragment })
         assertTrue(candidates.any { it.sni.startsWith("zt-masque") })

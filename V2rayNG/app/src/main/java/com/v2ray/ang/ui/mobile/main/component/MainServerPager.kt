@@ -126,7 +126,8 @@ internal data class ServerGroupUiState(
     val usageRefreshing: Boolean = false,
 ) {
     fun canReorder(groupId: String, searchQuery: String): Boolean =
-        groupId.isNotEmpty() && searchQuery.isEmpty() && !isFiltered
+        groupId.isNotEmpty() && searchQuery.isEmpty() && !isFiltered &&
+            groupId != com.v2ray.ang.handler.FavouritesManager.GROUP_ID
 
     fun moveServer(fromGuid: String, toGuid: String): ServerGroupUiState? {
         if (isFiltered) return null
@@ -195,6 +196,8 @@ fun GroupPagerPage(
     onShareServer: (String, ProfileItem) -> Unit,
     onMoreServer: (String, ProfileItem) -> Unit,
     onRemoveServer: (String, String) -> Unit,
+    favouriteGuids: Set<String> = emptySet(),
+    onToggleFavourite: (String) -> Unit = {},
     selectionMode: Boolean = false,
     selectedGuids: Set<String> = emptySet(),
     onToggleSelect: (String) -> Unit = {},
@@ -214,6 +217,7 @@ fun GroupPagerPage(
         onShareServer,
         onMoreServer,
         onRemoveServer,
+        onToggleFavourite,
     ) {
         ServerRowActions(
             select = onSelectServer,
@@ -221,6 +225,7 @@ fun GroupPagerPage(
             share = onShareServer,
             more = onMoreServer,
             remove = onRemoveServer,
+            toggleFavourite = onToggleFavourite,
         )
     }
 
@@ -241,6 +246,7 @@ fun GroupPagerPage(
         doubleColumnDisplay = doubleColumnDisplay,
         actions = actions,
         onLocateHandled = { groupLocateTarget?.let { mainViewModel.onAction(MainAction.LocateHandled(it)) } },
+                favouriteGuids = favouriteGuids,
                 selectionMode = selectionMode,
                 selectedGuids = selectedGuids,
                 onToggleSelect = onToggleSelect,
@@ -261,6 +267,7 @@ private class ServerRowActions(
     val share: (String, ProfileItem) -> Unit,
     val more: (String, ProfileItem) -> Unit,
     val remove: (String, String) -> Unit,
+    val toggleFavourite: (String) -> Unit = {},
 )
 
 @Composable
@@ -271,6 +278,7 @@ private fun ServerListPage(
     canReorder: Boolean,
     doubleColumnDisplay: Boolean,
     actions: ServerRowActions,
+    favouriteGuids: Set<String> = emptySet(),
     selectionMode: Boolean = false,
     selectedGuids: Set<String> = emptySet(),
     onToggleSelect: (String) -> Unit = {},
@@ -309,6 +317,7 @@ private fun ServerListPage(
                         isSelected = row.guid == selectedGuid,
                         doubleColumnDisplay = true,
                         actions = actions,
+                        isFavourite = row.guid in favouriteGuids,
                         selectionMode = selectionMode,
                         isChecked = row.guid in selectedGuids,
                         onToggleSelect = onToggleSelect,
@@ -364,6 +373,7 @@ private fun ServerListPage(
                                     row = row,
                                     isSelected = row.guid == selectedGuid,
                                     actions = actions,
+                                    isFavourite = row.guid in favouriteGuids,
                                     selectionMode = selectionMode,
                                     isChecked = row.guid in selectedGuids,
                                     onToggleSelect = onToggleSelect,
@@ -378,6 +388,7 @@ private fun ServerListPage(
                         row = row,
                         isSelected = row.guid == selectedGuid,
                         actions = actions,
+                        isFavourite = row.guid in favouriteGuids,
                         selectionMode = selectionMode,
                         isChecked = row.guid in selectedGuids,
                         onToggleSelect = onToggleSelect,
@@ -424,11 +435,40 @@ private fun LocateTargetEffect(
     }
 }
 
+/** Star toggle shown on every config row (Emergency and system
+ *  included), immediately before the delete icon. Empty star adds
+ *  to Favourites, filled star removes; no ping or sort follows. */
+@Composable
+private fun FavouriteStarButton(
+    isFavourite: Boolean,
+    onToggle: () -> Unit,
+) {
+    IconButton(onClick = onToggle, Modifier.size(36.dp)) {
+        Icon(
+            painterResource(
+                if (isFavourite) R.drawable.ic_star_24dp
+                else R.drawable.ic_star_border_24dp
+            ),
+            stringResource(
+                if (isFavourite) R.string.silco_favourite_remove
+                else R.string.silco_favourite_add
+            ),
+            Modifier.size(24.dp),
+            tint = if (isFavourite) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
+        )
+    }
+}
+
 @Composable
 private fun ServerItemRow(
     row: ServerRowUiModel,
     isSelected: Boolean,
     actions: ServerRowActions,
+    isFavourite: Boolean = false,
     selectionMode: Boolean = false,
     isChecked: Boolean = false,
     onToggleSelect: (String) -> Unit = {},
@@ -439,6 +479,7 @@ private fun ServerItemRow(
         isSelected = isSelected,
         doubleColumnDisplay = false,
         actions = actions,
+        isFavourite = isFavourite,
         selectionMode = selectionMode,
         isChecked = isChecked,
         onToggleSelect = onToggleSelect,
@@ -452,6 +493,7 @@ private fun ServerItemColumn(
     isSelected: Boolean,
     doubleColumnDisplay: Boolean,
     actions: ServerRowActions,
+    isFavourite: Boolean = false,
     selectionMode: Boolean = false,
     isChecked: Boolean = false,
     onToggleSelect: (String) -> Unit = {},
@@ -463,6 +505,7 @@ private fun ServerItemColumn(
             isSelected = isSelected,
             doubleColumnDisplay = doubleColumnDisplay,
             actions = actions,
+            isFavourite = isFavourite,
             selectionMode = selectionMode,
             isChecked = isChecked,
             onToggleSelect = onToggleSelect,
@@ -479,6 +522,7 @@ private fun ServerListItem(
     isSelected: Boolean,
     doubleColumnDisplay: Boolean,
     actions: ServerRowActions,
+    isFavourite: Boolean = false,
     selectionMode: Boolean = false,
     isChecked: Boolean = false,
     onToggleSelect: (String) -> Unit = {},
@@ -505,7 +549,7 @@ private fun ServerListItem(
     val baseViewConfiguration = LocalViewConfiguration.current
     val longPressConfiguration = remember(baseViewConfiguration) {
         object : ViewConfiguration by baseViewConfiguration {
-            override val longPressTimeoutMillis: Long = 3_000L
+            override val longPressTimeoutMillis: Long = 1_500L
         }
     }
     // Checked rows get a layered, theme-aware wash over the whole
@@ -620,6 +664,9 @@ private fun ServerListItem(
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1
                         )
+                        FavouriteStarButton(isFavourite) {
+                            actions.toggleFavourite(row.guid)
+                        }
                         IconButton(
                             onClick = { actions.remove(row.guid, row.remarks) },
                             Modifier.size(36.dp)
@@ -634,7 +681,7 @@ private fun ServerListItem(
                 } else if (isEmergency) {
                     // Emergency: no Locked badge/icon and no share/edit
                     // (the absence shows the lock; the logic still
-                    // locks). Only Telegram + delete, both layouts.
+                    // locks). Only Telegram + star + delete, both layouts.
                     IconButton(
                         onClick = { Utils.openUri(context, AppConfig.TG_CHANNEL_URL) },
                         Modifier.size(36.dp)
@@ -645,6 +692,9 @@ private fun ServerListItem(
                             Modifier.size(24.dp)
                         )
                     }
+                    FavouriteStarButton(isFavourite) {
+                        actions.toggleFavourite(row.guid)
+                    }
                     IconButton(onClick = { actions.remove(row.guid, row.remarks) }, Modifier.size(36.dp)) {
                         Icon(
                             painterResource(R.drawable.ic_delete_24dp),
@@ -653,6 +703,9 @@ private fun ServerListItem(
                         )
                     }
                 } else if (doubleColumnDisplay) {
+                    FavouriteStarButton(isFavourite) {
+                        actions.toggleFavourite(row.guid)
+                    }
                     IconButton(onClick = { actions.more(row.guid, row.profile) }, Modifier.size(36.dp)) {
                         Icon(
                             painterResource(R.drawable.ic_more_vert_24dp),
@@ -674,6 +727,9 @@ private fun ServerListItem(
                             stringResource(R.string.acc_edit),
                             Modifier.size(24.dp)
                         )
+                    }
+                    FavouriteStarButton(isFavourite) {
+                        actions.toggleFavourite(row.guid)
                     }
                     IconButton(onClick = { actions.remove(row.guid, row.remarks) }, Modifier.size(36.dp)) {
                         Icon(

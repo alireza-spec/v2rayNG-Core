@@ -175,6 +175,9 @@ fun ConnectionModesDialog(
     onConnectSmart: () -> Unit = {},
     onSettings: (MainDestination) -> Unit
 ) {
+    // Pending selection: Save stays dim until the mode differs from
+    // the current one; Save applies it and closes to the main screen.
+    var pendingMode by remember(mode) { mutableStateOf(mode) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.silco_modes_title)) },
@@ -186,9 +189,9 @@ fun ConnectionModesDialog(
             ) {
                 // Default model: normal server / subscription / config flow.
                 ModeRow(
-                    selected = mode == com.v2ray.ang.core.SilcoConnect.Mode.DEFAULT,
+                    selected = pendingMode == com.v2ray.ang.core.SilcoConnect.Mode.DEFAULT,
                     label = stringResource(R.string.silco_mode_default),
-                    onSelect = { onModeChange(com.v2ray.ang.core.SilcoConnect.Mode.DEFAULT) }
+                    onSelect = { pendingMode = com.v2ray.ang.core.SilcoConnect.Mode.DEFAULT }
                 )
                 SettingsLink(stringResource(R.string.silco_default_settings)) {
                     onDismiss(); onSettings(MainDestination.Settings)
@@ -223,28 +226,27 @@ fun ConnectionModesDialog(
                     style = MaterialTheme.typography.titleSmall
                 )
                 ModeRow(
-                    selected = mode == com.v2ray.ang.core.SilcoConnect.Mode.PSIPHON,
+                    selected = pendingMode == com.v2ray.ang.core.SilcoConnect.Mode.PSIPHON,
                     label = stringResource(R.string.silco_connect_psiphon),
-                    onSelect = { onModeChange(com.v2ray.ang.core.SilcoConnect.Mode.PSIPHON) },
-                    onAction = { onDismiss(); onConnectPsiphon() }
+                    onSelect = { pendingMode = com.v2ray.ang.core.SilcoConnect.Mode.PSIPHON },
+                    iconRes = R.drawable.ic_psiphon_logo
                 )
                 SettingsLink(stringResource(R.string.silco_psiphon_settings)) {
                     onDismiss(); onSettings(MainDestination.SilcoPsiphon)
                 }
                 ModeRow(
-                    selected = mode == com.v2ray.ang.core.SilcoConnect.Mode.WARP,
+                    selected = pendingMode == com.v2ray.ang.core.SilcoConnect.Mode.WARP,
                     label = stringResource(R.string.silco_connect_warp),
-                    onSelect = { onModeChange(com.v2ray.ang.core.SilcoConnect.Mode.WARP) },
-                    onAction = { onDismiss(); onConnectWarp() }
+                    onSelect = { pendingMode = com.v2ray.ang.core.SilcoConnect.Mode.WARP },
+                    iconRes = R.drawable.ic_warp_logo
                 )
                 SettingsLink(stringResource(R.string.silco_warp_settings)) {
                     onDismiss(); onSettings(MainDestination.SilcoWarp)
                 }
                 ModeRow(
-                    selected = mode == com.v2ray.ang.core.SilcoConnect.Mode.SMART,
+                    selected = pendingMode == com.v2ray.ang.core.SilcoConnect.Mode.SMART,
                     label = stringResource(R.string.silco_connect_smart),
-                    onSelect = { onModeChange(com.v2ray.ang.core.SilcoConnect.Mode.SMART) },
-                    onAction = { onDismiss(); onConnectSmart() },
+                    onSelect = { pendingMode = com.v2ray.ang.core.SilcoConnect.Mode.SMART },
                     iconRes = R.drawable.ic_smart_bolt
                 )
                 Text(
@@ -253,12 +255,17 @@ fun ConnectionModesDialog(
                     modifier = Modifier.padding(start = 48.dp, top = 2.dp, bottom = 6.dp)
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                TextButton(onClick = onResetMode) {
+                TextButton(onClick = { pendingMode = com.v2ray.ang.core.SilcoConnect.Mode.DEFAULT }) {
                     Text(stringResource(R.string.silco_reset_default))
                 }
             }
         },
-        confirmButton = {},
+        confirmButton = {
+            TextButton(
+                onClick = { onModeChange(pendingMode); onDismiss() },
+                enabled = pendingMode != mode
+            ) { Text(stringResource(R.string.acc_save)) }
+        },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.silco_cancel)) }
         }

@@ -147,12 +147,14 @@ object AetherCore {
         // first attempt keeps the user's ECH choice, and every later
         // attempt runs ECH-off: provisioning must not depend on a
         // DNS query the filter can kill.
+        // The fragment switch is the user's word (default on in
+        // settings): Auto never forces it back on behind their back.
         if (!pairPeer) {
-            add(base.copy(protocol = "masque", transport = "h2", fragment = true))
-            add(base.copy(protocol = "masque", transport = "h2", ech = false, fragment = true))
-            add(base.copy(protocol = "gool", transport = "h2", ech = false, fragment = true))
+            add(base.copy(protocol = "masque", transport = "h2"))
+            add(base.copy(protocol = "masque", transport = "h2", ech = false))
+            add(base.copy(protocol = "gool", transport = "h2", ech = false))
         }
-        add(base.copy(protocol = "mim", transport = "h2", ech = false, fragment = true))
+        add(base.copy(protocol = "mim", transport = "h2", ech = false))
         if (!pairPeer) {
             add(base.copy(protocol = "masque", transport = "h3", ech = false))
             add(base.copy(protocol = "wg", ech = false))

@@ -285,12 +285,22 @@ object SilcoLaneSettings {
     fun psiFragMaxDelayMs(): Int = int(K_PSI_FRAG_MAX_DELAY, 10)
     fun setPsiFragMaxDelayMs(v: Int) = MmkvManager.encodeSettings(K_PSI_FRAG_MAX_DELAY, v.coerceIn(0, 1000))
     fun psiChain(): ChainMode = chain(K_PSI_CHAIN)
-    fun setPsiChain(v: ChainMode) = MmkvManager.encodeSettings(K_PSI_CHAIN, v.name)
+    fun setPsiChain(v: ChainMode) {
+        MmkvManager.encodeSettings(K_PSI_CHAIN, v.name)
+        // Keep the mode chips in sync: chain BEFORE is CHAIN mode;
+        // ONLY leaves CHAIN for VPN but never cancels PROXY.
+        when {
+            v == ChainMode.BEFORE ->
+                MmkvManager.encodeSettings(K_PSI_MODE, PsiMode.CHAIN.name)
+            psiMode() == PsiMode.CHAIN ->
+                MmkvManager.encodeSettings(K_PSI_MODE, PsiMode.VPN.name)
+        }
+    }
     fun psiSocksPort(): Int = int(K_PSI_SOCKS_PORT, PsiphonManager.SOCKS_PORT).coerceIn(1, 65535)
     fun setPsiSocksPort(v: Int) = MmkvManager.encodeSettings(K_PSI_SOCKS_PORT, v.coerceIn(1, 65535))
     fun psiHttpPort(): Int = int(K_PSI_HTTP_PORT, PsiphonManager.HTTP_PORT).coerceIn(1, 65535)
     fun setPsiHttpPort(v: Int) = MmkvManager.encodeSettings(K_PSI_HTTP_PORT, v.coerceIn(1, 65535))
-    fun psiTimeoutSec(): Int = int(K_PSI_TIMEOUT, 120).coerceIn(10, 600)
+    fun psiTimeoutSec(): Int = int(K_PSI_TIMEOUT, 60).coerceIn(10, 600)
     fun setPsiTimeoutSec(v: Int) = MmkvManager.encodeSettings(K_PSI_TIMEOUT, v.coerceIn(10, 600))
     fun psiTunnelPool(): Int = int(K_PSI_POOL, 1).coerceIn(1, 10)
     fun setPsiTunnelPool(v: Int) = MmkvManager.encodeSettings(K_PSI_POOL, v.coerceIn(1, 10))
@@ -387,11 +397,30 @@ object SilcoLaneSettings {
     fun warpTransport(): WarpTransport = runCatching {
         WarpTransport.valueOf(str(K_WARP_TRANSPORT, WarpTransport.AUTO.name))
     }.getOrDefault(WarpTransport.AUTO)
-    fun setWarpTransport(v: WarpTransport) = MmkvManager.encodeSettings(K_WARP_TRANSPORT, v.name)
+    fun setWarpTransport(v: WarpTransport) {
+        MmkvManager.encodeSettings(K_WARP_TRANSPORT, v.name)
+        // Same choice in Aether terms, so the picker is live on the
+        // main engine too, not only the Xray fallback.
+        MmkvManager.encodeSettings(
+            K_AETHER_PROTOCOL,
+            when (v) {
+                WarpTransport.AUTO -> "auto"
+                WarpTransport.WIREGUARD -> "wg"
+                WarpTransport.MASQUE -> "masque"
+            }
+        )
+    }
     fun warpMasqueMode(): WarpMasqueMode = runCatching {
         WarpMasqueMode.valueOf(str(K_WARP_MASQUE_MODE, WarpMasqueMode.AUTO.name))
     }.getOrDefault(WarpMasqueMode.AUTO)
-    fun setWarpMasqueMode(v: WarpMasqueMode) = MmkvManager.encodeSettings(K_WARP_MASQUE_MODE, v.name)
+    fun setWarpMasqueMode(v: WarpMasqueMode) {
+        MmkvManager.encodeSettings(K_WARP_MASQUE_MODE, v.name)
+        if (v != WarpMasqueMode.AUTO) {
+            MmkvManager.encodeSettings(
+                K_AETHER_TRANSPORT, if (v == WarpMasqueMode.H3) "h3" else "h2"
+            )
+        }
+    }
     fun warpMasqueHost(): String = str(K_WARP_MASQUE_HOST)
     fun setWarpMasqueHost(v: String) = MmkvManager.encodeSettings(K_WARP_MASQUE_HOST, v.trim())
     fun warpMasquePort(): Int = int(K_WARP_MASQUE_PORT, 443).coerceIn(1, 65535)
@@ -407,7 +436,12 @@ object SilcoLaneSettings {
     fun warpIpMode(): WarpIpMode = runCatching {
         WarpIpMode.valueOf(str(K_WARP_IP_MODE, WarpIpMode.IPV4.name))
     }.getOrDefault(WarpIpMode.IPV4)
-    fun setWarpIpMode(v: WarpIpMode) = MmkvManager.encodeSettings(K_WARP_IP_MODE, v.name)
+    fun setWarpIpMode(v: WarpIpMode) {
+        MmkvManager.encodeSettings(K_WARP_IP_MODE, v.name)
+        MmkvManager.encodeSettings(
+            K_AETHER_IP, if (v == WarpIpMode.IPV4_IPV6) "both" else "v4"
+        )
+    }
     fun warpFragment(): Boolean = bool(K_WARP_FRAG, true)
     fun setWarpFragment(v: Boolean) = MmkvManager.encodeSettings(K_WARP_FRAG, v)
     fun warpFragPackets(): String = str(K_WARP_FRAG_PACKETS, "tlshello")
@@ -453,22 +487,48 @@ object SilcoLaneSettings {
 
     fun aetherProtocol(): String =
         str(K_AETHER_PROTOCOL, "auto").takeIf { it in AetherCore.PROTOCOLS } ?: "auto"
-    fun setAetherProtocol(v: String) =
+    fun setAetherProtocol(v: String) {
         MmkvManager.encodeSettings(K_AETHER_PROTOCOL, v)
+        MmkvManager.encodeSettings(
+            K_WARP_TRANSPORT,
+            when (v) {
+                "wg" -> WarpTransport.WIREGUARD.name
+                "masque" -> WarpTransport.MASQUE.name
+                else -> WarpTransport.AUTO.name
+            }
+        )
+    }
     fun aetherScan(): String =
         str(K_AETHER_SCAN, "balanced").takeIf { it in AetherCore.SCAN_MODES } ?: "balanced"
     fun setAetherScan(v: String) = MmkvManager.encodeSettings(K_AETHER_SCAN, v)
     fun aetherIp(): String = str(K_AETHER_IP).takeIf { it in AetherCore.IP_MODES }
         ?: if (warpIpMode() == WarpIpMode.IPV4_IPV6) "both" else "v4"
-    fun setAetherIp(v: String) = MmkvManager.encodeSettings(K_AETHER_IP, v)
+    fun setAetherIp(v: String) {
+        MmkvManager.encodeSettings(K_AETHER_IP, v)
+        MmkvManager.encodeSettings(
+            K_WARP_IP_MODE,
+            if (v == "v4") WarpIpMode.IPV4.name else WarpIpMode.IPV4_IPV6.name
+        )
+    }
     fun aetherTransport(): String =
         str(K_AETHER_TRANSPORT, "h2").takeIf { it in AetherCore.TRANSPORTS } ?: "h2"
-    fun setAetherTransport(v: String) =
+    fun setAetherTransport(v: String) {
         MmkvManager.encodeSettings(K_AETHER_TRANSPORT, v)
+        MmkvManager.encodeSettings(
+            K_WARP_MASQUE_MODE,
+            if (v == "h3") WarpMasqueMode.H3.name else WarpMasqueMode.H2.name
+        )
+    }
     fun aetherNoize(): String =
         str(K_AETHER_NOIZE).takeIf { it in AetherCore.NOIZE_MODES } ?: ""
     fun setAetherNoize(v: String) = MmkvManager.encodeSettings(K_AETHER_NOIZE, v)
-    fun aetherEch(): Boolean = bool(K_AETHER_ECH, true)
+    // Default OFF: 2026-12-26 phone evidence -- ECH-on provisioning
+    // died fetching the ECH key over filtered UDP DNS, every mode,
+    // before any tunnel. Fragment (default on) already splits the
+    // hello; ECH stays available as an explicit opt-in. No migration:
+    // untouched installs have no stored key and get the new default,
+    // an explicit user choice is never overwritten.
+    fun aetherEch(): Boolean = bool(K_AETHER_ECH, false)
     fun setAetherEch(v: Boolean) = MmkvManager.encodeSettings(K_AETHER_ECH, v)
     fun aetherPeer(): String = str(K_AETHER_PEER)
     fun setAetherPeer(v: String) = MmkvManager.encodeSettings(K_AETHER_PEER, v.trim())
@@ -489,19 +549,37 @@ object SilcoLaneSettings {
     fun aetherSettings(): AetherCore.Settings {
         val dns = warpDns().split(",").map { it.trim() }
             .filter { AetherCore.isIp(it) }.joinToString(",")
-        val customPeer = if (aetherPeer().isBlank() &&
-            warpEndpoint() == WARP_ENDPOINT_CUSTOM
-        ) {
-            val host = warpEndpointCustom().trim()
-            val candidate = if (host.contains(":") && !host.startsWith("[")) {
-                "[$host]:${warpPort()}"
-            } else {
-                "$host:${warpPort()}"
+        // Peer precedence: manual Aether peer, then a scanned/picked
+        // MASQUE clean host, then a picked/custom WireGuard endpoint
+        // IP -- so the Endpoint section is live on Aether too. A
+        // hostname endpoint cannot be an Aether peer (IP only) and
+        // stays fallback-only.
+        fun peerOf(host: String, port: Int): String {
+            val h = host.trim().trim('[', ']')
+            if (h.isBlank()) return ""
+            val candidate = if (h.contains(":")) "[$h]:$port" else "$h:$port"
+            return candidate.takeIf { AetherCore.validPeer(it) }.orEmpty()
+        }
+        val customPeer = aetherPeer().ifBlank {
+            peerOf(warpMasqueHost(), warpMasquePort())
+        }.ifBlank {
+            when (warpEndpoint()) {
+                WARP_ENDPOINT_AUTO -> ""
+                WARP_ENDPOINT_CUSTOM -> peerOf(warpEndpointCustom(), warpPort())
+                else -> peerOf(warpEndpoint(), warpPort())
             }
-            candidate.takeIf { AetherCore.validPeer(it) }.orEmpty()
-        } else aetherPeer()
+        }
+        // Legacy stored fallback transport with Aether still on Auto
+        // (setters keep the two in sync from now on).
+        val protocol = aetherProtocol().let { picked ->
+            if (picked != "auto") picked else when (warpTransport()) {
+                WarpTransport.WIREGUARD -> "wg"
+                WarpTransport.MASQUE -> "masque"
+                WarpTransport.AUTO -> "auto"
+            }
+        }
         return AetherCore.Settings(
-            protocol = aetherProtocol(),
+            protocol = protocol,
             scan = aetherScan(),
             ip = aetherIp(),
             transport = aetherTransport(),
@@ -1090,6 +1168,7 @@ object SilcoLaneSettings {
         }
         p.serverPort = warpPort().toString()
         p.mtu = warpMtu()
+        p.description = warpRemark()
         p.systemProfile = true
         p.keepAlive = warpKeepAlive()
         p.muxEnabled = warpMux()
@@ -1207,6 +1286,7 @@ object SilcoLaneSettings {
         val guid = ensureProfile(SilcoConnect.WARP_REMARKS) {
             ProfileItem(configType = EConfigType.SOCKS).apply {
                 remarks = SilcoConnect.WARP_REMARKS
+                description = warpRemark()
                 server = "127.0.0.1"
                 serverPort = socksPort.toString()
             }

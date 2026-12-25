@@ -723,6 +723,7 @@
     <string name="silco_export_selected">Seçilmişləri mübadilə buferinə ixrac et</string>
     <string name="silco_delete_selected">Seçilmiş konfiqurasiyaları sil</string>
     <string name="silco_test_selected">Seçilmişlərin real gecikməsini test et</string>
+    <string name="silco_select_all">Hamısını seç</string>
     <string name="silco_cancel_selection">Seçimi ləğv et</string>
     <string name="silco_selected_count">%1$d seçilib</string>
     <string name="routing_rule_block_ads">Reklamları və izləyiciləri blokla</string>

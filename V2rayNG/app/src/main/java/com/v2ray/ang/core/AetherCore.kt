@@ -141,16 +141,23 @@ object AetherCore {
         // Manual peer pins the endpoint family it was scanned for;
         // nested pair peers only fit the nested modes.
         val pairPeer = base.peer.contains(",")
+        // Phone evidence 2026-12-26: with ECH on, Aether could not
+        // fetch the ECH key (udp://1.1.1.1:53 silent on the filtered
+        // network) and every mode died before provisioning. So the
+        // first attempt keeps the user's ECH choice, and every later
+        // attempt runs ECH-off: provisioning must not depend on a
+        // DNS query the filter can kill.
         if (!pairPeer) {
-            add(base.copy(protocol = "masque", transport = "h2", ech = true, fragment = true))
-            add(base.copy(protocol = "gool", transport = "h2", ech = true, fragment = true))
+            add(base.copy(protocol = "masque", transport = "h2", fragment = true))
+            add(base.copy(protocol = "masque", transport = "h2", ech = false, fragment = true))
+            add(base.copy(protocol = "gool", transport = "h2", ech = false, fragment = true))
         }
-        add(base.copy(protocol = "mim", transport = "h2", ech = true, fragment = true))
+        add(base.copy(protocol = "mim", transport = "h2", ech = false, fragment = true))
         if (!pairPeer) {
-            add(base.copy(protocol = "masque", transport = "h3"))
-            add(base.copy(protocol = "wg"))
+            add(base.copy(protocol = "masque", transport = "h3", ech = false))
+            add(base.copy(protocol = "wg", ech = false))
         } else {
-            add(base.copy(protocol = "gool-classic"))
+            add(base.copy(protocol = "gool-classic", ech = false))
         }
         return plan
     }

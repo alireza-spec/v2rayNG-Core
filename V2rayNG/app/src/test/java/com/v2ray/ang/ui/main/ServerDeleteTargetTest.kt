@@ -15,7 +15,7 @@ class ServerDeleteTargetTest {
                 val target = ServerDeleteTarget(guid, name)
                 val saved = with(ServerDeleteTarget.Saver) { scope.save(target) }
 
-                assertEquals(listOf(guid, name), saved)
+                assertEquals(listOf(guid, name, "false"), saved)
                 assertEquals(target, ServerDeleteTarget.Saver.restore(requireNotNull(saved)))
             }
         }

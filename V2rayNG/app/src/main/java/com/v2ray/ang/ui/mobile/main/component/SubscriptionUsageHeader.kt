@@ -207,7 +207,7 @@ private fun usageSummaryText(subscription: SubscriptionItem): String {
     }
     return if (info.usedKnown) {
         "${info.used.toTrafficString()} / ${info.total.toTrafficString()}"
-    } else info.total.toTrafficString()"
+    } else info.total.toTrafficString()
 }
 
 @Composable

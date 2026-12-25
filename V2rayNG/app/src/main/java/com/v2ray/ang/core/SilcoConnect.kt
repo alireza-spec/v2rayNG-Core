@@ -243,8 +243,18 @@ object SilcoConnect {
         LogUtil.i(AppConfig.TAG, "SilcoConnect: Psiphon connect started (wild=$wild)")
         beginConnecting(context, Lane.PSIPHON)
         return try {
+            // Phone evidence 2026-12-26: a full Wild sweep failed,
+            // then a manual disconnect/reconnect connected at once
+            // (datastore/replay warm, stale state cleared). So the
+            // sweep runs twice automatically before giving up --
+            // the user must never have to do that second round by
+            // hand. Each attempt still stops and waits for Idle
+            // before the next, exactly like the manual restart.
             val attempts: List<SilcoLaneSettings.PsiWildAttempt?> =
-                if (wild) SilcoLaneSettings.psiWildAttempts() else listOf(null)
+                if (wild) {
+                    val sweep = SilcoLaneSettings.psiWildAttempts()
+                    sweep + sweep
+                } else listOf(null)
             var lastFailure: String? = null
             for ((index, attempt) in attempts.withIndex()) {
                 if (generation != psiGeneration) {

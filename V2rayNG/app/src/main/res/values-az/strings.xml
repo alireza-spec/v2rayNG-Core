@@ -724,6 +724,9 @@
     <string name="silco_delete_selected">Seçilmiş konfiqurasiyaları sil</string>
     <string name="silco_test_selected">Seçilmişlərin real gecikməsini test et</string>
     <string name="silco_select_all">Hamısını seç</string>
+        <string name="silco_favourites_group">★ Sevimlilər</string>
+    <string name="silco_favourite_add">Sevimlilərə əlavə et</string>
+    <string name="silco_favourite_remove">Sevimlilərdən çıxar</string>
     <string name="silco_cancel_selection">Seçimi ləğv et</string>
     <string name="silco_selected_count">%1$d seçilib</string>
     <string name="routing_rule_block_ads">Reklamları və izləyiciləri blokla</string>
@@ -1176,6 +1179,7 @@
     <string name="silco_warp_internal_bad">Açarlar, yerli ünvan və ya Ehtiyat yanlışdır; heç nə yadda saxlanmadı.</string>
     <string name="silco_warp_paste">WireGuard konfiqurasiyasını yapışdır</string>
     <string name="silco_warp_paste_bad">Mübadilə buferində hər iki açarı olan WireGuard konfiqurasiyası yoxdur.</string>
+    <string name="silco_warp_paste_filled">Konfiqurasiya sahələrə yapışdırıldı. Reserved yoxdursa əlavə edib yadda saxlayın.</string>
     <string name="silco_warp_create_new">Yeni yarat</string>
     <string name="silco_warp_created">Yeni WARP kimliyi yaradıldı; növbəti qoşulmada tətbiq olunur.</string>
     <string name="silco_warp_create_failed">Yeni WARP kimliyi qeydiyyatdan keçirilə bilmədi; internet bağlantınızı yoxlayın.</string>

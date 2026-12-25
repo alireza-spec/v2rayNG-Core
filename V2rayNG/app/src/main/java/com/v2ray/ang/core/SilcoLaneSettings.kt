@@ -266,8 +266,8 @@ object SilcoLaneSettings {
     fun setWarpEndpointCustom(v: String) = MmkvManager.encodeSettings(K_WARP_ENDPOINT_CUSTOM, v)
     fun warpPort(): Int = int(K_WARP_PORT, 2408).coerceIn(1, 65535)
     fun setWarpPort(v: Int) = MmkvManager.encodeSettings(K_WARP_PORT, v.coerceIn(1, 65535))
-    fun warpMtu(): Int = int(K_WARP_MTU, 1280).coerceIn(576, 1500)
-    fun setWarpMtu(v: Int) = MmkvManager.encodeSettings(K_WARP_MTU, v.coerceIn(576, 1500))
+    fun warpMtu(): Int = int(K_WARP_MTU, 1280).coerceIn(576, 1280)
+    fun setWarpMtu(v: Int) = MmkvManager.encodeSettings(K_WARP_MTU, v.coerceIn(576, 1280))
     fun warpDns(): String = str(K_WARP_DNS, "1.1.1.1,1.0.0.1")
     fun setWarpDns(v: String) = MmkvManager.encodeSettings(K_WARP_DNS, v)
     fun warpNoise(): Boolean = bool(K_WARP_NOISE)
@@ -749,7 +749,8 @@ object SilcoLaneSettings {
         }
         p.serverPort = warpPort().toString()
         p.mtu = warpMtu()
-        p.remoteDNS = warpDns().trim().ifBlank { null }
+        p.remoteDNS = warpDns().split(",").map{it.trim()}.filter{it.contains(".")}.joinToString(",").ifBlank { "1.1.1.1,1.0.0.1" }
+        p.localAddress = p.localAddress.orEmpty().split(",").map{it.trim()}.filter{it.contains(".")}.joinToString(",")
         p.finalMask = if (warpNoise()) warpNoiseMask() else null
         MmkvManager.encodeServerConfig(guid, p)
     }
@@ -760,11 +761,17 @@ object SilcoLaneSettings {
         }
     }
 
+    private fun validRange(raw: String, fallback: String, min: Int, max: Int): String {
+        val parts = raw.trim().split("-").map { it.trim().toIntOrNull() }
+        return if (parts.size == 2 && parts.all { it != null && it in min..max } && parts[0]!! <= parts[1]!!)
+            "${parts[0]}-${parts[1]}" else fallback
+    }
+
     /** Xray finalmask UDP noise (MahsaNG-style WARP noise/fragment tuning). */
     fun warpNoiseMask(): String {
         val entry = JSONObject()
-            .put("rand", warpNoiseRand().trim().ifBlank { "10-20" })
-            .put("delay", warpNoiseDelay().trim().ifBlank { "10-16" })
+            .put("rand", validRange(warpNoiseRand(), "10-20", 0, 200))
+            .put("delay", validRange(warpNoiseDelay(), "10-16", 0, 100))
         val noise = JSONArray()
         repeat(warpNoiseCount()) { noise.put(JSONObject(entry.toString())) }
         return JSONObject()

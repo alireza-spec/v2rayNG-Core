@@ -437,7 +437,9 @@ object SilcoConnect {
                 val p = MmkvManager.decodeServerConfig(existing)!!
                 p.serverPort = p.serverPort?.toIntOrNull()?.takeIf { it in 1..65535 }?.toString() ?: "2408"
                 p.reserved = sanitizeReserved(p.reserved)
-                if (p.mtu == null || p.mtu!! <= 0) p.mtu = 1280
+                p.localAddress = p.localAddress.orEmpty().split(",").map{it.trim()}.filter{it.contains(".")}.joinToString(",")
+                p.mtu = (p.mtu ?: 1280).coerceIn(576,1280)
+                if (p.server.orEmpty().contains(":")) p.server = "162.159.192.1"
                 MmkvManager.encodeServerConfig(existing, p)
                 existing
             } else {
@@ -452,10 +454,8 @@ object SilcoConnect {
                     serverPort = "2408"
                     secretKey = account.privateKey
                     publicKey = account.peerPublicKey
-                    localAddress = listOfNotNull(
-                        account.addressV4.takeIf { it.isNotBlank() }?.plus("/32"),
-                        account.addressV6.takeIf { it.isNotBlank() }?.plus("/128")
-                    ).joinToString(",")
+                    // IPv4-only: v6 local address over v4 endpoint blackholes on no-v6 networks
+                    localAddress = account.addressV4.takeIf { it.isNotBlank() }?.plus("/32").orEmpty()
                     reserved = account.reserved.joinToString(",")
                     mtu = 1280
                 }
@@ -480,10 +480,7 @@ object SilcoConnect {
                     val p = MmkvManager.decodeServerConfig(guid)!!
                     p.secretKey = account.privateKey
                     p.publicKey = account.peerPublicKey
-                    p.localAddress = listOfNotNull(
-                        account.addressV4.takeIf { it.isNotBlank() }?.plus("/32"),
-                        account.addressV6.takeIf { it.isNotBlank() }?.plus("/128")
-                    ).joinToString(",")
+                    p.localAddress = account.addressV4.takeIf { it.isNotBlank() }?.plus("/32").orEmpty()
                     p.reserved = account.reserved.joinToString(",")
                     MmkvManager.encodeServerConfig(guid, p)
                     SilcoLaneSettings.applyWarpSettings(guid)
@@ -525,7 +522,7 @@ object SilcoConnect {
                 if (parts.size != 4) return null
                 val port = parts[1].toIntOrNull() ?: return null
                 val mtu = parts[2].toIntOrNull() ?: return null
-                if (parts[0].isBlank() || port !in 1..65535 || mtu !in 576..1500) return null
+                if (parts[0].isBlank() || port !in 1..65535 || mtu !in 576..1280) return null
                 return WarpCandidate(parts[0], port, mtu, parts[3])
             }
         }
@@ -540,10 +537,10 @@ object SilcoConnect {
      */
     internal fun warpCandidates(primary: WarpCandidate, lastGood: WarpCandidate?): List<WarpCandidate> {
         val endpoints = listOf(
-            primary.host, "engage.cloudflareclient.com",
             "162.159.192.1", "162.159.193.1", "188.114.96.1",
-            "188.114.97.1", "162.159.195.1", "188.114.98.1"
-        ).distinct()
+            "188.114.97.1", "162.159.195.1", "188.114.98.1",
+            primary.host, "engage.cloudflareclient.com"
+        ).filter { !it.contains(":") }.distinct()
         val ports = listOf(primary.port, 2408, 500, 1701, 4500).distinct()
         val out = mutableListOf<WarpCandidate>()
         fun add(c: WarpCandidate) { if (c !in out) out.add(c) }
@@ -577,9 +574,9 @@ object SilcoConnect {
     ): Long? {
         val profile = MmkvManager.decodeServerConfig(guid) ?: return null
         val primary = WarpCandidate(
-            host = profile.server.orEmpty().ifBlank { "engage.cloudflareclient.com" },
+            host = profile.server.orEmpty().takeIf { it.isNotBlank() && !it.contains(":") } ?: "162.159.192.1",
             port = profile.serverPort?.toIntOrNull() ?: 2408,
-            mtu = profile.mtu ?: 1280,
+            mtu = (profile.mtu ?: 1280).coerceIn(576,1280),
             dns = profile.remoteDNS.orEmpty().ifBlank { "1.1.1.1,1.0.0.1" }
         )
         val candidates = warpCandidates(
@@ -628,7 +625,9 @@ object SilcoConnect {
         if (p.server.isNullOrBlank()) return false
         if (!isBase64Key32(p.secretKey) || !isBase64Key32(p.publicKey)) return false
         val addr = p.localAddress.orEmpty()
-        if (!addr.contains("/32") && !addr.contains(".")) return false
+        if (!addr.contains("/32") || !addr.contains(".")) return false
+        val r = p.reserved.orEmpty().split(",").map { it.trim().toIntOrNull() }
+        if (r.size != 3 || r.any { it == null || it !in 0..255 } || r.all { it == 0 }) return false
         return true
     }
 
@@ -825,7 +824,7 @@ object SilcoConnect {
         }
         return try {
             warpClient.newCall(builder.build()).execute().use { res ->
-                if (!res.isSuccessful) return null
+                if (!res.isSuccessful) { LogUtil.w(AppConfig.TAG, "WARP api $method $path HTTP ${res.code}"); return null }
                 val json = JSONObject(res.body?.string().orEmpty())
                 json.optJSONObject("result") ?: json
             }
@@ -853,11 +852,11 @@ object SilcoConnect {
         val id = created.optString("id")
         val token = created.optString("token")
         if (id.isEmpty() || token.isEmpty()) return null
-        SilcoLaneSettings.onWarpRegistered(id, token)
         val enabled = warpApi("PATCH", "/v0a2158/reg/$id", JSONObject().put("warp_enabled", true), token)
             ?: return null
         val fin = warpApi("GET", "/v0a2158/reg/$id", null, token) ?: enabled
         if (fin.optBoolean("warp_enabled") != true && enabled.optBoolean("warp_enabled") != true) return null
+        SilcoLaneSettings.onWarpRegistered(id, token)
         return try {
             val cfg = fin.getJSONObject("config")
             val peer = cfg.getJSONArray("peers").getJSONObject(0)
@@ -866,10 +865,9 @@ object SilcoConnect {
             val reserved = try {
                 val cid = Base64.decode(cfg.optString("client_id"), Base64.DEFAULT)
                 if (cid.size >= 3) listOf(cid[0].toInt() and 0xff, cid[1].toInt() and 0xff, cid[2].toInt() and 0xff)
-                else listOf(0, 0, 0)
-            } catch (e: Exception) { listOf(0, 0, 0) }
-            val host = endpoint.optString("host").ifBlank { "engage.cloudflareclient.com" }
-                .substringBefore(":")
+                else return null
+            } catch (e: Exception) { return null }
+            val host = endpoint.optString("v4").substringBefore(":").ifBlank { "162.159.192.1" }
             WarpAccount(
                 privateKey = Base64.encodeToString(priv, Base64.NO_WRAP),
                 peerPublicKey = peer.optString("public_key"),
@@ -952,7 +950,7 @@ object SilcoConnect {
     /** Superscript digits for the Emergency sub number: 1 -> ¹, 100 -> ¹⁰⁰. */
     fun superscript(number: Int): String {
         val digits = charArrayOf('⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹')
-        return number.toString().map { digits[it - '0'] }.joinToString("")
+        return number.coerceAtLeast(1).toString().map { digits[it - '0'] }.joinToString("")
     }
 
     /**
@@ -964,13 +962,38 @@ object SilcoConnect {
      */
     fun emergencyRemarks(original: String, subNumber: Int): String {
         var name = original.trim()
-        name = name.replace(Regex("""\s*\(SilcoNG Emergency [⁰¹²³⁴⁵⁶⁷⁸⁹]+\)\s*$"""), "")
+        // Drop an earlier bracket in any form (superscript, plain digits
+        // or bare) so re-syncs never stack "(SilcoNG Emergency ¹) (… ²)".
+        name = name.replace(
+            Regex("""\s*\(SilcoNG Emergency(?:\s*[⁰¹²³⁴⁵⁶⁷⁸⁹0-9]+)?\)\s*$"""), ""
+        ).trim()
+        // Provider refgift junk in every position seen in the subs:
+        // "Tun PRO 🇩🇪-refgift_290795587_1798114098|2GB|29D",
+        // "Tun PRO - refgift_...", "Tun PRO_refgift...", "[refgift_...]".
+        // Everything from the marker on is provider data, not the name.
+        name = name.replace(
+            Regex("""(?i)[\s\-_|\[(]*refgift(?=[_\d\s|\])]|$).*$"""), ""
+        ).trim()
         // Everything after flag/emoji + dash is provider junk
-        // ("Tun PRO 🇩🇪-refgift_...|2GB|29D" -> "Tun PRO 🇩🇪").
+        // ("Tun PRO 🇩🇪-something|2GB|29D" -> "Tun PRO 🇩🇪").
         name = name.replace(Regex("""(?<=[^\x00-\x7F])\s*-.*$"""), "").trim()
-        name = name.replace(Regex("""-[A-Za-z]+_\d+_\d+\s*$"""), "").trim()
-        if (name.isBlank()) name = original.trim()
+        name = name.replace(Regex("""-[A-Za-z]+_\d+_\d+(?:\|.*)?\s*$"""), "").trim()
+        // Trailing separators left by the cuts above.
+        name = name.trimEnd(' ', '-', '_', '|', '·', '•', '(', '[').trim()
+        if (name.isBlank()) name = "Emergency Server"
         return "$name (SilcoNG Emergency ${superscript(subNumber)})"
+    }
+
+    /** Sub number already carried by an Emergency bracket, if any. */
+    internal fun emergencyBracketNumber(remarks: String): Int? {
+        val match = Regex("""\(SilcoNG Emergency\s*([⁰¹²³⁴⁵⁶⁷⁸⁹0-9]+)\)\s*$""")
+            .find(remarks.trim()) ?: return null
+        val superscriptDigits = "⁰¹²³⁴⁵⁶⁷⁸⁹"
+        val plain = match.groupValues[1].map { ch ->
+            val idx = superscriptDigits.indexOf(ch)
+            if (idx >= 0) '0' + idx else ch
+        }.joinToString("")
+        return plain.toIntOrNull()?.takeIf { it > 0 }
     }
 
     /**
@@ -994,11 +1017,23 @@ object SilcoConnect {
 
     private fun renameEmergencyConfigs(guid: String, before: Set<String>, subNumber: Int) {
         MmkvManager.decodeServerList(guid)
-            .filter { it !in before }
             .forEach { serverGuid ->
                 val profile = MmkvManager.decodeServerConfig(serverGuid) ?: return@forEach
-                profile.remarks = emergencyRemarks(profile.remarks, subNumber)
-                MmkvManager.encodeServerConfig(serverGuid, profile)
+                val isNew = serverGuid !in before
+                // Legacy rows (imported before naming, or by a generic
+                // subscription update) still carry refgift junk or a
+                // plain-digit bracket: clean them too, keeping the sub
+                // number their bracket already carries.
+                val needsClean = profile.remarks.contains("refgift", ignoreCase = true) ||
+                    Regex("""\(SilcoNG Emergency\s*[0-9]+\)\s*$""").containsMatchIn(profile.remarks.trim())
+                if (!isNew && !needsClean) return@forEach
+                val number = if (isNew) subNumber
+                    else emergencyBracketNumber(profile.remarks) ?: subNumber
+                val cleaned = emergencyRemarks(profile.remarks, number)
+                if (cleaned != profile.remarks) {
+                    profile.remarks = cleaned
+                    MmkvManager.encodeServerConfig(serverGuid, profile)
+                }
             }
     }
 
@@ -1017,7 +1052,10 @@ object SilcoConnect {
                 remarks = EMERGENCY_NAME,
                 url = EMERGENCY_URL,
                 enabled = true,
-                autoUpdate = true
+                // syncEmergency is the only updater: a generic auto-update
+                // would replace the renamed configs with the merged
+                // file's raw refgift names and no superscript bracket.
+                autoUpdate = false
             )
         )
         return guid

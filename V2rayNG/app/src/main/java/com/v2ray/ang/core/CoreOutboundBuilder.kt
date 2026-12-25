@@ -21,8 +21,42 @@ import com.v2ray.ang.util.Utils
  */
 object CoreOutboundBuilder {
 
+    /**
+     * VLESS flow Xray-core will load. Vision flow is TCP + TLS/REALITY
+     * only; subscriptions routinely stamp it onto ws/no-TLS configs,
+     * which then fail config load instead of connecting. Drop the flow
+     * (never the server) when the transport/security cannot carry it.
+     */
+    internal fun vlessFlow(profileItem: ProfileItem): String? {
+        val flow = profileItem.flow?.trim()?.nullIfBlank() ?: return null
+        val network = profileItem.network?.trim()?.lowercase().orEmpty()
+        val security = profileItem.security?.trim()?.lowercase().orEmpty()
+        val visionCapable = (network.isEmpty() || network == NetworkType.TCP.type) &&
+            (security == AppConfig.TLS || security == AppConfig.REALITY)
+        if (!visionCapable) {
+            LogUtil.w(
+                AppConfig.TAG,
+                "Dropping VLESS flow on ${network.ifEmpty { NetworkType.TCP.type }}/${security.ifEmpty { "none" }} profile; flow needs TCP+TLS/REALITY"
+            )
+            return null
+        }
+        return flow
+    }
+
     /** Dispatches a profile to protocol-specific outbound builder. */
     fun convert(profileItem: ProfileItem): OutboundBean? {
+        // A malformed stored profile (bad port, bad reserved list, ...)
+        // must fail as "this server does not connect", never crash the
+        // connect/test path for every other server.
+        return try {
+            convertInternal(profileItem)
+        } catch (e: Exception) {
+            LogUtil.e(AppConfig.TAG, "Failed to build outbound for ${profileItem.configType}", e)
+            null
+        }
+    }
+
+    private fun convertInternal(profileItem: ProfileItem): OutboundBean? {
         val outbound = when (profileItem.configType) {
             EConfigType.VMESS -> toOutboundVmess(profileItem)
             EConfigType.SHADOWSOCKS -> toOutboundShadowsocks(profileItem)
@@ -159,9 +193,12 @@ object CoreOutboundBuilder {
             settings.address = getServerAddress(profileItem)
             settings.port = profileItem.serverPort.orEmpty().toInt()
             settings.id = profileItem.password.orEmpty()
-            settings.encryption = profileItem.method
-            // Xray-core rejects VLESS "flow" on the xdrive transport.
-            settings.flow = if (profileItem.network == NetworkType.XDRIVE.type) null else profileItem.flow
+            // Stored profiles can carry "", "auto" or a padded "none"
+            // (manual edit, backup, other importers); Xray-core rejects
+            // those at config load, so a healthy plain ws:80 server
+            // looked dead. Normalize here so every stored profile heals.
+            settings.encryption = com.v2ray.ang.fmt.VlessFmt.normalizeEncryption(profileItem.method)
+            settings.flow = vlessFlow(profileItem)
             settings.level = AppConfig.DEFAULT_LEVEL
         }
 
@@ -502,7 +539,9 @@ object CoreOutboundBuilder {
         val xhttpExtra = profileItem.xhttpExtra
         val finalMask = profileItem.finalMask
         var sni: String? = null
-        streamSettings.network = transport.ifEmpty { NetworkType.TCP.type }
+        // Stored "WS"/" ws " must reach the core as "ws" or the whole
+        // config fails to load.
+        streamSettings.network = transport.trim().lowercase().ifEmpty { NetworkType.TCP.type }
         when (streamSettings.network) {
             NetworkType.TCP.type -> {
                 val tcpSetting = OutboundBean.StreamSettingsBean.TcpSettingsBean()
@@ -727,7 +766,12 @@ object CoreOutboundBuilder {
      * @param sniExt An external SNI value to use if the profile doesn't specify one
      */
     fun populateTlsSettings(streamSettings: OutboundBean.StreamSettingsBean, profileItem: ProfileItem, sniExt: String?) {
-        val streamSecurity = profileItem.security.orEmpty()
+        // Only tls/reality are security layers. "none" (plain ws:80),
+        // blank, padded or cased variants stored by other importers must
+        // be omitted, not written into the core config, where an unknown
+        // security value fails the whole config load.
+        val streamSecurity = profileItem.security?.trim()?.lowercase()
+            ?.takeIf { it == AppConfig.TLS || it == AppConfig.REALITY }
         val allowInsecure = profileItem.insecure == true && profileItem.pinnedCA256.isNullOrEmpty()
         // CDN fronting no-SNI: the sentinel must not fall through to
         // the host/server back-fill below, or "no SNI" would silently
@@ -745,7 +789,11 @@ object CoreOutboundBuilder {
         }
 
         streamSettings.security = streamSecurity.nullIfBlank()
-        if (streamSettings.security == null) return
+        if (streamSettings.security == null) {
+            streamSettings.tlsSettings = null
+            streamSettings.realitySettings = null
+            return
+        }
         val tlsSetting = OutboundBean.StreamSettingsBean.TlsSettingsBean(
             allowInsecure = allowInsecure,
             serverName = sni.nullIfBlank(),
@@ -795,7 +843,7 @@ object CoreOutboundBuilder {
             }
 
             var packets =
-                MmkvManager.decodeSettingsString(AppConfig.PREF_FRAGMENT_PACKETS) ?: "tlshello"
+                MmkvManager.decodeSettingsString(AppConfig.PREF_FRAGMENT_PACKETS)?.trim()?.nullIfBlank() ?: "tlshello"
             if (streamSettings.security == AppConfig.REALITY
                 && packets == "tlshello"
             ) {
@@ -806,11 +854,11 @@ object CoreOutboundBuilder {
                 type = "fragment",
                 settings = OutboundBean.StreamSettingsBean.FinalMaskBean.MaskBean.MaskSettingsBean(
                     packets = packets,
-                    length = MmkvManager.decodeSettingsString(AppConfig.PREF_FRAGMENT_LENGTH)
+                    length = MmkvManager.decodeSettingsString(AppConfig.PREF_FRAGMENT_LENGTH)?.trim()?.nullIfBlank()
                         ?: "50-100",
-                    delay = MmkvManager.decodeSettingsString(AppConfig.PREF_FRAGMENT_INTERVAL)
+                    delay = MmkvManager.decodeSettingsString(AppConfig.PREF_FRAGMENT_INTERVAL)?.trim()?.nullIfBlank()
                         ?: "10-20",
-                    maxSplit = MmkvManager.decodeSettingsString(AppConfig.PREF_FRAGMENT_MAXSPLIT)
+                    maxSplit = MmkvManager.decodeSettingsString(AppConfig.PREF_FRAGMENT_MAXSPLIT)?.trim()?.nullIfBlank()
                         ?: "10"
                 )
             )

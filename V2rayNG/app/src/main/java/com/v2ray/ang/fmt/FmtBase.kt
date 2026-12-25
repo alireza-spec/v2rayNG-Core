@@ -55,7 +55,7 @@ open class FmtBase {
      * @param queryParam the query parameters to use for populating the ProfileItem
      */
     fun getItemFormQuery(config: ProfileItem, queryParam: Map<String, String>) {
-        config.network = queryParam["type"] ?: NetworkType.TCP.type
+        config.network = queryParam["type"]?.trim()?.lowercase()?.nullIfBlank() ?: NetworkType.TCP.type
         config.headerType = queryParam["headerType"]
         config.host = queryParam["host"]
         config.path = queryParam["path"]
@@ -72,7 +72,7 @@ open class FmtBase {
         config.xhttpExtra = queryParam["extra"]
         config.finalMask = queryParam["fm"]
 
-        config.security = queryParam["security"]
+        config.security = queryParam["security"]?.trim()?.lowercase()
         if (config.security != AppConfig.TLS && config.security != AppConfig.REALITY) {
             config.security = null
         }
@@ -104,7 +104,8 @@ open class FmtBase {
      */
     fun getQueryDic(config: ProfileItem): HashMap<String, String> {
         val dicQuery = HashMap<String, String>()
-        dicQuery["security"] = config.security?.ifEmpty { "none" }.orEmpty()
+        dicQuery["security"] = config.security?.trim()?.lowercase()
+            ?.takeIf { it == AppConfig.TLS || it == AppConfig.REALITY } ?: "none"
         config.sni?.nullIfBlank()?.let { dicQuery["sni"] = it }
         config.alpn?.nullIfBlank()?.let { dicQuery["alpn"] = it }
         config.echConfigList?.nullIfBlank()?.let { dicQuery["ech"] = it }

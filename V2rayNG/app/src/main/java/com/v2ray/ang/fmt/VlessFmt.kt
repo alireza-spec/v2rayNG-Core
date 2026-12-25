@@ -25,7 +25,7 @@ object VlessFmt : FmtBase() {
         config.server = uri.idnHost
         config.serverPort = uri.port.toString()
         config.password = uri.userInfo
-        config.method = queryParam["encryption"] ?: "none"
+        config.method = normalizeEncryption(queryParam["encryption"])
 
         getItemFormQuery(config, queryParam)
 
@@ -40,9 +40,25 @@ object VlessFmt : FmtBase() {
      */
     fun toUri(config: ProfileItem): String {
         val dicQuery = getQueryDic(config)
-        dicQuery["encryption"] = config.method ?: "none"
+        dicQuery["encryption"] = normalizeEncryption(config.method)
 
         return toUri(config, config.password, dicQuery)
+    }
+
+    /**
+     * VLESS encryption as Xray-core accepts it. Plain VLESS (the common
+     * no-TLS ws:80 Emergency shape) is "none"; subscriptions and manual
+     * edits also produce "", "auto" and padded/cased variants, which the
+     * core rejects at config load. A real post-quantum encryption string
+     * is passed through untouched apart from trimming.
+     */
+    fun normalizeEncryption(raw: String?): String {
+        val value = raw?.trim().orEmpty()
+        return if (value.isEmpty() || value.equals("none", true) || value.equals("auto", true)) {
+            "none"
+        } else {
+            value
+        }
     }
 
 }

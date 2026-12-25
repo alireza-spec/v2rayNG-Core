@@ -55,10 +55,17 @@ object LogUtil {
     private fun log(priority: Int, tag: String, message: String, throwable: Throwable? = null) {
         // In-app log viewer captures info-and-above even when the logcat
         // level setting (default warning) would hide it from logcat.
+        // SilcoLog flood-filters it: per-connection access spam is dropped
+        // there (counted into a summary), repeats collapse with a count.
         if (priority >= Log.INFO || isEnabled(priority)) {
             SilcoLog.append(priority, tag, message, throwable)
         }
         if (!isEnabled(priority)) return
+        // Never flood logcat itself with per-connection access lines, even
+        // when the user raised the log level to info/debug. Errors,
+        // warnings and connect/disconnect/proof lines are not access spam
+        // (see classifyLogLine) and always pass.
+        if (throwable == null && isAccessSpam(message, priority)) return
 
         when {
             throwable == null -> Log.println(priority, tag, message)

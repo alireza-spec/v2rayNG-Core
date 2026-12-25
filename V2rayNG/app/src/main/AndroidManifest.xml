@@ -307,6 +307,16 @@
         </service>
 
         <service
+            android:name=".service.PsiphonService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:process=":psiphon">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="proxy" />
+        </service>
+
+        <service
             android:name=".service.CoreProxyOnlyService"
             android:exported="false"
             android:foregroundServiceType="specialUse"

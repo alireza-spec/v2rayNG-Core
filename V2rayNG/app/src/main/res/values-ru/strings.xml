@@ -725,6 +725,10 @@
     <string name="silco_export_selected">Экспортировать выбранные в буфер обмена</string>
     <string name="silco_delete_selected">Удалить выбранные конфиги</string>
     <string name="silco_test_selected">Проверить реальную задержку выбранных</string>
+    <string name="silco_select_all">Выбрать все</string>
+        <string name="silco_favourites_group">★ Избранное</string>
+    <string name="silco_favourite_add">Добавить в избранное</string>
+    <string name="silco_favourite_remove">Убрать из избранного</string>
     <string name="silco_cancel_selection">Отменить выбор</string>
     <string name="silco_selected_count">Выбрано: %1$d</string>
     <string name="routing_rule_block_ads">Блокировать рекламу и трекеры</string>
@@ -1237,6 +1241,7 @@
     <string name="silco_warp_internal_bad">Ключи, локальный адрес или «Резерв» недействительны; ничего не сохранено.</string>
     <string name="silco_warp_paste">Вставить конфигурацию WireGuard</string>
     <string name="silco_warp_paste_bad">В буфере обмена нет конфигурации WireGuard с обоими ключами.</string>
+    <string name="silco_warp_paste_filled">Конфигурация вставлена в поля. Добавьте reserved, если его нет, и сохраните.</string>
     <string name="silco_warp_create_new">Создать новую</string>
     <string name="silco_warp_created">Создана новая идентичность WARP; применится при следующем подключении.</string>
     <string name="silco_warp_create_failed">Не удалось зарегистрировать новую идентичность WARP; проверьте подключение к интернету.</string>

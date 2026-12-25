@@ -722,6 +722,9 @@
     <string name="silco_delete_selected">کانفیگ‌یا انتخاب‌شده رو پاک کن</string>
     <string name="silco_test_selected">تأخیر واقعی انتخاب‌شده‌یا رو تست کن</string>
     <string name="silco_select_all">همه رو انتخاب کن</string>
+        <string name="silco_favourites_group">★ موردعلاقه‌یا</string>
+    <string name="silco_favourite_add">بنه موردعلاقه‌یا</string>
+    <string name="silco_favourite_remove">ورَدار زه موردعلاقه‌یا</string>
     <string name="silco_cancel_selection">انتخاب رو لغو کن</string>
     <string name="silco_selected_count">%1$d تا انتخاب وابیدن</string>
     <string name="routing_rule_block_ads">بستن تبلیغات و ردیاب‌یا</string>
@@ -1234,6 +1237,7 @@
     <string name="silco_warp_internal_bad">کلید‌یا، آدرس محلی یا Reserved نامعتبرن؛ هیچی ذخیره نی.</string>
     <string name="silco_warp_paste">کانفیگ WireGuard رو بچسبون</string>
     <string name="silco_warp_paste_bad">حافظهٔ موقت هیچ کانفیگ WireGuard با هر دو کلید نداره.</string>
+    <string name="silco_warp_paste_filled">کانفیگ تو فیلدها نشست. اگه reserved نیست اضافه‌ش کن، بعد ذخیره کن.</string>
     <string name="silco_warp_create_new">نو بساز</string>
     <string name="silco_warp_created">هویت نو WARP ساخته وابی؛ رو وصل بعدی اجرا ای‌وه.</string>
     <string name="silco_warp_create_failed">نشد هویت نو WARP ثبت کنیم؛ اینترنتت رو چک کن.</string>

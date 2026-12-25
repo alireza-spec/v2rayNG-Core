@@ -70,7 +70,8 @@ jobs:
         # loadLibrary("gojni") to "psiphon", strip duplicate go/ classes.
         run: |
           mkdir -p app/libs
-          curl -sL -o /tmp/psiphon.aar https://raw.github.com/Psiphon-Labs/psiphon-tunnel-core-Android-library/master/ca/psiphon/psiphontunnel/2.0.41/psiphontunnel-2.0.41.aar
+          curl -fsSL --retry 3 --retry-delay 5 -o /tmp/psiphon.aar https://raw.githubusercontent.com/Psiphon-Labs/psiphon-tunnel-core-Android-library/master/ca/psiphon/psiphontunnel/2.0.41/psiphontunnel-2.0.41.aar
+          python3 -c "import zipfile; zipfile.ZipFile('/tmp/psiphon.aar')" || { echo '::error::Downloaded Psiphon AAR is not a valid zip'; head -c 200 /tmp/psiphon.aar; exit 1; }
           python3 - <<'PYEOF'
           import zipfile,io,sys
           zin=zipfile.ZipFile('/tmp/psiphon.aar'); zout=zipfile.ZipFile('app/libs/psiphontunnel.aar','w',zipfile.ZIP_DEFLATED)

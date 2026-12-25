@@ -105,6 +105,20 @@ jobs:
         cd ${{ github.workspace }}/V2rayNG
         echo "sdk.dir=${ANDROID_HOME}" > local.properties
         chmod 755 gradlew
+        curl -sL -o /tmp/psiphon.aar https://raw.github.com/Psiphon-Labs/psiphon-tunnel-core-Android-library/master/ca/psiphon/psiphontunnel/2.0.41/psiphontunnel-2.0.41.aar
+        python3 - <<'PYEOF'
+        import zipfile,io
+        zin=zipfile.ZipFile('/tmp/psiphon.aar'); zout=zipfile.ZipFile('app/libs/psiphontunnel.aar','w',zipfile.ZIP_DEFLATED)
+        for n in zin.namelist():
+            data=zin.read(n)
+            if n=='classes.jar':
+                jin=zipfile.ZipFile(io.BytesIO(data)); buf=io.BytesIO(); jout=zipfile.ZipFile(buf,'w',zipfile.ZIP_DEFLATED)
+                for j in jin.namelist():
+                    if not j.startswith('go/'): jout.writestr(j,jin.read(j))
+                jout.close(); data=buf.getvalue()
+            zout.writestr(n,data)
+        zout.close()
+        PYEOF
         ./gradlew :app:assemblePlaystoreDebug -PNDK_VERSION="$NDK_VERSION"
 
     - name: Verify native libraries inside APKs

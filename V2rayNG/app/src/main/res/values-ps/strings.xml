@@ -630,6 +630,9 @@
     <string name="silco_delete_selected">ټاکل شوي کانفیګونه ړنګ کړئ</string>
     <string name="silco_test_selected">د ټاکل شویو ریښتینی ځنډ وازمویئ</string>
     <string name="silco_select_all">ټول وټاکئ</string>
+        <string name="silco_favourites_group">★ غوره</string>
+    <string name="silco_favourite_add">غوره ته اضافه کړئ</string>
+    <string name="silco_favourite_remove">له غوره لرې کړئ</string>
     <string name="silco_cancel_selection">ټاکنه لغوه کړئ</string>
     <string name="silco_selected_count">%1$d ټاکل شوي</string>
     <string name="routing_rule_block_ads">اعلانونه او څارونکي بند کړئ</string>
@@ -1142,6 +1145,7 @@
     <string name="silco_warp_internal_bad">کیلي ګانې، ځایي پته یا ساتل شوی ناسم دي؛ هیڅ خوندي نه‌شو.</string>
     <string name="silco_warp_paste">د WireGuard کانفیګ پېسټ کړئ</string>
     <string name="silco_warp_paste_bad">کلپ بورډ د دواړو کیلي ګانو سره WireGuard کانفیګ نه‌لري.</string>
+    <string name="silco_warp_paste_filled">کانفیګ په ساحو کې کېښودل شو. که reserved نشته ورزیات یې کړئ او خوندي یې کړئ.</string>
     <string name="silco_warp_create_new">نوی جوړ کړئ</string>
     <string name="silco_warp_created">نوې WARP پېژندنه جوړه شوه؛ په راتلونکي وصل کې پلي کېږي.</string>
     <string name="silco_warp_create_failed">نوې WARP پېژندنه ثبت نه‌شوه؛ انټرنیټ وګورئ.</string>

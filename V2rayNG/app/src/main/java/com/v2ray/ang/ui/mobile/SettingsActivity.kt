@@ -37,6 +37,10 @@ import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.MmkvManager.rememberMmkvBool
 import com.v2ray.ang.handler.MmkvManager.rememberMmkvString
 import com.v2ray.ang.handler.SettingsChangeManager
+import com.v2ray.ang.handler.SettingsManager
+import com.v2ray.ang.handler.VeloceLogic
+import com.v2ray.ang.ui.mobile.compose.QRCodeDialog
+import com.v2ray.ang.util.QRCodeDecoder
 import com.v2ray.ang.root.RootManager
 import com.v2ray.ang.ui.mobile.base.BaseComponentActivity
 import com.v2ray.ang.ui.mobile.compose.AppTopBar
@@ -130,6 +134,10 @@ fun SettingsScreen(
     var socksPassword by rememberMmkvString(AppConfig.PREF_SOCKS_PASSWORD, "")
     var socksEnableUdp by rememberMmkvBool(AppConfig.PREF_SOCKS_ENABLE_UDP, AppConfig.DEFAULT_SOCKS_ENABLE_UDP)
     var proxySharing by rememberMmkvBool(AppConfig.PREF_PROXY_SHARING, false)
+    var lanSharingMode by rememberMmkvString(AppConfig.PREF_LAN_SHARING_MODE, "mixed")
+    var lanSharingBind by rememberMmkvString(AppConfig.PREF_LAN_SHARING_BIND, "lan")
+    var lanSharingPort by rememberMmkvString(AppConfig.PREF_LAN_SHARING_PORT, "")
+    var showLanQr by remember { mutableStateOf(false) }
 
     var speedEnabled by rememberMmkvBool(AppConfig.PREF_SPEED_ENABLED, AppConfig.DEFAULT_SPEED_ENABLED)
     var confirmRemove by rememberMmkvBool(AppConfig.PREF_CONFIRM_REMOVE, false)
@@ -158,10 +166,13 @@ fun SettingsScreen(
 
     var isBooted by rememberMmkvBool(AppConfig.PREF_IS_BOOTED, false)
     var delayTestUrl by rememberMmkvString(AppConfig.PREF_DELAY_TEST_URL, "")
-    var realPingConcurrency by rememberMmkvString(AppConfig.PREF_REAL_PING_CONCURRENCY, "16")
+    var realPingConcurrency by rememberMmkvString(AppConfig.PREF_REAL_PING_CONCURRENCY, "8")
+    var delayTestMode by rememberMmkvString(AppConfig.PREF_DELAY_TEST_MODE, "warm")
     var ipApiUrl by rememberMmkvString(AppConfig.PREF_IP_API_URL, "")
     var autoRemoveInvalidAfterTest by rememberMmkvBool(AppConfig.PREF_AUTO_REMOVE_INVALID_AFTER_TEST, false)
     var autoSortAfterTest by rememberMmkvBool(AppConfig.PREF_AUTO_SORT_AFTER_TEST, AppConfig.DEFAULT_AUTO_SORT_AFTER_TEST)
+    var autoRealDelayAfterSubscription by rememberMmkvBool(AppConfig.PREF_AUTO_REAL_DELAY_AFTER_SUBSCRIPTION, AppConfig.DEFAULT_AUTO_REAL_DELAY_AFTER_SUBSCRIPTION)
+    var autoRealDelayAfterConfigs by rememberMmkvBool(AppConfig.PREF_AUTO_REAL_DELAY_AFTER_CONFIGS, AppConfig.DEFAULT_AUTO_REAL_DELAY_AFTER_CONFIGS)
     var autoSwitchEnabled by rememberMmkvBool(AppConfig.PREF_AUTO_SWITCH_ENABLED, true)
     var autoSwitchInterval by rememberMmkvString(AppConfig.PREF_AUTO_SWITCH_INTERVAL, "30")
     var autoSwitchFailures by rememberMmkvString(AppConfig.PREF_AUTO_SWITCH_FAILURES, "3")
@@ -424,6 +435,55 @@ fun SettingsScreen(
                     enabled = effectiveLocalProxy,
                     onCheckedChange = { proxySharing = it }
                 )
+                if (proxySharing) {
+                    SettingsListItem(
+                        title = stringResource(R.string.title_pref_lan_sharing_mode),
+                        entries = listOf(
+                            stringResource(R.string.lan_sharing_mode_mixed),
+                            "SOCKS",
+                            "HTTP"
+                        ),
+                        values = listOf("mixed", "socks", "http"),
+                        selectedValue = lanSharingMode,
+                        enabled = effectiveLocalProxy,
+                        onSelected = { lanSharingMode = it }
+                    )
+                    SettingsListItem(
+                        title = stringResource(R.string.title_pref_lan_sharing_bind),
+                        entries = listOf(
+                            stringResource(R.string.lan_sharing_bind_lan),
+                            stringResource(R.string.lan_sharing_bind_all)
+                        ),
+                        values = listOf("lan", "all"),
+                        selectedValue = if (lanSharingBind == "all") "all" else "lan",
+                        enabled = effectiveLocalProxy,
+                        onSelected = { lanSharingBind = it }
+                    )
+                    SettingsEditItem(
+                        title = stringResource(R.string.title_pref_lan_sharing_bind_custom),
+                        value = if (lanSharingBind == "lan" || lanSharingBind == "all") {
+                            ""
+                        } else lanSharingBind,
+                        enabled = effectiveLocalProxy,
+                        onValueChanged = {
+                            lanSharingBind = it.trim().ifEmpty { "lan" }
+                        }
+                    )
+                    SettingsEditItem(
+                        title = stringResource(R.string.title_pref_lan_sharing_port),
+                        value = lanSharingPort,
+                        enabled = effectiveLocalProxy,
+                        keyboardNumber = true,
+                        onValueChanged = { lanSharingPort = it }
+                    )
+                    SettingsMenuItem(
+                        title = stringResource(R.string.title_pref_lan_sharing_qr),
+                        subtitle = stringResource(
+                            R.string.summary_pref_lan_sharing_udp
+                        ),
+                        onClick = { showLanQr = true }
+                    )
+                }
                 SettingsSwitchItem(
                     title = stringResource(R.string.title_pref_dynamic_socks_port),
                     summary = stringResource(R.string.summary_pref_dynamic_socks_port),
@@ -634,6 +694,16 @@ fun SettingsScreen(
                     keyboardNumber = true,
                     onValueChanged = { realPingConcurrency = it }
                 )
+                SettingsListItem(
+                    title = stringResource(R.string.title_pref_delay_test_mode),
+                    entries = listOf(
+                        stringResource(R.string.delay_test_mode_warm),
+                        stringResource(R.string.delay_test_mode_cold)
+                    ),
+                    values = listOf("warm", "cold"),
+                    selectedValue = delayTestMode,
+                    onSelected = { delayTestMode = it }
+                )
                 SettingsEditItem(
                     title = stringResource(R.string.title_pref_ip_api_url),
                     value = ipApiUrl,
@@ -650,6 +720,18 @@ fun SettingsScreen(
                     summary = stringResource(R.string.summary_pref_auto_sort_after_test),
                     checked = autoSortAfterTest,
                     onCheckedChange = { autoSortAfterTest = it }
+                )
+                SettingsSwitchItem(
+                    title = stringResource(R.string.title_pref_auto_real_delay_after_subscription),
+                    summary = stringResource(R.string.summary_pref_auto_real_delay_after_subscription),
+                    checked = autoRealDelayAfterSubscription,
+                    onCheckedChange = { autoRealDelayAfterSubscription = it }
+                )
+                SettingsSwitchItem(
+                    title = stringResource(R.string.title_pref_auto_real_delay_after_configs),
+                    summary = stringResource(R.string.summary_pref_auto_real_delay_after_configs),
+                    checked = autoRealDelayAfterConfigs,
+                    onCheckedChange = { autoRealDelayAfterConfigs = it }
                 )
             }
 
@@ -750,6 +832,47 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
             NavigationBarsSpacer()
+        }
+    }
+    if (showLanQr) {
+        val bind = SettingsManager.lanSharingBind()
+        val mode = SettingsManager.lanSharingMode()
+        val port = SettingsManager.lanSharingPort()
+        val payload = bind?.let {
+            VeloceLogic.lanQrPayload(
+                mode, it, port,
+                SettingsManager.getSocksUsername(),
+                SettingsManager.getSocksPassword()
+            )
+        }
+        val bitmap = remember(payload) {
+            payload?.let { QRCodeDecoder.createQRCode(it) }
+        }
+        if (bitmap != null) {
+            QRCodeDialog(bitmap = bitmap, onDismiss = { showLanQr = false })
+        } else {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showLanQr = false },
+                title = {
+                    androidx.compose.material3.Text(
+                        stringResource(R.string.title_pref_lan_sharing_qr)
+                    )
+                },
+                text = {
+                    androidx.compose.material3.Text(
+                        stringResource(R.string.lan_sharing_no_lan)
+                    )
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = { showLanQr = false }
+                    ) {
+                        androidx.compose.material3.Text(
+                            stringResource(R.string.silco_cancel)
+                        )
+                    }
+                }
+            )
         }
     }
 }

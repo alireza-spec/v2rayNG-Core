@@ -279,6 +279,9 @@ fun PsiphonSettingsSection(onStatus: (String) -> Unit = {}) {
     var fragment by remember { mutableStateOf(SilcoLaneSettings.psiFragment()) }
     val liveRegions by PsiphonManager.regions.collectAsState()
 
+    // One Column flow: siblings must stack vertically, never
+    // overlap (the Save button sat on the CDN card in v1.0.5).
+    Column(Modifier.fillMaxWidth()) {
     Note(stringResource(R.string.silco_set_apply_note))
 
     SectionCard(
@@ -635,14 +638,16 @@ fun PsiphonSettingsSection(onStatus: (String) -> Unit = {}) {
             containerColor = Color(0xFFD32F2F),
             contentColor = Color.White
         ),
-        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp)
+            .heightIn(min = 52.dp)
     ) {
         Text(
             stringResource(R.string.silco_psi_save_settings),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 2
         )
     }
+    }
+
 }
 
 // ── WARP ─────────────────────────────────────────────────────────────────
@@ -664,6 +669,14 @@ fun WarpSettingsSection(onStatus: (String) -> Unit) {
     var fragment by remember { mutableStateOf(SilcoLaneSettings.warpFragment()) }
     var mux by remember { mutableStateOf(SilcoLaneSettings.warpMux()) }
     var lan by remember { mutableStateOf(SilcoLaneSettings.warpLanSharing()) }
+    var aetherProtocol by remember { mutableStateOf(SilcoLaneSettings.aetherProtocol()) }
+    var aetherScan by remember { mutableStateOf(SilcoLaneSettings.aetherScan()) }
+    var aetherIp by remember { mutableStateOf(SilcoLaneSettings.aetherIp()) }
+    var aetherTransport by remember { mutableStateOf(SilcoLaneSettings.aetherTransport()) }
+    var aetherNoize by remember { mutableStateOf(SilcoLaneSettings.aetherNoize()) }
+    var aetherEch by remember { mutableStateOf(SilcoLaneSettings.aetherEch()) }
+    var aetherPeer by remember { mutableStateOf(SilcoLaneSettings.aetherPeer()) }
+    var aetherBusy by remember { mutableStateOf(false) }
     var registered by remember { mutableStateOf(SilcoLaneSettings.warpRegistered()) }
     var busy by remember { mutableStateOf(false) }
     var scanResult by remember { mutableStateOf("") }
@@ -688,7 +701,147 @@ fun WarpSettingsSection(onStatus: (String) -> Unit) {
     val scanNoneText = stringResource(R.string.silco_warp_scan_none)
     val scanBestFmt = stringResource(R.string.silco_warp_scan_best)
 
+    Column(Modifier.fillMaxWidth()) {
     Note(stringResource(R.string.silco_set_apply_note))
+
+    // Aether core: the main WARP engine and its full mode set.
+    SectionCard(stringResource(R.string.silco_aether_section), initiallyExpanded = true) {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        Note(stringResource(R.string.silco_aether_desc))
+        if (!com.v2ray.ang.core.AetherCore.available(context)) {
+            Note(stringResource(R.string.silco_aether_unavailable))
+        }
+        PickerRow(
+            label = stringResource(R.string.silco_aether_protocol),
+            value = aetherProtocol,
+            options = com.v2ray.ang.core.AetherCore.PROTOCOLS,
+            optionLabel = {
+                stringResource(
+                    when (it) {
+                        "masque" -> R.string.silco_aether_protocol_masque
+                        "wg" -> R.string.silco_aether_protocol_wg
+                        "gool" -> R.string.silco_aether_protocol_gool
+                        "gool-classic" -> R.string.silco_aether_protocol_gool_classic
+                        "mim" -> R.string.silco_aether_protocol_mim
+                        else -> R.string.silco_aether_protocol_auto
+                    }
+                )
+            },
+            onPick = { aetherProtocol = it; SilcoLaneSettings.setAetherProtocol(it) }
+        )
+        Note(stringResource(R.string.silco_aether_protocol_desc))
+        PickerRow(
+            label = stringResource(R.string.silco_aether_scan),
+            value = aetherScan,
+            options = com.v2ray.ang.core.AetherCore.SCAN_MODES,
+            optionLabel = { it },
+            onPick = { aetherScan = it; SilcoLaneSettings.setAetherScan(it) }
+        )
+        Note(stringResource(R.string.silco_aether_scan_desc))
+        PickerRow(
+            label = stringResource(R.string.silco_aether_ip),
+            value = aetherIp,
+            options = com.v2ray.ang.core.AetherCore.IP_MODES,
+            optionLabel = { it },
+            onPick = { aetherIp = it; SilcoLaneSettings.setAetherIp(it) }
+        )
+        PickerRow(
+            label = stringResource(R.string.silco_aether_transport),
+            value = aetherTransport,
+            options = com.v2ray.ang.core.AetherCore.TRANSPORTS,
+            optionLabel = { it.uppercase() },
+            onPick = { aetherTransport = it; SilcoLaneSettings.setAetherTransport(it) }
+        )
+        PickerRow(
+            label = stringResource(R.string.silco_aether_noize),
+            value = aetherNoize,
+            options = com.v2ray.ang.core.AetherCore.NOIZE_MODES,
+            optionLabel = {
+                if (it.isEmpty()) stringResource(R.string.silco_aether_noize_default) else it
+            },
+            onPick = { aetherNoize = it; SilcoLaneSettings.setAetherNoize(it) }
+        )
+        SwitchRow(stringResource(R.string.silco_aether_ech), aetherEch) {
+            aetherEch = it; SilcoLaneSettings.setAetherEch(it)
+        }
+        SwitchRow(stringResource(R.string.silco_warp_fragment), fragment) {
+            fragment = it; SilcoLaneSettings.setWarpFragment(it)
+        }
+        TextSettingField(
+            stringResource(R.string.silco_aether_peer), aetherPeer
+        ) { aetherPeer = it; SilcoLaneSettings.setAetherPeer(it) }
+        Note(stringResource(R.string.silco_aether_peer_desc))
+        val scanDoneFmt = stringResource(R.string.silco_aether_scan_done)
+        val scanFailedText = stringResource(R.string.silco_aether_scan_failed)
+        val registerDoneText = stringResource(R.string.silco_aether_register_done)
+        val registerFailedText = stringResource(R.string.silco_aether_register_failed)
+        OutlinedButton(
+            onClick = {
+                if (aetherBusy) return@OutlinedButton
+                aetherBusy = true
+                scope.launch {
+                    val endpoint = withContext(Dispatchers.IO) {
+                        runCatching {
+                            com.v2ray.ang.core.AetherCore.scanEndpoint(
+                                context, SilcoLaneSettings.aetherSettings()
+                            )
+                        }.getOrNull()
+                    }
+                    aetherBusy = false
+                    if (endpoint != null) {
+                        aetherPeer = endpoint
+                        SilcoLaneSettings.setAetherPeer(endpoint)
+                        onStatus(String.format(scanDoneFmt, endpoint))
+                    } else {
+                        onStatus(scanFailedText)
+                    }
+                }
+            },
+            enabled = !aetherBusy,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+        ) {
+            Text(
+                stringResource(
+                    if (aetherBusy) R.string.silco_aether_scanning
+                    else R.string.silco_aether_scan_endpoint
+                ),
+                maxLines = 2
+            )
+        }
+        TextSettingField(
+            stringResource(R.string.silco_aether_exit_loc),
+            SilcoLaneSettings.aetherExitLoc()
+        ) { SilcoLaneSettings.setAetherExitLoc(it) }
+        TextSettingField(
+            stringResource(R.string.silco_aether_nat64),
+            SilcoLaneSettings.aetherNat64()
+        ) { SilcoLaneSettings.setAetherNat64(it) }
+        OutlinedButton(
+            onClick = {
+                if (aetherBusy) return@OutlinedButton
+                aetherBusy = true
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) {
+                        runCatching {
+                            com.v2ray.ang.core.AetherCore.registerKeys(
+                                context, "all",
+                                fragment = SilcoLaneSettings.warpFragment(),
+                                ech = SilcoLaneSettings.aetherEch()
+                            )
+                        }.isSuccess
+                    }
+                    aetherBusy = false
+                    onStatus(if (ok) registerDoneText else registerFailedText)
+                }
+            },
+            enabled = !aetherBusy,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+        ) {
+            Text(stringResource(R.string.silco_aether_register), maxLines = 2)
+        }
+        Note(stringResource(R.string.silco_aether_credit))
+        Note(stringResource(R.string.silco_warp_fallback_note))
+    }
 
     // Connection: chain order + transport (Auto reaches MASQUE H2 quickly).
     SectionCard(stringResource(R.string.silco_set_section_connection), initiallyExpanded = true) {
@@ -1098,24 +1251,34 @@ fun WarpSettingsSection(onStatus: (String) -> Unit) {
     // profile now and confirms, like MahsaNG's Save button.
     Button(
         onClick = {
-            SilcoLaneSettings.warpProfile()?.let { p ->
-                val guid = com.v2ray.ang.handler.MmkvManager.decodeAllServerList()
-                    .firstOrNull {
-                        com.v2ray.ang.handler.MmkvManager.decodeServerConfig(it)?.remarks ==
-                            com.v2ray.ang.core.SilcoConnect.WARP_REMARKS
-                    }
-                if (guid != null) SilcoLaneSettings.applyWarpSettings(guid)
-            }
+            // Apply onto the fallback WireGuard profile only; the
+            // Aether system profile is a loopback SOCKS entry and
+            // must never be rewritten with endpoint settings.
+            SilcoLaneSettings.warpProfile()
+                ?.takeIf {
+                    it.configType == com.v2ray.ang.enums.EConfigType.WIREGUARD
+                }
+                ?.let {
+                    val guid = com.v2ray.ang.handler.MmkvManager.decodeAllServerList()
+                        .firstOrNull { g ->
+                            com.v2ray.ang.handler.MmkvManager.decodeServerConfig(g)
+                                ?.remarks ==
+                                com.v2ray.ang.core.SilcoConnect.WARP_REMARKS
+                        }
+                    if (guid != null) SilcoLaneSettings.applyWarpSettings(guid)
+                }
             onStatus(settingsSavedText)
         },
         colors = ButtonDefaults.buttonColors(
             containerColor = Color(0xFFD32F2F), contentColor = Color.White
         ),
-        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp)
+            .heightIn(min = 52.dp)
     ) {
         Text(
             stringResource(R.string.silco_warp_save_settings),
-            maxLines = 1, overflow = TextOverflow.Ellipsis
+            maxLines = 2
         )
+    }
     }
 }

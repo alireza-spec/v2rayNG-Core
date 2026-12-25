@@ -124,6 +124,11 @@ fun AboutScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 style = MaterialTheme.typography.bodyMedium
             )
+            Text(
+                text = stringResource(R.string.silco_aether_credit),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodyMedium
+            )
             VersionInfoBlock(
                 versionText = viewModel.versionText,
                 appIdText = viewModel.appIdText

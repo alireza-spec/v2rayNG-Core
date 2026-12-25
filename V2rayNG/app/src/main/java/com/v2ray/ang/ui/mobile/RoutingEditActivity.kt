@@ -44,6 +44,7 @@ import com.v2ray.ang.R
 import com.v2ray.ang.dto.entities.RulesetItem
 import com.v2ray.ang.extension.nullIfBlank
 import com.v2ray.ang.handler.SettingsManager
+import com.v2ray.ang.handler.VeloceLogic
 import com.v2ray.ang.ui.mobile.base.BaseComponentActivity
 import com.v2ray.ang.ui.mobile.compose.AppTopBar
 import com.v2ray.ang.ui.mobile.compose.DeleteConfirmDialog
@@ -127,6 +128,7 @@ fun RoutingEditScreen(
 
     var remarks by rememberSaveable { mutableStateOf(initial?.remarks ?: "") }
     var isRemarksError by rememberSaveable { mutableStateOf(false) }
+    var fieldError by rememberSaveable { mutableStateOf<String?>(null) }
     var locked by rememberSaveable { mutableStateOf(initial?.locked == true) }
     var domain by rememberSaveable { mutableStateOf(initial?.domain?.joinToString(",") ?: "") }
     var ip by rememberSaveable { mutableStateOf(initial?.ip?.joinToString(",") ?: "") }
@@ -194,12 +196,12 @@ fun RoutingEditScreen(
                         }
                     }
                     IconButton(onClick = {
-                        val remarksErr = remarks.isBlank()
-                        isRemarksError = remarksErr
-
-                        val hasError = remarksErr
-                        if (!hasError) {
-                            onSave(buildRuleset())
+                        val built = buildRuleset()
+                        val error = VeloceLogic.routingError(built)
+                        isRemarksError = error == "remarks"
+                        fieldError = error
+                        if (error == null) {
+                            onSave(built)
                         }
                     }) {
                         Icon(
@@ -242,20 +244,32 @@ fun RoutingEditScreen(
                 label = stringResource(R.string.routing_settings_domain),
                 placeholder = stringResource(R.string.routing_settings_comma_tip),
                 value = domain,
-                onValueChange = { domain = it }
+                onValueChange = { domain = it },
+                isError = fieldError == "domain" || fieldError == "condition",
+                supportingText = if (fieldError == "domain" || fieldError == "condition") {
+                    stringResource(R.string.routing_settings_invalid_rule)
+                } else null
             )
             FormTextField(
                 label = stringResource(R.string.routing_settings_ip),
                 placeholder = stringResource(R.string.routing_settings_comma_tip),
                 value = ip,
-                onValueChange = { ip = it }
+                onValueChange = { ip = it },
+                isError = fieldError == "ip",
+                supportingText = if (fieldError == "ip") {
+                    stringResource(R.string.routing_settings_invalid_rule)
+                } else null
             )
             FormTextField(
                 label = stringResource(R.string.routing_settings_process),
                 placeholder = stringResource(R.string.routing_settings_comma_tip),
                 value = processText,
                 onValueChange = { processText = it },
-                enabled = canUseProcess
+                enabled = canUseProcess,
+                isError = fieldError == "process",
+                supportingText = if (fieldError == "process") {
+                    stringResource(R.string.routing_settings_invalid_rule)
+                } else null
             )
             if (canUseProcess) {
                 TextButton(
@@ -286,7 +300,11 @@ fun RoutingEditScreen(
             FormTextField(
                 label = stringResource(R.string.routing_settings_port),
                 value = port,
-                onValueChange = { port = it }
+                onValueChange = { port = it },
+                isError = fieldError == "port",
+                supportingText = if (fieldError == "port") {
+                    stringResource(R.string.routing_settings_invalid_rule)
+                } else null
             )
             FormTextField(
                 label = stringResource(R.string.routing_settings_protocol),

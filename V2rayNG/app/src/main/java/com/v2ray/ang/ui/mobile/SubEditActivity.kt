@@ -115,6 +115,7 @@ fun SubEditScreen(
     var updateInterval by rememberSaveable { mutableStateOf(initial.updateInterval.toString()) }
     var isUpdateIntervalError by rememberSaveable { mutableStateOf(false) }
     var allowInsecureUrl by rememberSaveable { mutableStateOf(initial.allowInsecureUrl) }
+    var isLocal by rememberSaveable { mutableStateOf(initial.isLocal || initial.url.isNullOrBlank() && editSubId.isNotEmpty() && initial.remarks != "Default") }
     var prevProfile by rememberSaveable { mutableStateOf(initial.prevProfile ?: "") }
     var nextProfile by rememberSaveable { mutableStateOf(initial.nextProfile ?: "") }
 
@@ -127,12 +128,13 @@ fun SubEditScreen(
     fun buildSubItem(): SubscriptionItem {
         val subItem = MmkvManager.decodeSubscription(editSubId) ?: SubscriptionItem()
         subItem.remarks = remarks
-        subItem.url = url
+        subItem.isLocal = isLocal
+        subItem.url = if (isLocal) "" else url
         subItem.userAgent = userAgent
         subItem.requestHeaders = requestHeaders
         subItem.filter = filter
         subItem.enabled = enabled
-        subItem.autoUpdate = autoUpdate
+        subItem.autoUpdate = if (isLocal) false else autoUpdate
         subItem.updateInterval = updateInterval.toLongEx()
         subItem.prevProfile = prevProfile
         subItem.nextProfile = nextProfile
@@ -156,10 +158,10 @@ fun SubEditScreen(
                     }
                     IconButton(onClick = {
                         val remarksErr = remarks.isBlank()
-                        val urlErr = url.isNotEmpty() && (
+                        val urlErr = !isLocal && url.isNotEmpty() && (
                                 !Utils.isValidUrl(url) || (!Utils.isValidSubUrl(url) && !allowInsecureUrl)
                                 )
-                        val intervalErr = autoUpdate && updateInterval.toLongEx() < AppConfig.SUBSCRIPTION_MIN_INTERVAL_MINUTES
+                        val intervalErr = !isLocal && autoUpdate && updateInterval.toLongEx() < AppConfig.SUBSCRIPTION_MIN_INTERVAL_MINUTES
 
                         isRemarksError = remarksErr
                         isUrlError = urlErr
@@ -193,6 +195,12 @@ fun SubEditScreen(
                 onValueChange = { remarks = it },
                 isError = isRemarksError
             )
+            SettingsSwitchItem(
+                title = stringResource(R.string.sub_setting_local_group),
+                checked = isLocal,
+                onCheckedChange = { isLocal = it }
+            )
+            if (!isLocal) {
             FormTextField(
                 label = stringResource(R.string.sub_setting_url),
                 value = url,
@@ -203,12 +211,14 @@ fun SubEditScreen(
             FormTextField(stringResource(R.string.sub_setting_user_agent), userAgent, { userAgent = it })
             FormTextField(stringResource(R.string.sub_setting_request_headers), requestHeaders, { requestHeaders = it })
             FormTextField(stringResource(R.string.sub_setting_filter), filter, { filter = it })
+            }
             SettingsSwitchItem(
                 title = stringResource(R.string.sub_setting_enable),
                 checked = enabled,
                 onCheckedChange = { enabled = it }
             )
 
+            if (!isLocal) {
             SettingsSwitchItem(
                 title = stringResource(R.string.sub_auto_update),
                 checked = autoUpdate,
@@ -229,6 +239,7 @@ fun SubEditScreen(
                 checked = allowInsecureUrl,
                 onCheckedChange = { allowInsecureUrl = it }
             )
+            }
             ProfileSelectDialogField(
                 label = stringResource(R.string.sub_setting_pre_profile),
                 placeholder = stringResource(R.string.sub_setting_pre_profile_tip),

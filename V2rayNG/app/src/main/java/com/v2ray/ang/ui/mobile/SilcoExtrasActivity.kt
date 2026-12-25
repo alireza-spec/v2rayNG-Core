@@ -78,6 +78,7 @@ import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SpeedtestManager
 import com.v2ray.ang.ui.mobile.base.BaseComponentActivity
 import com.v2ray.ang.ui.mobile.compose.AppTopBar
+import com.v2ray.ang.ui.mobile.compose.FlagImage
 import com.v2ray.ang.ui.mobile.compose.SettingsListItem
 import com.v2ray.ang.ui.mobile.compose.SettingsSwitchItem
 import com.v2ray.ang.ui.mobile.compose.verticalScrollbar
@@ -333,56 +334,40 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                                         style = MaterialTheme.typography.titleMedium
                                     )
                                     Text(stringResource(R.string.silco_warp_desc))
-                                    if (silcoStatus.lane == SilcoConnect.Lane.WARP &&
-                                        silcoStatus.message.isNotBlank()
-                                    ) {
-                                        // Live: WARP Connecting - attempt X/Y - ...
-                                        Text(silcoStatus.message)
-                                    }
+                                    // Live connecting/connected message
+                                    // rides inside LaneStateControls.
                                     Spacer(Modifier.height(8.dp))
-                                    Button(
-                                        onClick = {
+                                    LaneStateControls(
+                                        lane = SilcoConnect.Lane.WARP,
+                                        status = silcoStatus,
+                                        connectText = stringResource(R.string.silco_warp_connect),
+                                        connectedTitle = stringResource(
+                                            R.string.silco_warp_connected_title
+                                        ),
+                                        connectingTitle = stringResource(
+                                            R.string.silco_warp_connecting_title
+                                        ),
+                                        onConnect = {
                                             requestConnectOnMain(SilcoConnect.Lane.WARP)
                                         },
-                                        // Another lane connecting owns main;
-                                        // this lane connecting just navigates there.
-                                        enabled = !(silcoStatus.connecting &&
-                                            silcoStatus.lane != SilcoConnect.Lane.WARP),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        if (silcoStatus.connecting &&
-                                            silcoStatus.lane == SilcoConnect.Lane.WARP
-                                        ) {
-                                            CircularProgressIndicator(
-                                                Modifier.size(16.dp), strokeWidth = 2.dp
+                                        onDisconnect = {
+                                            SilcoConnect.cancelConnectJob()
+                                            SilcoConnect.disconnectWarp(
+                                                this@SilcoExtrasActivity
                                             )
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(stringResource(R.string.silco_tool_running_short))
-                                        } else {
-                                            Text(stringResource(R.string.silco_warp_connect))
-                                        }
-                                    }
-                                    OutlinedButton(
-                                        onClick = {
-                                            SilcoConnect.disconnectWarp(this@SilcoExtrasActivity)
-                                            val msg = getString(R.string.silco_psiphon_disconnected_msg)
+                                            val msg = getString(
+                                                R.string.silco_warp_disconnected_msg
+                                            )
                                             results["warp"] = msg
                                             status = msg
-                                        },
-                                        // While connecting the attempt is owned
-                                        // by MainActivity; cancel it there (FAB),
-                                        // so a settings disconnect cannot strand
-                                        // a half-dead attempt behind the guard.
-                                        enabled = !silcoStatus.connecting &&
-                                            silcoStatus.lane != SilcoConnect.Lane.PSIPHON,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) { Text(stringResource(R.string.silco_disconnect)) }
+                                        }
+                                    )
                                     ResultBox(results["warp"]) {
                                         status = getString(R.string.silco_tool_copied)
                                     }
                                 }
                             }
-                            Box(Modifier.padding(horizontal = 16.dp)) {
+                            Column(Modifier.padding(horizontal = 16.dp)) {
                                 WarpSettingsSection { status = it }
                             }
                         }
@@ -397,7 +382,10 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                                     Text(stringResource(R.string.silco_psiphon_desc))
                                     val psiState by PsiphonManager.state.collectAsState()
                                     val silcoStatus by SilcoConnect.status.collectAsState()
-                                    Text(
+                                    if (SilcoConnect.laneUiState(
+                                            silcoStatus, SilcoConnect.Lane.PSIPHON
+                                        ) == SilcoConnect.LaneUiState.DISCONNECTED
+                                    ) Text(
                                         when {
                                             // Only the proof-gated SilcoConnect claim counts as
                                             // connected; a bare Psiphon tunnel carries no
@@ -418,49 +406,39 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                                         }
                                     )
                                     Spacer(Modifier.height(8.dp))
-                                    Button(
-                                        onClick = {
+                                    LaneStateControls(
+                                        lane = SilcoConnect.Lane.PSIPHON,
+                                        status = silcoStatus,
+                                        connectText = stringResource(
+                                            R.string.silco_psiphon_connect
+                                        ),
+                                        connectedTitle = stringResource(
+                                            R.string.silco_psiphon_connected_title
+                                        ),
+                                        connectingTitle = stringResource(
+                                            R.string.silco_psiphon_connecting_title
+                                        ),
+                                        onConnect = {
                                             requestConnectOnMain(SilcoConnect.Lane.PSIPHON)
                                         },
-                                        // Another lane connecting owns main;
-                                        // this lane connecting just navigates there.
-                                        enabled = !(silcoStatus.connecting &&
-                                            silcoStatus.lane != SilcoConnect.Lane.PSIPHON),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        if (silcoStatus.connecting &&
-                                            silcoStatus.lane == SilcoConnect.Lane.PSIPHON
-                                        ) {
-                                            CircularProgressIndicator(
-                                                Modifier.size(16.dp), strokeWidth = 2.dp
+                                        onDisconnect = {
+                                            SilcoConnect.cancelConnectJob()
+                                            SilcoConnect.disconnectPsiphon(
+                                                this@SilcoExtrasActivity
                                             )
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(stringResource(R.string.silco_tool_running_short))
-                                        } else {
-                                            Text(stringResource(R.string.silco_psiphon_connect))
-                                        }
-                                    }
-                                    OutlinedButton(
-                                        onClick = {
-                                            SilcoConnect.disconnectPsiphon(this@SilcoExtrasActivity)
-                                            val msg = getString(R.string.silco_psiphon_disconnected_msg)
+                                            val msg = getString(
+                                                R.string.silco_psiphon_disconnected_msg
+                                            )
                                             results["psiphon"] = msg
                                             status = msg
-                                        },
-                                        // While connecting the attempt is owned
-                                        // by MainActivity; cancel it there (FAB),
-                                        // so a settings disconnect cannot strand
-                                        // a half-dead attempt behind the guard.
-                                        enabled = !silcoStatus.connecting &&
-                                            silcoStatus.lane != SilcoConnect.Lane.WARP,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) { Text(stringResource(R.string.silco_disconnect)) }
+                                        }
+                                    )
                                     ResultBox(results["psiphon"]) {
                                         status = getString(R.string.silco_tool_copied)
                                     }
                                 }
                             }
-                            Box(Modifier.padding(horizontal = 16.dp)) {
+                            Column(Modifier.padding(horizontal = 16.dp)) {
                                 PsiphonSettingsSection { status = it }
                             }
                         }
@@ -924,6 +902,95 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    /**
+     * Top-of-settings lane controls, exactly by state:
+     * disconnected shows only Connect; connecting shows the live
+     * state plus a working Disconnect (cancels the attempt job);
+     * connected shows a green non-clickable card with the exit
+     * flag and a separate Disconnect. Nothing overlaps.
+     */
+    @Composable
+    private fun LaneStateControls(
+        lane: SilcoConnect.Lane,
+        status: SilcoConnect.Status,
+        connectText: String,
+        connectedTitle: String,
+        connectingTitle: String,
+        onConnect: () -> Unit,
+        onDisconnect: () -> Unit
+    ) {
+        when (SilcoConnect.laneUiState(status, lane)) {
+            SilcoConnect.LaneUiState.DISCONNECTED -> {
+                Button(
+                    onClick = onConnect,
+                    // Another lane connecting owns main; wait for it.
+                    enabled = !status.connecting,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                ) {
+                    Text(connectText, maxLines = 2)
+                }
+            }
+            SilcoConnect.LaneUiState.CONNECTING -> {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(
+                        Modifier.size(18.dp), strokeWidth = 2.dp
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        status.message.ifBlank { connectingTitle },
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onDisconnect,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                ) {
+                    Text(stringResource(R.string.silco_disconnect), maxLines = 2)
+                }
+            }
+            SilcoConnect.LaneUiState.CONNECTED -> {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF2E7D32))
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (status.countryCode.length == 2) {
+                        FlagImage(code = status.countryCode, height = 20.dp)
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    Text(
+                        connectedTitle,
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+                if (status.message.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        status.message,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onDisconnect,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                ) {
+                    Text(stringResource(R.string.silco_disconnect), maxLines = 2)
                 }
             }
         }

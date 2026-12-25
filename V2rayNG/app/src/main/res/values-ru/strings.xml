@@ -617,7 +617,7 @@
     <string name="silco_auto_desc">Получает Emergency-серверы, измеряет реальный пинг и подключается к лучшему.</string>
     <string name="silco_auto_connect">Подключить</string>
     <string name="silco_warp_title">Режим WARP</string>
-    <string name="silco_warp_desc">Отдельное подключение Cloudflare WARP (MASQUE).</string>
+    <string name="silco_warp_desc">Отдельное подключение Cloudflare WARP (WireGuard).</string>
     <string name="silco_warp_connect">Подключиться через WARP</string>
     <string name="silco_psiphon_title">Psiphon</string>
     <string name="silco_psiphon_desc">Аварийный транспорт Psiphon. Сначала подключается, доказывает реальный трафик, затем несёт всё устройство.</string>

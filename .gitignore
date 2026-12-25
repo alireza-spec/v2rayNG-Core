@@ -1,6 +1,8 @@
 # Ignore data and key store files
 *.dat
 *.jks
+*.keystore
+*.p12
 
 # Ignore output JSON file
 V2rayNG/app/release/output.json

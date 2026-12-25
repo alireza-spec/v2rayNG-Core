@@ -136,9 +136,14 @@ class RealPingWorkerService(
     }
 
     companion object {
-        // TCP connect itself is capped at 1s; the extra budget is DNS grace.
-        const val TCPING_TIMEOUT_MS = 4_000L
-        const val REAL_PING_TIMEOUT_MS = 15_000L
+        // Iran-suitable budgets: on a filtered/throttled link DNS plus a
+        // TCP handshake to a healthy foreign server routinely takes
+        // 1-3s, so a 1s cap marked working servers dead before the real
+        // test even ran. TCP connect is capped at 3s; the rest is DNS
+        // grace. Real ping also pays TLS/WS handshake + generate_204.
+        const val TCP_CONNECT_TIMEOUT_MS = 3_000
+        const val TCPING_TIMEOUT_MS = 7_000L
+        const val REAL_PING_TIMEOUT_MS = 20_000L
     }
 
     private suspend fun startRealPing(guid: String): Long {
@@ -154,7 +159,7 @@ class RealPingWorkerService(
         ) {
             val url = config.server.orEmpty()
             val port = config.serverPort.orEmpty().toInt()
-            val tcpTime = SpeedtestManager.socketConnectTime(url, port, 1000)
+            val tcpTime = SpeedtestManager.socketConnectTime(url, port, TCP_CONNECT_TIMEOUT_MS)
             if (tcpTime <= -1L) {
                 return retFailure
             }
@@ -182,7 +187,7 @@ class RealPingWorkerService(
         ) {
             val url = config.server.orEmpty()
             val port = config.serverPort.orEmpty().toInt()
-            val tcpTime = SpeedtestManager.socketConnectTime(url, port, 1000)
+            val tcpTime = SpeedtestManager.socketConnectTime(url, port, TCP_CONNECT_TIMEOUT_MS)
 
             return tcpTime
         }

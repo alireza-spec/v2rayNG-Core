@@ -719,6 +719,10 @@
     <string name="silco_export_selected">Xuất mục đã chọn vào bộ nhớ tạm</string>
     <string name="silco_delete_selected">Xóa cấu hình đã chọn</string>
     <string name="silco_test_selected">Kiểm tra độ trễ thực của mục đã chọn</string>
+    <string name="silco_select_all">Chọn tất cả</string>
+        <string name="silco_favourites_group">★ Yêu thích</string>
+    <string name="silco_favourite_add">Thêm vào yêu thích</string>
+    <string name="silco_favourite_remove">Xóa khỏi yêu thích</string>
     <string name="silco_cancel_selection">Hủy chọn</string>
     <string name="silco_selected_count">%1$d đã chọn</string>
     <string name="routing_rule_block_ads">Chặn quảng cáo và trình theo dõi</string>
@@ -1231,6 +1235,7 @@
     <string name="silco_warp_internal_bad">Khóa, địa chỉ cục bộ hoặc giá trị dành riêng không hợp lệ; chưa lưu gì.</string>
     <string name="silco_warp_paste">Dán cấu hình WireGuard</string>
     <string name="silco_warp_paste_bad">Bộ nhớ tạm không có cấu hình WireGuard chứa đủ cả hai khóa.</string>
+    <string name="silco_warp_paste_filled">Đã dán cấu hình vào các trường. Thêm reserved nếu thiếu rồi lưu.</string>
     <string name="silco_warp_create_new">Tạo mới</string>
     <string name="silco_warp_created">Đã tạo danh tính WARP mới; sẽ áp dụng khi kết nối lần tới.</string>
     <string name="silco_warp_create_failed">Không thể đăng ký danh tính WARP mới; hãy kiểm tra kết nối mạng.</string>

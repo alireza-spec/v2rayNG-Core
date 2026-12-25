@@ -12,22 +12,22 @@ class PsiphonServiceTest {
         hasInternet: Boolean = true,
         validated: Boolean = true,
         rank: Int = 1
-    ) = PsiphonService.UnderlyingCandidate(id, isVpn, hasInternet, validated, rank)
+    ) = PsiphonService.Companion.UnderlyingCandidate(id, isVpn, hasInternet, validated, rank)
 
     @Test
     fun neverBindsToVpnOrNoInternet() {
         assertNull(
-            PsiphonService.chooseUnderlyingNetwork(
+            PsiphonService.Companion.chooseUnderlyingNetwork(
                 listOf(candidate(1, isVpn = true, rank = 0))
             )
         )
         assertNull(
-            PsiphonService.chooseUnderlyingNetwork(
+            PsiphonService.Companion.chooseUnderlyingNetwork(
                 listOf(candidate(1, hasInternet = false, rank = 0))
             )
         )
         // VPN coming up must not steal the bind from the real network.
-        val chosen = PsiphonService.chooseUnderlyingNetwork(
+        val chosen = PsiphonService.Companion.chooseUnderlyingNetwork(
             listOf(
                 candidate(1, isVpn = true, rank = 0),
                 candidate(2, rank = 2)
@@ -38,7 +38,7 @@ class PsiphonServiceTest {
 
     @Test
     fun validatedThenFastestTransportWins() {
-        val chosen = PsiphonService.chooseUnderlyingNetwork(
+        val chosen = PsiphonService.Companion.chooseUnderlyingNetwork(
             listOf(
                 candidate(1, validated = false, rank = 0),
                 candidate(2, validated = true, rank = 2),

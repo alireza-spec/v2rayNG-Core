@@ -33,12 +33,50 @@ def placeholders(text):
     return sorted(re.findall(r"%\d+\$[a-zA-Z]|%%|%[a-zA-Z]", text))
 
 
+# Escapes aapt accepts inside a <string> value. Anything else after a
+# backslash (and any bare apostrophe left over once escapes are consumed,
+# e.g. the "\\'" produced by double-escaping) fails resource compilation
+# with "Invalid unicode escape sequence in string".
+VALID_ESCAPES = set("nt'\"\\@?")
+
+
+def bad_escapes(text):
+    problems = []
+    quoted = text.startswith('"') and text.endswith('"') and len(text) > 1
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\":
+            nxt = text[i + 1] if i + 1 < len(text) else ""
+            if nxt == "u":
+                if not re.fullmatch(r"[0-9a-fA-F]{4}", text[i + 2:i + 6]):
+                    problems.append(text[i:i + 6])
+                i += 6
+                continue
+            if nxt not in VALID_ESCAPES:
+                problems.append("\\" + nxt)
+            i += 2
+            continue
+        if ch == "'" and not quoted:
+            problems.append("bare '")
+        i += 1
+    return problems
+
+
 def main():
     en = load("values")
     failures = 0
     print(f"EN keys: {len(en)}")
-    for locale in LOCALES[1:]:
+    for locale in LOCALES:
         strings = load(locale)
+        bad_esc = [k for k, v in strings.items() if bad_escapes(v)]
+        if bad_esc:
+            failures += len(bad_esc)
+            print(f"{locale}: bad_escapes={len(bad_esc)}")
+            for k in bad_esc[:20]:
+                print(f"  bad_escape {k}: {bad_escapes(strings[k])}")
+        if locale == "values":
+            continue
         missing = [k for k in en if k not in strings]
         empty = [k for k in en if k in strings and not strings[k].strip()]
         bad_ph = [k for k in en if k in strings

@@ -2273,14 +2273,38 @@ object SilcoConnect {
                         // Never added Emergency? Smart adds/syncs it
                         // itself first, tries among them, and on failure
                         // the loop moves on to Psiphon/WARP/CDN.
-                        _status.value = Status(
-                            Lane.SMART, connecting = true,
-                            message = str(context, R.string.silco_smart_adding_emergency)
-                        )
-                        LogUtil.i(AppConfig.TAG,
-                            "SilcoConnect: Smart adding/syncing Emergency servers")
-                        cleanupReadySubs()
-                        syncEmergency(context)
+                        // Phone evidence 2026-12-26: Smart re-synced
+                        // Emergency on every run and brought duplicates
+                        // when the source had not changed. Only sync
+                        // when Emergency is missing/empty; otherwise
+                        // try the configs already here. A manual
+                        // Emergency sync still refreshes on demand.
+                        val existingEmergencyId = MmkvManager
+                            .decodeSubscriptions()
+                            .firstOrNull {
+                                it.subscription.remarks == EMERGENCY_NAME
+                            }?.guid
+                        val existingCount = existingEmergencyId?.let {
+                            MmkvManager.decodeServerList(it).size
+                        } ?: 0
+                        if (existingCount == 0) {
+                            _status.value = Status(
+                                Lane.SMART, connecting = true,
+                                message = str(context, R.string.silco_smart_adding_emergency)
+                            )
+                            LogUtil.i(AppConfig.TAG,
+                                "SilcoConnect: Smart adding Emergency servers (none present)")
+                            cleanupReadySubs()
+                            syncEmergency(context)
+                        } else {
+                            // Check whether the Emergency source changed;
+                            // syncEmergency hash-gates the import, so an
+                            // unchanged source adds nothing and only
+                            // genuinely new configs are appended.
+                            LogUtil.i(AppConfig.TAG,
+                                "SilcoConnect: Smart checking Emergency for updates ($existingCount present)")
+                            syncEmergency(context)
+                        }
                         currentCoroutineContext().ensureActive()
                         val emergencyId = MmkvManager.decodeSubscriptions()
                             .firstOrNull { it.subscription.remarks == EMERGENCY_NAME }?.guid
@@ -2686,23 +2710,45 @@ object SilcoConnect {
         }
         if (direct.isNotEmpty()) {
             val before = MmkvManager.decodeServerList(guid).toSet()
-            total += AngConfigManager.importBatchConfig(direct.joinToString("\n"), guid, false).first
+            total += AngConfigManager.importBatchConfig(direct.joinToString("\n"), guid, true).first
             renameEmergencyConfigs(guid, before, numbers.values.minOrNull() ?: 1)
             first = false
         }
+        // Fetch every sub first and hash the whole source. Unchanged
+        // hash + configs already present = nothing to add, return at
+        // once (no duplicates, no churn). Changed = import append-only;
+        // append dedupe keeps existing GUIDs/pings and adds only the
+        // genuinely new configs.
         val syncDeadline = System.currentTimeMillis() + 90_000
+        val fetched = mutableListOf<Pair<String, String>>()
         for (link in links) {
-            // Partial result beats a stuck screen: stop fetching new subs
-            // after the deadline and report whatever already imported.
             if (System.currentTimeMillis() > syncDeadline) {
                 LogUtil.w(AppConfig.TAG, "SilcoConnect: Emergency sync deadline hit, returning partial result")
                 break
             }
             val text = fetchText(link) ?: continue
-            val before = if (first) emptySet() else MmkvManager.decodeServerList(guid).toSet()
-            total += AngConfigManager.importBatchConfig(text, guid, !first).first
+            fetched += link to text
+        }
+        val sourceHash = java.security.MessageDigest.getInstance("SHA-256")
+            .digest((mother + fetched.joinToString("") { it.second })
+                .toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        val existingCount = MmkvManager.decodeServerList(guid).size
+        if (existingCount > 0 &&
+            MmkvManager.decodeSettingsString("silco_emergency_source_hash") == sourceHash
+        ) {
+            LogUtil.i(AppConfig.TAG,
+                "SilcoConnect: Emergency source unchanged, $existingCount configs kept, nothing added")
+            return str(context, R.string.silco_emergency_ready, existingCount, links.size)
+        }
+        for ((link, text) in fetched) {
+            val before = MmkvManager.decodeServerList(guid).toSet()
+            total += AngConfigManager.importBatchConfig(text, guid, true).first
             renameEmergencyConfigs(guid, before, numbers[link] ?: 1)
             first = false
+        }
+        if (fetched.isNotEmpty() || direct.isNotEmpty()) {
+            MmkvManager.encodeSettings("silco_emergency_source_hash", sourceHash)
         }
         if (first) {
             // Mother had no links and no direct configs: plain sub update.

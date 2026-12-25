@@ -1189,6 +1189,7 @@
     <string name="silco_warp_internal_bad">کلیدها، آدرس محلی یا Reserved نامعتبرند؛ چیزی ذخیره نشد.</string>
     <string name="silco_warp_paste">چسباندن کانفیگ WireGuard</string>
     <string name="silco_warp_paste_bad">کلیپ‌بورد کانفیگ WireGuard با هر دو کلید ندارد.</string>
+    <string name="silco_warp_paste_filled">کانفیگ تو فیلدها نشست. اگه reserved نیست اضافه‌ش کن، بعد ذخیره کن.</string>
     <string name="silco_warp_create_new">ساخت جدید</string>
     <string name="silco_warp_created">هویت جدید WARP ساخته شد؛ از اتصال بعدی اعمال می‌شود.</string>
     <string name="silco_warp_create_failed">ثبت هویت جدید WARP نشد؛ اینترنت را چک کن.</string>
@@ -1282,6 +1283,9 @@
     <string name="silco_delete_selected">حذف کانفیگ‌های انتخاب‌شده</string>
     <string name="silco_test_selected">تست پینگ واقعی انتخاب‌شده‌ها</string>
     <string name="silco_select_all">انتخاب همه</string>
+        <string name="silco_favourites_group">★ موردعلاقه‌ها</string>
+    <string name="silco_favourite_add">افزودن به موردعلاقه‌ها</string>
+    <string name="silco_favourite_remove">حذف از موردعلاقه‌ها</string>
     <string name="silco_cancel_selection">لغو انتخاب</string>
     <string name="silco_selected_count">%1$d انتخاب شد</string>
     <string name="silco_delete_selected_confirm">%1$d کانفیگ انتخاب‌شده حذف شود؟</string>

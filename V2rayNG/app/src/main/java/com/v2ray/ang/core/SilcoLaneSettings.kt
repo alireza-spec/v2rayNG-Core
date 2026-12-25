@@ -88,6 +88,15 @@ object SilcoLaneSettings {
     private const val K_WARP_FRAG_LENGTH = "silco_warp_frag_length"
     private const val K_WARP_FRAG_INTERVAL = "silco_warp_frag_interval"
     private const val K_WARP_FRAG_BATCH = "silco_warp_frag_batch"
+    private const val K_AETHER_PROTOCOL = "silco_aether_protocol"
+    private const val K_AETHER_SCAN = "silco_aether_scan"
+    private const val K_AETHER_IP = "silco_aether_ip"
+    private const val K_AETHER_TRANSPORT = "silco_aether_transport"
+    private const val K_AETHER_NOIZE = "silco_aether_noize"
+    private const val K_AETHER_ECH = "silco_aether_ech"
+    private const val K_AETHER_PEER = "silco_aether_peer"
+    private const val K_AETHER_EXIT_LOC = "silco_aether_exit_loc"
+    private const val K_AETHER_NAT64 = "silco_aether_nat64"
     private const val K_WARP_MUX = "silco_warp_mux"
     private const val K_WARP_REMARK = "silco_warp_remark"
 
@@ -436,6 +445,77 @@ object SilcoLaneSettings {
             p?.remarks == SilcoConnect.WARP_REMARKS && !p.secretKey.isNullOrBlank()
         }
 
+    // ── Aether WARP core settings ─────────────────────────────────────
+    // Aether is the main WARP engine; the older WireGuard/MASQUE
+    // settings above map onto it where an equivalent exists (IP mode,
+    // DNS, keepalive, fragment, noise) and stay live for the Xray
+    // fallback on devices without an Aether binary (32-bit x86).
+
+    fun aetherProtocol(): String =
+        str(K_AETHER_PROTOCOL, "auto").takeIf { it in AetherCore.PROTOCOLS } ?: "auto"
+    fun setAetherProtocol(v: String) =
+        MmkvManager.encodeSettings(K_AETHER_PROTOCOL, v)
+    fun aetherScan(): String =
+        str(K_AETHER_SCAN, "balanced").takeIf { it in AetherCore.SCAN_MODES } ?: "balanced"
+    fun setAetherScan(v: String) = MmkvManager.encodeSettings(K_AETHER_SCAN, v)
+    fun aetherIp(): String = str(K_AETHER_IP).takeIf { it in AetherCore.IP_MODES }
+        ?: if (warpIpMode() == WarpIpMode.IPV4_IPV6) "both" else "v4"
+    fun setAetherIp(v: String) = MmkvManager.encodeSettings(K_AETHER_IP, v)
+    fun aetherTransport(): String =
+        str(K_AETHER_TRANSPORT, "h2").takeIf { it in AetherCore.TRANSPORTS } ?: "h2"
+    fun setAetherTransport(v: String) =
+        MmkvManager.encodeSettings(K_AETHER_TRANSPORT, v)
+    fun aetherNoize(): String =
+        str(K_AETHER_NOIZE).takeIf { it in AetherCore.NOIZE_MODES } ?: ""
+    fun setAetherNoize(v: String) = MmkvManager.encodeSettings(K_AETHER_NOIZE, v)
+    fun aetherEch(): Boolean = bool(K_AETHER_ECH, true)
+    fun setAetherEch(v: Boolean) = MmkvManager.encodeSettings(K_AETHER_ECH, v)
+    fun aetherPeer(): String = str(K_AETHER_PEER)
+    fun setAetherPeer(v: String) = MmkvManager.encodeSettings(K_AETHER_PEER, v.trim())
+    fun aetherExitLoc(): String = str(K_AETHER_EXIT_LOC)
+    fun setAetherExitLoc(v: String) =
+        MmkvManager.encodeSettings(K_AETHER_EXIT_LOC, v.trim().uppercase())
+    fun aetherNat64(): String = str(K_AETHER_NAT64, "auto")
+    fun setAetherNat64(v: String) = MmkvManager.encodeSettings(K_AETHER_NAT64, v.trim())
+
+    /**
+     * The Aether settings for a connect, with the existing WARP
+     * settings mapped in: fragment switch, keepalive, DNS (IP
+     * resolvers only; anything else stays with the Xray fallback),
+     * the old noise switch as balanced noize when no explicit noize
+     * mode is picked, and a custom endpoint as the manual peer when
+     * it is a real ip:port and no peer is set.
+     */
+    fun aetherSettings(): AetherCore.Settings {
+        val dns = warpDns().split(",").map { it.trim() }
+            .filter { AetherCore.isIp(it) }.joinToString(",")
+        val customPeer = if (aetherPeer().isBlank() &&
+            warpEndpoint() == WARP_ENDPOINT_CUSTOM
+        ) {
+            val host = warpEndpointCustom().trim()
+            val candidate = if (host.contains(":") && !host.startsWith("[")) {
+                "[$host]:${warpPort()}"
+            } else {
+                "$host:${warpPort()}"
+            }
+            candidate.takeIf { AetherCore.validPeer(it) }.orEmpty()
+        } else aetherPeer()
+        return AetherCore.Settings(
+            protocol = aetherProtocol(),
+            scan = aetherScan(),
+            ip = aetherIp(),
+            transport = aetherTransport(),
+            noize = aetherNoize().ifBlank { if (warpNoise()) "balanced" else "" },
+            ech = aetherEch(),
+            fragment = warpFragment(),
+            peer = customPeer,
+            exitLoc = aetherExitLoc(),
+            nat64 = aetherNat64(),
+            dns = dns,
+            keepalive = warpKeepAlive(),
+        )
+    }
+
     private fun chain(key: String): ChainMode = runCatching {
         ChainMode.valueOf(str(key, ChainMode.ONLY.name))
     }.getOrDefault(ChainMode.ONLY)
@@ -492,7 +572,19 @@ object SilcoLaneSettings {
         val tunnelPool: Int,
         val workers: Int,
         val timeoutSec: Int,
-        val region: String = ""
+        val region: String = "",
+        /**
+         * Tactics are applied after the config file and can replace
+         * LimitTunnelProtocols and TunnelPoolSize (v1.0.5 phone log:
+         * a direct-settings attempt was forced into Inproxy/WebRTC
+         * churn and built three tunnels despite pool 1). Early
+         * direct/fronted attempts therefore disable tactics so the
+         * named family and pool 1 really hold and connect fast;
+         * inproxy attempts and the widest last attempt keep tactics
+         * (broker specs / common compartment IDs come from tactics),
+         * so the sweep loses no strength.
+         */
+        val disableTactics: Boolean = false
     )
 
     /**
@@ -515,7 +607,10 @@ object SilcoLaneSettings {
         lastWin: Pair<PsiWildStrategy?, String> = psiWildLastWin(),
         mode: PsiProtocolMode = psiProtocolMode(),
         cdnTransport: PsiCdnTransport = psiCdnTransport(),
-        carriers: Set<PsiCdnTransport> = psiCdnCarriers()
+        carriers: Set<PsiCdnTransport> = psiCdnCarriers(),
+        transport: PsiTransport = psiTransport(),
+        customProtocols: String = psiCustomProtocols(),
+        inproxyToggle: Boolean = psiInproxy()
     ): List<PsiWildAttempt> {
         val pin = pinnedRegion.trim().uppercase()
         fun region(sweep: String): String = pin.ifEmpty { sweep }
@@ -533,12 +628,19 @@ object SilcoLaneSettings {
                 PsiProtocolMode.AUTO -> PsiWildStrategy.USER_SETTINGS
             }
             val inproxy = mode == PsiProtocolMode.CONDUIT
+            // Pool is 1 on every Wild attempt, user-settings first
+            // included: a bigger pool kept establishing extra tunnels
+            // and churned candidates after connecting. Conduit keeps
+            // tactics (broker specs); the other pinned families
+            // disable them so tactics cannot leave the chosen family
+            // or raise the pool.
             val sweep = mutableListOf(
                 PsiWildAttempt(
                     PsiWildStrategy.USER_SETTINGS, protocols = modeProtocols,
-                    inproxy = inproxy, fragment = false, tunnelPool = userPool,
-                    workers = userWorkers,
-                    timeoutSec = userTimeoutSec.coerceIn(45, 90), region = pin
+                    inproxy = inproxy, fragment = false, tunnelPool = 1,
+                    workers = userWorkers.coerceIn(20, 80),
+                    timeoutSec = userTimeoutSec.coerceIn(30, 60), region = pin,
+                    disableTactics = !inproxy
                 )
             )
             PSI_WILD_REGIONS.forEachIndexed { index, sweepRegion ->
@@ -549,12 +651,18 @@ object SilcoLaneSettings {
                     aggressiveFragment = index >= 4,
                     tunnelPool = 1,
                     workers = when {
-                        last -> 200
-                        index >= 4 -> 160
-                        else -> 120
+                        last -> 160
+                        index >= 4 -> 120
+                        else -> 80
                     },
-                    timeoutSec = if (last) 90 else 60,
-                    region = region(sweepRegion)
+                    timeoutSec = when {
+                        last && inproxy -> 90
+                        last -> 75
+                        inproxy -> 50
+                        else -> 45
+                    },
+                    region = region(sweepRegion),
+                    disableTactics = !inproxy
                 )
             }
             val (winStrategy, winRegionRaw) = lastWin
@@ -567,58 +675,84 @@ object SilcoLaneSettings {
                 it.strategy == winner.strategy && it.region == winner.region
             }
         }
-        val base = listOf(
+        // Explicit Conduit/Inproxy choice only: the inproxy toggle,
+        // the AUTO_ALL preset, or a custom list naming inproxy.
+        // Anything else is Auto: direct OSSH and fronted meek go
+        // first and inproxy waits its turn, instead of tactics
+        // forcing WebRTC churn on the first attempt (v1.0.5 phone
+        // log: ~70s, 153 candidates, three tunnels).
+        val custom = idList(customProtocols.uppercase())
+            .filter { it in KNOWN_PROTOCOLS }
+        val explicitInproxy = inproxyToggle ||
+            transport == PsiTransport.AUTO_ALL ||
+            (transport == PsiTransport.CUSTOM && custom.any { it.startsWith("INPROXY-") })
+        // The user's own preset, named explicitly so tactics cannot
+        // widen it into inproxy. Explicit inproxy lifts the limit.
+        val userProtocols: List<String>? = when {
+            explicitInproxy -> null
+            transport == PsiTransport.CUSTOM ->
+                custom.ifEmpty { direct }
+            else -> transport.protocols ?: direct
+        }
+        val base = mutableListOf(
             PsiWildAttempt(
-                PsiWildStrategy.USER_SETTINGS, protocols = null, inproxy = false,
-                fragment = false, tunnelPool = userPool,
-                workers = userWorkers, timeoutSec = userTimeoutSec.coerceIn(45, 90),
-                region = pin
+                PsiWildStrategy.USER_SETTINGS, protocols = userProtocols,
+                inproxy = explicitInproxy,
+                fragment = false, tunnelPool = 1,
+                workers = userWorkers.coerceIn(20, 80),
+                timeoutSec = userTimeoutSec.coerceIn(30, 45),
+                region = pin, disableTactics = !explicitInproxy
             ),
-            // Direct + inproxy by name, fragment on.
+            // Fronted + unfronted meek, no inproxy: CDN fronting is
+            // the fast lane on filtered networks, ahead of WebRTC.
             PsiWildAttempt(
-                PsiWildStrategy.ALL_INPROXY_FRAGMENT,
-                protocols = direct.orEmpty() + INPROXY_PROTOCOLS,
-                inproxy = true, fragment = true,
-                tunnelPool = 1, workers = 120, timeoutSec = 60,
-                region = region(PSI_WILD_REGIONS[0])
+                PsiWildStrategy.MEEK_ALL,
+                protocols = PsiTransport.MEEK_FRONTED.protocols.orEmpty() +
+                    PsiTransport.MEEK_UNFRONTED.protocols.orEmpty(),
+                inproxy = false, fragment = false,
+                tunnelPool = 1, workers = 80, timeoutSec = 40,
+                region = region(PSI_WILD_REGIONS[0]), disableTactics = true
             ),
             PsiWildAttempt(
                 PsiWildStrategy.DIRECT_FRAGMENT, protocols = direct,
                 inproxy = false, fragment = true, aggressiveFragment = true,
-                tunnelPool = 1, workers = 120, timeoutSec = 60,
-                region = region(PSI_WILD_REGIONS[1])
+                tunnelPool = 1, workers = 80, timeoutSec = 40,
+                region = region(PSI_WILD_REGIONS[1]), disableTactics = true
             ),
             PsiWildAttempt(
                 PsiWildStrategy.QUIC, protocols = PsiTransport.QUIC.protocols,
                 inproxy = false, fragment = false,
-                tunnelPool = 1, workers = 120, timeoutSec = 50,
-                region = region(PSI_WILD_REGIONS[2])
+                tunnelPool = 1, workers = 60, timeoutSec = 35,
+                region = region(PSI_WILD_REGIONS[2]), disableTactics = true
             ),
             PsiWildAttempt(
                 PsiWildStrategy.SHADOWSOCKS_CONJURE,
                 protocols = listOf("SHADOWSOCKS-OSSH", "CONJURE-OSSH", "TAPDANCE-OSSH"),
                 inproxy = false, fragment = true, aggressiveFragment = true,
-                tunnelPool = 1, workers = 120, timeoutSec = 50,
-                region = region(PSI_WILD_REGIONS[3])
+                tunnelPool = 1, workers = 60, timeoutSec = 35,
+                region = region(PSI_WILD_REGIONS[3]), disableTactics = true
             ),
+            // First inproxy attempt, only after the direct/fronted
+            // families had their chance. Tactics stay on here:
+            // broker specs and common compartment IDs come from them.
             PsiWildAttempt(
                 PsiWildStrategy.ALL_INPROXY_FRAGMENT,
                 protocols = direct.orEmpty() + INPROXY_PROTOCOLS,
-                inproxy = true, fragment = true, aggressiveFragment = true,
-                tunnelPool = 1, workers = 160, timeoutSec = 60,
+                inproxy = true, fragment = true,
+                tunnelPool = 1, workers = 60, timeoutSec = 45,
                 region = region(PSI_WILD_REGIONS[4])
             ),
             PsiWildAttempt(
                 PsiWildStrategy.DIRECT_FRAGMENT, protocols = direct,
                 inproxy = false, fragment = true,
-                tunnelPool = 1, workers = 120, timeoutSec = 60,
-                region = region(PSI_WILD_REGIONS[5])
+                tunnelPool = 1, workers = 80, timeoutSec = 40,
+                region = region(PSI_WILD_REGIONS[5]), disableTactics = true
             ),
             PsiWildAttempt(
                 PsiWildStrategy.QUIC, protocols = PsiTransport.QUIC.protocols,
                 inproxy = false, fragment = true,
-                tunnelPool = 1, workers = 120, timeoutSec = 50,
-                region = region(PSI_WILD_REGIONS[6])
+                tunnelPool = 1, workers = 60, timeoutSec = 35,
+                region = region(PSI_WILD_REGIONS[6]), disableTactics = true
             ),
             // Every meek variant + inproxy, late: slowest family.
             PsiWildAttempt(
@@ -626,35 +760,61 @@ object SilcoLaneSettings {
                 protocols = PsiTransport.MEEK_FRONTED.protocols.orEmpty() +
                     PsiTransport.MEEK_UNFRONTED.protocols.orEmpty() + INPROXY_PROTOCOLS,
                 inproxy = true, fragment = true,
-                tunnelPool = 1, workers = 120, timeoutSec = 60,
+                tunnelPool = 1, workers = 80, timeoutSec = 45,
                 region = region(PSI_WILD_REGIONS[7])
             ),
             PsiWildAttempt(
                 PsiWildStrategy.DIRECT_FRAGMENT, protocols = direct,
                 inproxy = false, fragment = true, aggressiveFragment = true,
-                tunnelPool = 1, workers = 160, timeoutSec = 60,
-                region = region("")
+                tunnelPool = 1, workers = 100, timeoutSec = 50,
+                region = region(""), disableTactics = true
             ),
             // Last: no protocol limit, tactics choose incl. inproxy,
-            // max pool/workers, longest wait, widest region net.
+            // longest wait, widest region net. Pool stays 1 in the
+            // config; tactics on this final fallback may still raise
+            // it, which is the price of the widest net.
             PsiWildAttempt(
                 PsiWildStrategy.ALL_MAX, protocols = null,
                 inproxy = true, fragment = true, aggressiveFragment = true,
-                tunnelPool = 1, workers = 200, timeoutSec = 90,
+                tunnelPool = 1, workers = 160, timeoutSec = 90,
                 region = region("")
             )
         )
+        if (explicitInproxy) {
+            // The user asked for Conduit/Inproxy: it goes right after
+            // their own settings instead of waiting behind direct.
+            val idx = base.indexOfFirst {
+                it.strategy == PsiWildStrategy.ALL_INPROXY_FRAGMENT
+            }
+            if (idx > 1) base.add(1, base.removeAt(idx))
+        }
         // Remembered winner first (same network: most likely to work
         // again), unless it sits outside the user's pinned country.
+        // An inproxy winner the user did not explicitly choose waits
+        // behind the direct/fronted attempts: it was proven, but
+        // replaying WebRTC first is exactly the slow path.
         val (winStrategy, winRegionRaw) = lastWin
         val winRegion = winRegionRaw.trim().uppercase()
-        if (winStrategy == null || winStrategy == PsiWildStrategy.USER_SETTINGS) return base
+        if (winStrategy == null) return base
         if (pin.isNotEmpty() && winRegion != pin) return base
+        if (winStrategy == PsiWildStrategy.USER_SETTINGS) {
+            // Replay the proven exit region on the settings attempt.
+            if (winRegion.isNotEmpty() && pin.isEmpty()) {
+                base[0] = base[0].copy(region = winRegion)
+            }
+            return base
+        }
         val template = base.firstOrNull { it.strategy == winStrategy } ?: return base
         val winner = template.copy(region = winRegion)
-        return listOf(winner) + base.filterNot {
+        val rest = base.filterNot {
             it.strategy == winner.strategy && it.region == winner.region
+        }.toMutableList()
+        if (winner.inproxy && !explicitInproxy) {
+            val firstInproxy = rest.indexOfFirst { it.inproxy }
+            rest.add(if (firstInproxy < 0) rest.size else firstInproxy, winner)
+            return rest
         }
+        return listOf(winner) + rest
     }
 
     // ── Psiphon config wiring ────────────────────────────────────────────
@@ -677,8 +837,34 @@ object SilcoLaneSettings {
         // loopback string, so the engine default decides.
         if (psiLanSharing()) config.put("ListenInterface", "any")
         else config.remove("ListenInterface")
-        config.put("TunnelPoolSize", wild?.tunnelPool ?: psiTunnelPool())
-        config.put("ConnectionWorkerPoolSize", wild?.workers ?: psiWorkers())
+        // Every Wild attempt carries pool 1, USER_SETTINGS included;
+        // only a plain non-Wild connect respects the advanced pool
+        // setting. The worker cap is a config-only ceiling tactics
+        // cannot exceed, so candidate churn stays bounded.
+        config.put("TunnelPoolSize", attempt?.tunnelPool ?: psiTunnelPool())
+        val workers = attempt?.workers ?: psiWorkers()
+        config.put("ConnectionWorkerPoolSize", workers)
+        config.put("ConnectionWorkerPoolMaxSize", workers)
+        // Tactics can replace the protocol limit and the tunnel pool
+        // after the config file. Direct/fronted attempts disable
+        // them so the named family and pool 1 really hold; inproxy
+        // and widest attempts keep them for broker strength. A plain
+        // non-Wild connect follows the same rule from the settings:
+        // tactics only when inproxy was explicitly chosen.
+        val disableTactics = attempt?.disableTactics ?: run {
+            val mode = psiProtocolMode()
+            when {
+                mode == PsiProtocolMode.CONDUIT -> false
+                mode != PsiProtocolMode.AUTO -> true
+                psiInproxy() -> false
+                psiTransport() == PsiTransport.AUTO_ALL -> false
+                psiTransport() == PsiTransport.CUSTOM ->
+                    idList(psiCustomProtocols().uppercase())
+                        .none { it.startsWith("INPROXY-") }
+                else -> true
+            }
+        }
+        config.put("DisableTactics", disableTactics)
         // Even USER_SETTINGS: its capped timeout must match the connect
         // loop's per-attempt deadline.
         config.put("EstablishTunnelTimeoutSeconds", attempt?.timeoutSec ?: psiTimeoutSec())
@@ -698,7 +884,10 @@ object SilcoLaneSettings {
         // the same family, so both paths agree.
         val modeProtocols = psiModeProtocols(psiProtocolMode(), psiCdnCarriers())
         val protocols: List<String>? = when {
-            wild != null -> wild.protocols
+            // A Wild attempt names its family explicitly, the
+            // user-settings attempt included, so tactics cannot
+            // widen a direct attempt into inproxy.
+            attempt != null -> attempt.protocols
             modeProtocols != null -> modeProtocols
             psiInproxy() -> null
             psiTransport() == PsiTransport.CUSTOM ->
@@ -710,11 +899,15 @@ object SilcoLaneSettings {
         if (protocols == null) config.remove("LimitTunnelProtocols")
         else config.put("LimitTunnelProtocols", JSONArray(protocols))
 
-        // Personal compartment IDs are the user's explicit inproxy-only
-        // choice; Wild attempts keep them instead of silently dropping it.
-        val personalIds = if (psiInproxy() || wild?.inproxy == true ||
+        // Personal compartment IDs force inproxy-only client mode,
+        // so they apply only on an explicit Conduit/Inproxy choice
+        // and only on an attempt that can actually use inproxy.
+        // Stored IDs alone never drag a direct attempt into WebRTC.
+        val explicitInproxy = psiInproxy() ||
             psiProtocolMode() == PsiProtocolMode.CONDUIT
-        ) {
+        val attemptUsesInproxy = attempt == null || attempt.inproxy ||
+            protocols == null || protocols.any { it.startsWith("INPROXY-") }
+        val personalIds = if (explicitInproxy && attemptUsesInproxy) {
             idList(psiInproxyIds())
         } else emptyList()
         if (personalIds.isNotEmpty()) {
@@ -900,16 +1093,19 @@ object SilcoLaneSettings {
         p.systemProfile = true
         p.keepAlive = warpKeepAlive()
         p.muxEnabled = warpMux()
-        val wantV6 = warpIpMode() == WarpIpMode.IPV4_IPV6
+        // The stored identity keeps its v6 address and v6 DNS always
+        // (V2rayAG parity): IPv4-only is a runtime choice the outbound
+        // builder makes per connect, never a destructive edit of the
+        // saved profile. Stripping v6 here used to lose it for good.
         val locals = p.localAddress.orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
         val hasV6 = locals.any { it.contains(":") }
-        p.localAddress = locals.filter { wantV6 || !it.contains(":") }.joinToString(",")
+        p.localAddress = locals.joinToString(",")
         p.allowedIPs = warpAllowedIps().split(",").map { it.trim() }
-            .filter { it.isNotEmpty() && (wantV6 && hasV6 || it != "::/0") }
+            .filter { it.isNotEmpty() && (hasV6 || it != "::/0") }
             .joinToString(",").ifBlank { "0.0.0.0/0" }
         p.remoteDNS = warpDns().split(",").map { it.trim() }
-            .filter { it.isNotEmpty() && (wantV6 || !it.contains(":")) }
-            .joinToString(",").ifBlank { "1.1.1.1,1.0.0.1" }
+            .filter { it.isNotEmpty() }
+            .joinToString(",").ifBlank { "1.1.1.1,2606:4700:4700::1111" }
         p.finalMask = if (warpNoise()) warpNoiseMask() else null
         MmkvManager.encodeServerConfig(guid, p)
     }
@@ -1000,6 +1196,25 @@ object SilcoLaneSettings {
      * [WARP, config] (exit = config) or [config, WARP] (WARP endpoint
      * dialed through the config, exit = WARP; needs UDP through config).
      */
+    /**
+     * Selects what the core runs for the Aether WARP lane: the system
+     * "SilcoNG WARP" SOCKS profile pointing at Aether's loopback
+     * proxy (same shape as the Psiphon lane), wrapped in the chosen
+     * chain order when one is set. Recreates the profile after a
+     * confirmed delete, like every system lane profile.
+     */
+    fun selectAetherProfile(socksPort: Int): String {
+        val guid = ensureProfile(SilcoConnect.WARP_REMARKS) {
+            ProfileItem(configType = EConfigType.SOCKS).apply {
+                remarks = SilcoConnect.WARP_REMARKS
+                server = "127.0.0.1"
+                serverPort = socksPort.toString()
+            }
+        }
+        selectWarpProfile(guid)
+        return guid
+    }
+
     fun selectWarpProfile(warpGuid: String) {
         val mode = warpChain()
         val target = if (mode == ChainMode.ONLY) null else warpChainTarget()

@@ -178,7 +178,7 @@ object CoreConfigManager {
         val primaryResolvedOutbound = configContext.resolvedOutbounds.first()
 
         val v2rayConfig = initV2rayConfig(configContext)
-        v2rayConfig.log.loglevel = MmkvManager.decodeSettingsString(AppConfig.PREF_LOGLEVEL) ?: "warning"
+        v2rayConfig.log.loglevel = MmkvManager.decodeSettingsString(AppConfig.PREF_LOGLEVEL)?.trim()?.lowercase()?.takeIf { it in setOf("debug", "info", "warning", "error", "none") } ?: "warning"
         v2rayConfig.remarks = primaryResolvedOutbound.entry.profile.remarks
 
         configureInbounds(v2rayConfig)
@@ -456,7 +456,7 @@ object CoreConfigManager {
      * Trim runtime sections that are not needed for latency testing.
      */
     private fun postProcessForSpeedtest(v2rayConfig: V2rayConfig) {
-        v2rayConfig.log.loglevel = MmkvManager.decodeSettingsString(AppConfig.PREF_LOGLEVEL) ?: "warning"
+        v2rayConfig.log.loglevel = MmkvManager.decodeSettingsString(AppConfig.PREF_LOGLEVEL)?.trim()?.lowercase()?.takeIf { it in setOf("debug", "info", "warning", "error", "none") } ?: "warning"
         v2rayConfig.inbounds.clear()
         v2rayConfig.routing.rules.clear()
         v2rayConfig.dns = null
@@ -533,9 +533,10 @@ object CoreConfigManager {
             inbound1.settings = V2rayConfig.InboundBean.InSettingsBean()
         }
 
-        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_PROXY_SHARING) != true) {
-            inbound1.listen = AppConfig.LOOPBACK
-        }
+        // Local proxy always stays on loopback. LAN sharing adds its
+        // own inbound(s) bound to the LAN address by default (never
+        // all interfaces unless the user explicitly picks that).
+        inbound1.listen = AppConfig.LOOPBACK
         inbound1.port = socksPort
         inbound1.settings?.udp = MmkvManager.decodeSettingsBool(AppConfig.PREF_SOCKS_ENABLE_UDP, AppConfig.DEFAULT_SOCKS_ENABLE_UDP)
         if (socksUsername != null && socksPassword != null) {
@@ -572,6 +573,34 @@ object CoreConfigManager {
             inbound2.settings?.auth = null
             inbound2.settings?.udp = null
             v2rayConfig.inbounds.add(inbound2)
+        }
+
+        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_PROXY_SHARING) == true) {
+            val bind = SettingsManager.lanSharingBind()
+            if (bind == null) {
+                LogUtil.w(AppConfig.TAG, "LAN sharing on but no LAN address; loopback only")
+            } else {
+                val mode = SettingsManager.lanSharingMode()
+                val ports = com.v2ray.ang.handler.VeloceLogic.lanPorts(
+                    mode, SettingsManager.lanSharingPort()
+                )
+                ports.forEach { (protocol, port) ->
+                    val lan = JsonUtil.fromJson(
+                        JsonUtil.toJson(inbound1), V2rayConfig.InboundBean::class.java
+                    ) ?: return@forEach
+                    lan.tag = "lan-$protocol"
+                    lan.protocol = protocol
+                    lan.listen = bind
+                    lan.port = port
+                    if (protocol == "http") {
+                        // HTTP proxy carries TCP only, never UDP.
+                        lan.settings?.udp = null
+                    }
+                    // Auth (when set) applies to LAN inbounds too; the
+                    // cloned settings already carry the accounts.
+                    v2rayConfig.inbounds.add(lan)
+                }
+            }
         }
 
         if (!enableLocalProxy) {
@@ -1302,10 +1331,10 @@ object CoreConfigManager {
         balancerTag: String = AppConfig.TAG_BALANCER,
         fallbackTag: String? = null,
     ): BalancerStrategy {
-        val probeUrl = MmkvManager.decodeSettingsString(AppConfig.PREF_DELAY_TEST_URL) ?: AppConfig.DELAY_TEST_URL
+        val probeUrl = SettingsManager.getDelayTestUrl()
         val leastPingInterval = decodeObservatoryDuration(AppConfig.PREF_OBSERVATORY_LEAST_PING_INTERVAL, AppConfig.OBSERVATORY_LEAST_PING_INTERVAL)
         val leastLoadInterval = decodeObservatoryDuration(AppConfig.PREF_OBSERVATORY_LEAST_LOAD_INTERVAL, AppConfig.OBSERVATORY_LEAST_LOAD_INTERVAL)
-        val leastLoadMethod = MmkvManager.decodeSettingsString(AppConfig.PREF_OBSERVATORY_LEAST_LOAD_METHOD, AppConfig.OBSERVATORY_LEAST_LOAD_METHOD)
+        val leastLoadMethod = MmkvManager.decodeSettingsString(AppConfig.PREF_OBSERVATORY_LEAST_LOAD_METHOD)?.trim()?.uppercase()?.takeIf { it == "GET" || it == "HEAD" } ?: AppConfig.OBSERVATORY_LEAST_LOAD_METHOD
         val leastLoadSampling = decodeObservatorySampling()
         val leastLoadTimeout = decodeObservatoryDuration(AppConfig.PREF_OBSERVATORY_LEAST_LOAD_TIMEOUT, AppConfig.OBSERVATORY_LEAST_LOAD_TIMEOUT)
         val balancer = V2rayConfig.RoutingBean.BalancerBean(

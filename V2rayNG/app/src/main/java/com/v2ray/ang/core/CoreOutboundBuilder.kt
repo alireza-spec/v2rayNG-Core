@@ -438,6 +438,10 @@ object CoreOutboundBuilder {
             null
         }
         val sni = outboundBean.streamSettings?.let {
+            // Current Xray names the transport "method"; stating it
+            // (V2rayAG parity) removes any doubt about the legacy
+            // "network" alias for this newer transport.
+            it.method = NetworkType.MASQUE.type
             it.masqueSettings = OutboundBean.StreamSettingsBean.MasqueSettingsBean(
                 host = profileItem.host.nullIfBlank(),
                 path = profileItem.path.nullIfBlank(),
@@ -460,7 +464,20 @@ object CoreOutboundBuilder {
         }
 
         outboundBean.streamSettings?.let {
-            val tlsProfile = profileItem.copy(publicKey = null, fingerPrint = if (profileItem.alpn == "h2") profileItem.fingerPrint else null, echConfigList = null)
+            // The WARP endpoint certificate is pinned by the enrolled
+            // public key inside masqueSettings.warp. A stored
+            // pinnedPeerCertSha256/verifyPeerCertByName would make the
+            // core ignore that key, and ECH/allowInsecure have no place
+            // here; clear them all for MASQUE. Fingerprint only on H2
+            // ("unsafe" = native Go TLS, chosen per candidate).
+            val tlsProfile = profileItem.copy(
+                publicKey = null,
+                fingerPrint = if (profileItem.alpn == "h2") profileItem.fingerPrint else null,
+                echConfigList = null,
+                pinnedCA256 = null,
+                verifyPeerCertByName = null,
+                insecure = false
+            )
             populateTlsSettings(it, tlsProfile, sni)
         }
 
@@ -831,7 +848,13 @@ object CoreOutboundBuilder {
             streamSettings.realitySettings = tlsSetting
         }
 
-        if (profileItem.finalMask.isNullOrEmpty()) {
+        // The global fragment switch must not sneak onto MASQUE: the
+        // plain candidate has to stay plain (fragment is a per-
+        // candidate finalMask there), or every candidate is fragmented
+        // and the comparison the retry loop makes is meaningless.
+        if (profileItem.finalMask.isNullOrEmpty() &&
+            streamSettings.network != NetworkType.MASQUE.type
+        ) {
             updateOutboundFragment(streamSettings)
         }
     }

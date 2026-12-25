@@ -194,7 +194,7 @@ class CoreTestService : Service() {
                         AngConfigManager.removeInvalidServer(message.subscriptionId)
                     }
 
-                    if (MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_SORT_AFTER_TEST, false)) {
+                    if (MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_SORT_AFTER_TEST, AppConfig.DEFAULT_AUTO_SORT_AFTER_TEST)) {
                         AngConfigManager.sortByTestResultsForSub(message.subscriptionId)
                     }
                 }

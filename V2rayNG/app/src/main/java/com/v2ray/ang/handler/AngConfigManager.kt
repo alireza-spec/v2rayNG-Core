@@ -643,9 +643,10 @@ object AngConfigManager {
                 it.subscription.lastUpdated = System.currentTimeMillis()
                 // Keep the last good values if this response carried no headers;
                 // a header-less success must not erase known usage/expiry.
-                if (usageInfo != null &&
-                    (usageInfo.hasData || it.subscription.usageInfo?.hasData != true)
-                ) it.subscription.usageInfo = usageInfo
+                val capturedUsageInfo = usageInfo
+                if (capturedUsageInfo != null &&
+                    (capturedUsageInfo.hasData || it.subscription.usageInfo?.hasData != true)
+                ) it.subscription.usageInfo = capturedUsageInfo
                 MmkvManager.encodeSubscription(it.guid, it.subscription)
                 LogUtil.i(AppConfig.TAG, "Subscription updated: ${it.subscription.remarks}, $count configs")
                 return SubscriptionUpdateResult(

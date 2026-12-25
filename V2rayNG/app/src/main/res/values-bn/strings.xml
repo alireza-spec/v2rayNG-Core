@@ -613,7 +613,7 @@
     <string name="silco_auto_desc">জরুরি সার্ভার আনে, আসল পিং মাপে এবং সেরাটিতে সংযোগ করে।</string>
     <string name="silco_auto_connect">সংযোগ</string>
     <string name="silco_warp_title">WARP মোড</string>
-    <string name="silco_warp_desc">আলাদা Cloudflare WARP (MASQUE) সংযোগ।</string>
+    <string name="silco_warp_desc">আলাদা Cloudflare WARP (WireGuard) সংযোগ।</string>
     <string name="silco_warp_connect">WARP দিয়ে সংযোগ</string>
     <string name="silco_psiphon_title">Psiphon</string>
     <string name="silco_psiphon_desc">Psiphon জরুরি পরিবহন। আগে সংযোগ করে, আসল ট্রাফিক প্রমাণ করে, তারপর পুরো ডিভাইস বহন করে।</string>

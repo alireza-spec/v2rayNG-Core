@@ -106,7 +106,36 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit tests
-        run: ./gradlew test --stacktrace
+        run: |
+
+          python3 - <<'PYEOF2'
+          # go.Seq loads libgojni in every process; in :psiphon that pulls
+          # Xray's Go runtime next to Psiphon's and crashes. Redirect its
+          # System.loadLibrary to NativeLibLoader (process-aware).
+          import zipfile,io,sys
+          zin=zipfile.ZipFile('app/libs/libv2ray.aar'); zout=zipfile.ZipFile('app/libs/libv2ray-patched.aar','w',zipfile.ZIP_DEFLATED); patched=0
+          for n in zin.namelist():
+              data=zin.read(n)
+              if n=='classes.jar':
+                  jin=zipfile.ZipFile(io.BytesIO(data)); buf=io.BytesIO(); jout=zipfile.ZipFile(buf,'w',zipfile.ZIP_DEFLATED)
+                  for j in jin.namelist():
+                      d=jin.read(j)
+                      if j=='go/Seq.class':
+                          for old,new in [(b'java/lang/System',b'com/v2ray/ang/core/NativeLibLoader'),(b'loadLibrary',b'load')]:
+                              entry=b'\x01'+len(old).to_bytes(2,'big')+old
+                              if d.count(entry)!=1: sys.exit('Seq %s count %d'%(old,d.count(entry)))
+                              d=d.replace(entry,b'\x01'+len(new).to_bytes(2,'big')+new)
+                          patched+=1
+                      jout.writestr(j,d)
+                  jout.close(); data=buf.getvalue()
+              zout.writestr(n,data)
+          zout.close()
+          if patched!=1: sys.exit('Seq patch failed')
+          import os; os.replace('app/libs/libv2ray-patched.aar','app/libs/libv2ray.aar')
+          print('go.Seq loader patched to NativeLibLoader')
+          PYEOF2
+
+          ./gradlew test --stacktrace
 
       - name: Build debug APKs
         run: ./gradlew :app:assemblePlaystoreDebug :app:assembleFdroidDebug --stacktrace

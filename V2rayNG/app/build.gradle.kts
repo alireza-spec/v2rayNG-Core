@@ -26,7 +26,11 @@ val stripGoClasses = Attribute.of("silcong.stripGoClasses", Boolean::class.javaO
 
 android {
     namespace = "com.v2ray.ang"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     // Match CI by default: the NDK strips jniLibs, so its version affects APK bytes.
     // Keep the override for builds that intentionally select a different NDK.

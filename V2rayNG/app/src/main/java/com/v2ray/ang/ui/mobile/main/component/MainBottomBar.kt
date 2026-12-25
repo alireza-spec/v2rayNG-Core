@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.v2ray.ang.R
@@ -199,23 +200,31 @@ fun MainBottomBar(
                             modifier = Modifier.size(24.dp)
                         )
                     } else {
-                        // Letter on the connect button shows what will connect:
-                        // the exact logo S for SilcoNG default, P for Psiphon and
-                        // W for Warp in the same sharp logo style (vector glyphs,
-                        // not font letters, so they match the launcher logo).
+                        // Logo on the connect button shows what will connect:
+                        // the exact logo S for SilcoNG default, the official
+                        // Psiphon P mark, and the WARP cloud mark, redrawn as
+                        // clean monochrome vectors at a medium size.
                         Icon(
                             painter = painterResource(
                                 when (connectMode) {
-                                    SilcoConnect.Mode.PSIPHON -> R.drawable.ic_silco_p
-                                    SilcoConnect.Mode.WARP -> R.drawable.ic_silco_w
+                                    SilcoConnect.Mode.PSIPHON -> R.drawable.ic_psiphon_logo
+                                    SilcoConnect.Mode.WARP -> R.drawable.ic_warp_logo
                                     SilcoConnect.Mode.DEFAULT -> R.drawable.ic_silco_s
                                 }
                             ),
                             contentDescription = stringResource(R.string.acc_start),
                             tint = Color.White,
-                            // Logo bounding-box aspect (203x191), kept exact.
                             modifier = Modifier
-                                .size(width = 31.dp, height = 29.2.dp)
+                                .size(
+                                    when (connectMode) {
+                                        // Medium, not oversized: Psiphon P and
+                                        // WARP cloud sit inside the round button.
+                                        SilcoConnect.Mode.PSIPHON -> DpSize(27.dp, 27.dp)
+                                        SilcoConnect.Mode.WARP -> DpSize(30.dp, 30.dp)
+                                        // Logo bounding-box aspect (203x191).
+                                        SilcoConnect.Mode.DEFAULT -> DpSize(31.dp, 29.2.dp)
+                                    }
+                                )
                                 .graphicsLayer { rotationZ = rotationAnim.value }
                         )
                     }

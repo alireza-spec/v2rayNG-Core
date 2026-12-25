@@ -110,8 +110,9 @@ fun MainTopBar(
                             painter = painterResource(R.drawable.ic_silco_s),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurface,
-                            // Logo bounding-box aspect (203x191), kept exact.
-                            modifier = Modifier.size(width = 27.dp, height = 25.4.dp)
+                            // Same height as the other 24dp top-bar icons;
+                            // logo bounding-box aspect (203x191) kept exact.
+                            modifier = Modifier.size(width = 25.5.dp, height = 24.dp)
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Box(

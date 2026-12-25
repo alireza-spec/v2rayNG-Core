@@ -28,12 +28,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.v2ray.ang.R
 import com.v2ray.ang.ui.mobile.compose.AppDivider
 import com.v2ray.ang.ui.mobile.compose.LocalDarkTheme
 import com.v2ray.ang.ui.mobile.compose.verticalScrollbar
 
+// Drawer icons all render at a fixed 24dp (see MainDrawerContent) and each
+// Silco drawable is optically normalised inside its 24dp box (~20dp glyph,
+// centred): official Psiphon P (medium), WARP cloud, CDN globe-nodes,
+// Emergency beacon, Tools wrench. No generic shield/error/cloud duplicates.
 enum class MainDestination(@DrawableRes val iconRes: Int, @StringRes val labelRes: Int) {
     Subscriptions(R.drawable.ic_subscriptions_24dp, R.string.title_sub_setting),
     PerAppProxy(R.drawable.ic_per_apps_24dp, R.string.per_app_proxy_settings),
@@ -46,8 +52,9 @@ enum class MainDestination(@DrawableRes val iconRes: Int, @StringRes val labelRe
     BackupRestore(R.drawable.ic_restore_24dp, R.string.title_configuration_backup_restore),
     About(R.drawable.ic_about_24dp, R.string.title_about),
     SilcoExtras(R.drawable.ic_tools_24dp, R.string.silco_extras_title),
-    SilcoWarp(R.drawable.ic_warp_24dp, R.string.silco_warp_title),
-    SilcoPsiphon(R.drawable.ic_shield_24dp, R.string.silco_psiphon_title),
+    SilcoWarp(R.drawable.ic_warp_logo, R.string.silco_warp_settings),
+    SilcoPsiphon(R.drawable.ic_psiphon_logo, R.string.silco_psiphon_settings),
+    SilcoCdn(R.drawable.ic_cdn_24dp, R.string.silco_cdn_settings),
     SilcoEmergency(R.drawable.ic_emergency_24dp, R.string.silco_emergency_title)
 }
 
@@ -60,6 +67,7 @@ internal val primaryDrawerItems = listOf(
     MainDestination.SilcoExtras,
     MainDestination.SilcoWarp,
     MainDestination.SilcoPsiphon,
+    MainDestination.SilcoCdn,
     MainDestination.SilcoEmergency,
     MainDestination.Logcat
 )
@@ -88,7 +96,7 @@ fun MainDrawerContent(drawerState: DrawerState, onNavigate: (MainDestination) ->
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(180.dp)
+                    .height(198.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -101,7 +109,7 @@ fun MainDrawerContent(drawerState: DrawerState, onNavigate: (MainDestination) ->
                     Image(
                         painter = painterResource(R.mipmap.ic_launcher_foreground),
                         contentDescription = null,
-                        modifier = Modifier.size(120.dp),
+                        modifier = Modifier.size(112.dp),
                         colorFilter = if (isDarkTheme) {
                             ColorFilter.tint(Color.White, BlendMode.SrcIn)
                         } else {
@@ -113,6 +121,18 @@ fun MainDrawerContent(drawerState: DrawerState, onNavigate: (MainDestination) ->
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
+                    Text(
+                        text = stringResource(R.string.silcong_developed_by),
+                        modifier = Modifier.padding(top = 3.dp),
+                        // Small, light credit line; letterSpacing stays 0 so the
+                        // Persian translation's joined letters are not broken up.
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 12.sp,
+                            letterSpacing = 0.sp
+                        ),
+                        fontWeight = FontWeight.Light,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
             drawerItems.forEachIndexed { index, item ->
@@ -121,7 +141,13 @@ fun MainDrawerContent(drawerState: DrawerState, onNavigate: (MainDestination) ->
                     label = { Text(stringResource(item.labelRes)) },
                     selected = false,
                     onClick = { onNavigate(item) },
-                    icon = { Icon(painterResource(item.iconRes), contentDescription = null) },
+                    icon = {
+                        Icon(
+                            painterResource(item.iconRes),
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
                     modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                 )
             }

@@ -206,11 +206,10 @@ fun ConnectionModesDialog(
                 SettingsLink(stringResource(R.string.silco_subscription_settings)) {
                     onDismiss(); onSettings(MainDestination.Subscriptions)
                 }
+                // No Emergency settings page: importing syncs and shows the
+                // Emergency tab directly.
                 TextButton(onClick = { onDismiss(); onImportEmergency() }) {
                     Text(stringResource(R.string.silco_import_emergency))
-                }
-                SettingsLink(stringResource(R.string.silco_emergency_settings)) {
-                    onDismiss(); onSettings(MainDestination.SilcoEmergency)
                 }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 

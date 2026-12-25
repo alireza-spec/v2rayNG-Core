@@ -32,12 +32,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import com.v2ray.ang.ui.mobile.compose.FlagImage
+import com.v2ray.ang.ui.mobile.compose.extractFlag
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -70,6 +75,10 @@ import sh.calvin.reorderable.rememberReorderableLazyGridState
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import kotlin.math.abs
 
+// @Immutable: every field is a val snapshot built once per load (profile is a
+// copy that UI code never mutates), so unchanged rows can skip recomposition
+// when e.g. only the selection or another row's ping changes.
+@Immutable
 internal data class ServerRowUiModel(
     val guid: String,
     val profile: ProfileItem,
@@ -78,6 +87,10 @@ internal data class ServerRowUiModel(
     val typeDescription: String,
     val testDelayMillis: Long,
     val subscriptionBadge: String,
+    // Flag parse precomputed at build time; rows must not re-parse remarks
+    // (allocations + regex) on every recomposition while scrolling.
+    val flagCode: String? = null,
+    val displayRemarks: String = remarks,
 )
 
 internal data class ServerGroupUiState(
@@ -105,6 +118,7 @@ internal fun buildServerRowUiModel(
     subscriptionRemarks: String,
 ): ServerRowUiModel {
     val profile = server.profile
+    val (flagCode, displayRemarks) = extractFlag(profile.remarks)
     return ServerRowUiModel(
         guid = server.guid,
         profile = profile,
@@ -113,7 +127,9 @@ internal fun buildServerRowUiModel(
             ?: AngConfigManager.generateDescription(profile),
         typeDescription = serverProtocolDescription(profile),
         testDelayMillis = server.testDelayMillis,
-        subscriptionBadge = subscriptionRemarks.firstOrNull()?.toString().orEmpty(),
+        subscriptionBadge = subscriptionRemarks.firstOrNull()?.uppercase().orEmpty(),
+        flagCode = flagCode,
+        displayRemarks = displayRemarks,
     )
 }
 
@@ -191,6 +207,7 @@ fun GroupPagerPage(
     )
 }
 
+@Immutable
 private class ServerRowActions(
     val select: (String) -> Unit,
     val edit: (String, ProfileItem) -> Unit,
@@ -234,7 +251,7 @@ private fun ServerListPage(
                 .verticalScrollbar(gridState),
             contentPadding = contentPadding
         ) {
-            itemsIndexed(items = rows, key = { _, item -> item.guid }) { _, row ->
+            itemsIndexed(items = rows, key = { _, item -> item.guid }, contentType = { _, _ -> "server" }) { _, row ->
                 val content: @Composable () -> Unit = {
                     ServerItemColumn(
                         row = row,
@@ -274,7 +291,7 @@ private fun ServerListPage(
                 .verticalScrollbar(listState),
             contentPadding = contentPadding
         ) {
-            itemsIndexed(items = rows, key = { _, item -> item.guid }) { _, row ->
+            itemsIndexed(items = rows, key = { _, item -> item.guid }, contentType = { _, _ -> "server" }) { _, row ->
                 if (canReorder && reorderableState != null) {
                     ReorderableItem(
                         reorderableState,
@@ -429,7 +446,9 @@ private fun ServerListItem(
                 .padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(row.remarks, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(lineBreak = LineBreak.Paragraph), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                row.flagCode?.let { FlagImage(it, 20.dp); Spacer(Modifier.width(8.dp)) }
+                val titleStyle = MaterialTheme.typography.bodyLarge
+                Text(row.displayRemarks, Modifier.weight(1f), style = remember(titleStyle) { titleStyle.copy(lineBreak = LineBreak.Paragraph) }, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (doubleColumnDisplay) {
                     IconButton(onClick = { actions.more(row.guid, row.profile) }, Modifier.size(36.dp)) {
                         Icon(
@@ -471,7 +490,7 @@ private fun ServerListItem(
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)), Alignment.Center
                     ) {
-                        Text(row.subscriptionBadge.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Text(row.subscriptionBadge, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     }
                 }
                 Text(

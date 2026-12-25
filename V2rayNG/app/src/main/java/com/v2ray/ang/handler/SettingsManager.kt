@@ -35,13 +35,47 @@ import kotlin.random.Random
 
 object SettingsManager {
 
+    private const val ROUTING_IRAN_DEFAULT_MIGRATED = "routing_iran_default_migrated_v1"
+    internal const val SPEED_AUTO_SORT_DEFAULT_ON_MIGRATED = "speed_auto_sort_default_on_migrated_v1"
+
     fun initApp(context: Context) {
         ensureDefaultSettings()
+        migrateSpeedDisplayAndAutoSortOn()
         //ensureDefaultSubscription()
         initRoutingRulesets(context)
         migrateServerListToSubscriptions()
         migrateHysteria2PinSHA256()
         migrateProxyChainProfileList()
+    }
+
+    /**
+     * One-time switch-on of speed display and auto sort after testing for
+     * every install, including ones that stored false under the old
+     * defaults. The marker is written in the same step, so a user who
+     * turns either setting off afterwards keeps it off. Fresh installs
+     * also land here and store both as on. On a partial write failure the
+     * previous values are restored and the migration retries next launch.
+     */
+    internal fun migrateSpeedDisplayAndAutoSortOn(
+        readBool: (String, Boolean) -> Boolean = MmkvManager::decodeSettingsBool,
+        writeBool: (String, Boolean) -> Boolean = MmkvManager::encodeSettings
+    ) {
+        if (readBool(SPEED_AUTO_SORT_DEFAULT_ON_MIGRATED, false)) {
+            return
+        }
+        val previousSpeed = readBool(AppConfig.PREF_SPEED_ENABLED, AppConfig.DEFAULT_SPEED_ENABLED)
+        val previousAutoSort = readBool(AppConfig.PREF_AUTO_SORT_AFTER_TEST, AppConfig.DEFAULT_AUTO_SORT_AFTER_TEST)
+        if (!writeBool(AppConfig.PREF_SPEED_ENABLED, true)) {
+            return
+        }
+        if (!writeBool(AppConfig.PREF_AUTO_SORT_AFTER_TEST, true)) {
+            writeBool(AppConfig.PREF_SPEED_ENABLED, previousSpeed)
+            return
+        }
+        if (!writeBool(SPEED_AUTO_SORT_DEFAULT_ON_MIGRATED, true)) {
+            writeBool(AppConfig.PREF_SPEED_ENABLED, previousSpeed)
+            writeBool(AppConfig.PREF_AUTO_SORT_AFTER_TEST, previousAutoSort)
+        }
     }
 
     /**
@@ -51,9 +85,33 @@ object SettingsManager {
     private fun initRoutingRulesets(context: Context) {
         val exist = MmkvManager.decodeRoutingRulesets()
         if (exist.isNullOrEmpty()) {
+            // Fresh install: Iran default (Iranian sites direct, ads blocked,
+            // everything else via proxy).
             val rulesetList = getPresetRoutingRulesets(context)
             MmkvManager.encodeRoutingRulesets(rulesetList)
+            MmkvManager.encodeSettings(ROUTING_IRAN_DEFAULT_MIGRATED, true)
+            return
         }
+        migrateRoutingRulesetsToIranDefault(context, exist)
+    }
+
+    /**
+     * One-time move off the old China-first default. Only a stored list that
+     * is exactly the old uncustomized default is replaced with the Iran
+     * preset; any customized list keeps every rule and only gets legacy
+     * Chinese preset names renamed to the current language.
+     */
+    private fun migrateRoutingRulesetsToIranDefault(context: Context, exist: MutableList<RulesetItem>) {
+        if (MmkvManager.decodeSettingsBool(ROUTING_IRAN_DEFAULT_MIGRATED, false)) {
+            return
+        }
+        if (RoutingPresets.isExactLegacyDefault(exist)) {
+            val rulesetList = getPresetRoutingRulesets(context) ?: return
+            if (!MmkvManager.encodeRoutingRulesets(rulesetList)) return
+        } else if (RoutingPresets.renameLegacyRemarks(context, exist)) {
+            if (!MmkvManager.encodeRoutingRulesets(exist)) return
+        }
+        MmkvManager.encodeSettings(ROUTING_IRAN_DEFAULT_MIGRATED, true)
     }
 
     /**
@@ -62,13 +120,16 @@ object SettingsManager {
      * @param type The routing preset type.
      * @return A mutable list of RulesetItem.
      */
-    private fun getPresetRoutingRulesets(context: Context, type: RoutingType = RoutingType.WHITE): MutableList<RulesetItem>? {
+    private fun getPresetRoutingRulesets(context: Context, type: RoutingType = RoutingType.WHITE_IRAN): MutableList<RulesetItem>? {
         val assets = Utils.readTextFromAssets(context, type.fileName)
         if (TextUtils.isEmpty(assets)) {
             return null
         }
 
-        return JsonUtil.fromJsonSafe(assets, Array<RulesetItem>::class.java)?.toMutableList()
+        val rulesetList = JsonUtil.fromJsonSafe(assets, Array<RulesetItem>::class.java)?.toMutableList()
+        // Assets carry canonical English names; store them in the user's language.
+        rulesetList?.let { RoutingPresets.localizeRemarks(context, it) }
+        return rulesetList
     }
 
     /**
@@ -264,7 +325,10 @@ object SettingsManager {
             } else {
                 Utils.parseInt(MmkvManager.decodeSettingsString(AppConfig.PREF_SOCKS_PORT), AppConfig.PORT_SOCKS.toInt())
             }
-        return port ?: AppConfig.PORT_SOCKS.toInt()
+        // A persisted out-of-range port (typed in Settings) must not reach
+        // the core, where it fails the whole config.
+        return (port ?: AppConfig.PORT_SOCKS.toInt()).takeIf { it in 1..65535 }
+            ?: AppConfig.PORT_SOCKS.toInt()
     }
 
     @Synchronized
@@ -362,7 +426,9 @@ object SettingsManager {
      */
     fun getVpnDnsServers(): List<String> {
         val vpnDns = MmkvManager.decodeSettingsString(AppConfig.PREF_VPN_DNS) ?: AppConfig.DNS_VPN
-        return parseDnsServers(vpnDns) { Utils.isPureIpAddress(it) }
+        val ret = parseDnsServers(vpnDns) { Utils.isPureIpAddress(it) }
+        // Empty/invalid typed value must not leave the VPN with no DNS.
+        return ret.ifEmpty { listOf(AppConfig.DNS_VPN) }
     }
 
     /**
@@ -420,6 +486,7 @@ object SettingsManager {
      */
     fun getVpnMtu(): Int {
         return Utils.parseInt(MmkvManager.decodeSettingsString(AppConfig.PREF_VPN_MTU), AppConfig.VPN_MTU)
+            .coerceIn(576, 9000)
     }
 
     /**

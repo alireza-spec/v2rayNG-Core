@@ -12,6 +12,7 @@ import com.tencent.mmkv.MMKV
 import com.tencent.mmkv.MMKVHandler
 import com.tencent.mmkv.MMKVLogLevel
 import com.tencent.mmkv.MMKVRecoverStrategic
+import com.v2ray.ang.AppConfig.CACHE_SUBSCRIPTION_ID
 import com.v2ray.ang.AppConfig.DEFAULT_SUBSCRIPTION_ID
 import com.v2ray.ang.AppConfig.PREF_IS_BOOTED
 import com.v2ray.ang.AppConfig.PREF_ROUTING_RULESET
@@ -287,10 +288,18 @@ object MmkvManager {
     fun encodeServerConfig(guid: String, config: ProfileItem): String {
         val key = guid.ifBlank { Utils.getUuid() }
         withProfileIndexLock {
+            // A profile stored under a fresh GUID inherits the ping result of the
+            // same config; an existing result of its own is never overwritten.
+            val preservedDelays = if ((decodeServerAffiliationInfo(key)?.testDelayMillis ?: 0L) == 0L) {
+                preservedTestDelays(mapOf(key to config), emptyList())
+            } else {
+                emptyMap()
+            }
             requireStorageWrite(
                 profileFullStorage.encode(key, JsonUtil.toJson(config)),
                 "Failed to save profile payload",
             )
+            encodePreservedTestDelays(preservedDelays)
 
             // Use default subscription for servers without subscription
             val subId = getSubscriptionId(config.subscriptionId)
@@ -332,11 +341,17 @@ object MmkvManager {
         if (profiles.isEmpty()) return
 
         withProfileIndexLock {
+            val existingGroupServers = decodeServerList(subscriptionId).toList()
             val replacedServers = if (append) {
                 emptyList()
             } else {
-                decodeServerList(subscriptionId).toList()
+                existingGroupServers
             }
+            // Snapshot ping results by config identity before the replaced payloads
+            // (and their GUID-keyed results) are removed below. This is what keeps
+            // pings alive across a subscription add, refresh or import: only a ping
+            // test run by the user may replace a result.
+            val preservedDelays = preservedTestDelays(profiles, existingGroupServers)
             val previousSelection = getSelectServer()
             val selectedProfile = if (!append &&
                 previousSelection != null &&
@@ -364,6 +379,7 @@ object MmkvManager {
                     )
                 }
             }
+            encodePreservedTestDelays(preservedDelays)
 
             val serverList = if (append) {
                 decodeServerList(subscriptionId)
@@ -493,6 +509,43 @@ object MmkvManager {
             return null
         }
         return JsonUtil.fromJsonSafe(json, ServerAffiliationInfo::class.java)
+    }
+
+    /**
+     * Finds stored ping results that [profiles] inherit by config identity.
+     *
+     * Only profiles holding a result are decoded, so the scan stays proportional to
+     * the number of tested servers, not the size of the whole archive. Profiles in
+     * [preferredGuids] (the group being replaced or appended to) win over identical
+     * configs stored in other groups.
+     */
+    private fun preservedTestDelays(
+        profiles: Map<String, ProfileItem>,
+        preferredGuids: Collection<String>,
+    ): Map<String, Long> {
+        val testedGuids = serverAffStorage.allKeys()?.toSet().orEmpty()
+        if (testedGuids.isEmpty()) return emptyMap()
+
+        val existingProfiles = linkedMapOf<String, ProfileItem?>()
+        val existingDelays = linkedMapOf<String, Long>()
+        (preferredGuids + testedGuids).distinct().forEach { guid ->
+            if (guid !in testedGuids || guid in profiles) return@forEach
+            val delay = decodeServerAffiliationInfo(guid)?.testDelayMillis ?: return@forEach
+            if (delay == 0L) return@forEach
+            existingDelays[guid] = delay
+            existingProfiles[guid] = decodeServerConfig(guid)
+        }
+        return ProfileReplacement.findPreservedTestDelays(existingProfiles, existingDelays, profiles)
+    }
+
+    /** Stores ping results carried over by config identity under the new GUIDs. */
+    private fun encodePreservedTestDelays(preservedDelays: Map<String, Long>) {
+        preservedDelays.forEach { (guid, delay) ->
+            requireStorageWrite(
+                serverAffStorage.encode(guid, JsonUtil.toJson(ServerAffiliationInfo(delay))),
+                "Failed to preserve ping result",
+            )
+        }
     }
 
     /**
@@ -708,6 +761,13 @@ object MmkvManager {
         if (!subsList.contains(key)) {
             subsList.add(key)
             encodeSubsList(subsList)
+            // A newly added subscription (manual, import, Emergency) becomes
+            // the selected tab immediately; MainViewModel also switches the
+            // live UI when it sees the new group. The auto-created Default
+            // group is not a user addition and never steals the selection.
+            if (key != DEFAULT_SUBSCRIPTION_ID) {
+                encodeSettings(CACHE_SUBSCRIPTION_ID, key)
+            }
         }
         DataChangeBus.notify(DataChangeBus.Reason.SUBSCRIPTIONS)
     }

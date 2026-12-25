@@ -766,13 +766,16 @@ object SilcoConnect {
             "162.159.192.1" to 500, "162.159.193.1" to 2408
         ).forEach { (host, port) -> add(primary.copy(host = host, port = port)) }
         add(primary.copy(host = "188.114.97.1", port = 4443, noise = true))
-        // Endpoint IPs skip hostname resolution inside the tunnel entirely.
-        endpoints.drop(1).forEach { add(primary.copy(host = it, port = 2408)) }
+        // MTU/DNS variants before the endpoint sweep: with the 20 cap
+        // below, the sweep used to push the Quad9 DNS variant past the
+        // cap so it was never tried.
         listOf(1180, 1024).forEach { add(primary.copy(host = "162.159.192.1", port = 2408, mtu = it)) }
         // DNS variants: handshake can succeed while the chosen resolver is dead.
         listOf("8.8.8.8,8.8.4.4", "9.9.9.9,149.112.112.112").forEach {
             add(primary.copy(host = "162.159.192.1", port = 2408, dns = it))
         }
+        // Endpoint IPs skip hostname resolution inside the tunnel entirely.
+        endpoints.drop(1).forEach { add(primary.copy(host = it, port = 2408)) }
         endpoints.drop(1).take(3).forEach { host ->
             listOf(500, 1701).forEach { add(primary.copy(host = host, port = it)) }
         }

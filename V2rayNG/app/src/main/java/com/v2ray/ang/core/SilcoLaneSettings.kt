@@ -227,11 +227,16 @@ object SilcoLaneSettings {
 
     // ── Typed accessors (MMKV) ───────────────────────────────────────────
 
+    // MMKV is not initialized in plain unit tests (and must never crash a
+    // settings read): fall back to the declared default instead of
+    // throwing IllegalStateException out of pure logic such as the Wild
+    // sweep builder, whose default arguments read these accessors.
     private fun str(key: String, def: String = ""): String =
-        MmkvManager.decodeSettingsString(key, def) ?: def
-    private fun int(key: String, def: Int): Int = MmkvManager.decodeSettingsInt(key, def)
+        runCatching { MmkvManager.decodeSettingsString(key, def) }.getOrNull() ?: def
+    private fun int(key: String, def: Int): Int =
+        runCatching { MmkvManager.decodeSettingsInt(key, def) }.getOrDefault(def)
     private fun bool(key: String, def: Boolean = false): Boolean =
-        MmkvManager.decodeSettingsBool(key, def)
+        runCatching { MmkvManager.decodeSettingsBool(key, def) }.getOrDefault(def)
 
     /** Wild Mode: cycle every transport family with inproxy and fragment
      *  variants until real traffic is proven, instead of one attempt with
@@ -409,8 +414,7 @@ object SilcoLaneSettings {
     fun warpRemark(): String = str(K_WARP_REMARK, SilcoConnect.WARP_REMARKS)
     fun setWarpRemark(v: String) = MmkvManager.encodeSettings(K_WARP_REMARK, v.trim())
     /** LAN sharing of the local SOCKS/HTTP proxy (core inbound listen). */
-    fun warpLanSharing(): Boolean =
-        MmkvManager.decodeSettingsBool(AppConfig.PREF_PROXY_SHARING) == true
+    fun warpLanSharing(): Boolean = bool(AppConfig.PREF_PROXY_SHARING)
     fun setWarpLanSharing(v: Boolean) =
         MmkvManager.encodeSettings(AppConfig.PREF_PROXY_SHARING, v)
     /** Masked registration id for display; never the token. */

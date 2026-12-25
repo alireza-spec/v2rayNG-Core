@@ -2,16 +2,13 @@ package com.v2ray.ang.ui.mobile.main.component
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
@@ -88,16 +85,16 @@ fun MainTopBar(
         },
         actions = {
             if (!showSearch) {
-                // SilcoNG modes: the exact logo S (traced vector, not a font letter),
-                // with the active mode named under it. Not an IconButton: its fixed
-                // 40dp box clipped the label. This 58x56dp target gives "Psiphon"
-                // room at 9sp with the S above it, inside the 64dp top bar, and the
-                // label row keeps its height in Default mode so the S never jumps.
+                // SilcoNG modes: the exact logo S (traced vector, not a font
+                // letter) in the same 48dp target and row centre as the
+                // search/add/more IconButtons, at the same 24dp width.
+                // The mode label is overlaid at the bottom of that fixed
+                // box, so it appears/disappears (Default has none) without
+                // shifting the S or any neighbouring icon.
                 val modesDescription = stringResource(R.string.silco_modes_title)
                 Box(
                     modifier = Modifier
-                        .width(58.dp)
-                        .height(56.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .clickable(role = Role.Button, onClick = onModesClick)
                         .semantics {
@@ -105,38 +102,36 @@ fun MainTopBar(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_silco_s),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            // Same height as the other 24dp top-bar icons;
-                            // logo bounding-box aspect (203x191) kept exact.
-                            modifier = Modifier.size(width = 25.5.dp, height = 24.dp)
+                    Icon(
+                        painter = painterResource(R.drawable.ic_silco_s),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        // Same 24dp width as the other top-bar icons; logo
+                        // bounding-box aspect (203x191) kept exact, centred
+                        // on the row like search/add/more.
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(width = 24.dp, height = 22.6.dp)
+                    )
+                    val modeLabel = when (connectMode) {
+                        SilcoConnect.Mode.PSIPHON -> stringResource(R.string.silco_mode_label_psiphon)
+                        SilcoConnect.Mode.WARP -> stringResource(R.string.silco_mode_label_warp)
+                        SilcoConnect.Mode.DEFAULT -> null
+                    }
+                    if (modeLabel != null) {
+                        Text(
+                            text = modeLabel,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 9.sp,
+                            lineHeight = 11.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = 2.dp)
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Box(
-                            modifier = Modifier.heightIn(min = 13.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            val modeLabel = when (connectMode) {
-                                SilcoConnect.Mode.PSIPHON -> stringResource(R.string.silco_mode_label_psiphon)
-                                SilcoConnect.Mode.WARP -> stringResource(R.string.silco_mode_label_warp)
-                                SilcoConnect.Mode.DEFAULT -> null
-                            }
-                            if (modeLabel != null) {
-                                Text(
-                                    text = modeLabel,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 9.sp,
-                                    lineHeight = 11.sp,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Visible,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
                     }
                 }
                 IconButton(onClick = { onSearchToggle(true) }) {

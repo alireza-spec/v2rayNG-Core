@@ -56,4 +56,17 @@ class EmergencyShareLockTest {
             )
         )
     }
+    @Test
+    fun systemProfileDeleteOnlyWhenConfirmed() {
+        // Bulk/cleanup/sync (force=false) never removes a system
+        // profile; only the explicit confirmed delete (force=true).
+        assertFalse(MmkvManager.canRemoveServer(isSystem = true, force = false))
+        assertTrue(MmkvManager.canRemoveServer(isSystem = true, force = true))
+        assertTrue(MmkvManager.canRemoveServer(isSystem = false, force = false))
+        // System stays share-locked even though delete exists.
+        val system = ProfileItem(
+            configType = EConfigType.WIREGUARD, remarks = "SilcoNG WARP"
+        ).apply { systemProfile = true }
+        assertTrue(MmkvManager.isShareLockedProfile(system))
+    }
 }

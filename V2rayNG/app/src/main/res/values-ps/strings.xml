@@ -629,6 +629,7 @@
     <string name="silco_export_selected">ټاکل شوي کلپ بورډ ته صادر کړئ</string>
     <string name="silco_delete_selected">ټاکل شوي کانفیګونه ړنګ کړئ</string>
     <string name="silco_test_selected">د ټاکل شویو ریښتینی ځنډ وازمویئ</string>
+    <string name="silco_select_all">ټول وټاکئ</string>
     <string name="silco_cancel_selection">ټاکنه لغوه کړئ</string>
     <string name="silco_selected_count">%1$d ټاکل شوي</string>
     <string name="routing_rule_block_ads">اعلانونه او څارونکي بند کړئ</string>

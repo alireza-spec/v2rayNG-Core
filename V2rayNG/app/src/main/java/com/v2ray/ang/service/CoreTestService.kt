@@ -201,7 +201,12 @@ class CoreTestService : Service() {
                         )
                     }
 
-                    if (MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_SORT_AFTER_TEST, AppConfig.DEFAULT_AUTO_SORT_AFTER_TEST)) {
+                    // Auto-added configs sort by best ping right after
+                    // their auto ping, always (user order 2026-12-26);
+                    // manual batches follow the Auto sort setting.
+                    if (message.autoTest ||
+                        MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_SORT_AFTER_TEST, AppConfig.DEFAULT_AUTO_SORT_AFTER_TEST)
+                    ) {
                         AngConfigManager.sortByTestResultsForSub(message.subscriptionId)
                     }
                 }

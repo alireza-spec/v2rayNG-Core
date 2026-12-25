@@ -30,6 +30,11 @@ jobs:
         with:
           submodules: 'recursive'
           fetch-depth: '0'
+
+      - name: Restore flag sprite asset
+        run: |
+          base64 --decode V2rayNG/app/src/main/assets/flags_sprite.png.b64 > V2rayNG/app/src/main/assets/flags_sprite.png
+          test -s V2rayNG/app/src/main/assets/flags_sprite.png
           persist-credentials: false
 
       - name: Set up JDK 21
@@ -58,6 +63,40 @@ jobs:
           tag: ${{ env.CURRENT_TAG }}
           fileName: 'libv2ray.aar'
           out-file-path: V2rayNG/app/libs/
+
+      - name: Prepare Psiphon AAR
+        # PsiphonManager imports ca.psiphon.PsiphonTunnel; without this the
+        # unit-test compile fails on an unresolved reference. Same prep as
+        # build.yml: rename Psiphon's gomobile lib to libpsiphon.so, patch
+        # loadLibrary("gojni") to "psiphon", strip duplicate go/ classes.
+        run: |
+          mkdir -p app/libs
+          curl -sL -o /tmp/psiphon.aar https://raw.github.com/Psiphon-Labs/psiphon-tunnel-core-Android-library/master/ca/psiphon/psiphontunnel/2.0.41/psiphontunnel-2.0.41.aar
+          python3 - <<'PYEOF'
+          import zipfile,io,sys
+          zin=zipfile.ZipFile('/tmp/psiphon.aar'); zout=zipfile.ZipFile('app/libs/psiphontunnel.aar','w',zipfile.ZIP_DEFLATED)
+          renamed=0; patched=0
+          for n in zin.namelist():
+              data=zin.read(n); out=n
+              if n.startswith('jni/') and n.endswith('/libgojni.so'):
+                  out=n[:-len('libgojni.so')]+'libpsiphon.so'; renamed+=1
+              if n=='classes.jar':
+                  jin=zipfile.ZipFile(io.BytesIO(data)); buf=io.BytesIO(); jout=zipfile.ZipFile(buf,'w',zipfile.ZIP_DEFLATED)
+                  for j in jin.namelist():
+                      if j.startswith('go/'): continue
+                      d=jin.read(j)
+                      if j=='ca/psiphon/PsiphonTunnel.class':
+                          old=b'\x00\x05gojni'
+                          if d.count(old)!=1: sys.exit('PsiphonTunnel gojni entry count %d' % d.count(old))
+                          d=d.replace(old,b'\x00\x07psiphon'); patched+=1
+                          if b'gojni' in d: sys.exit('gojni string remains in PsiphonTunnel')
+                      jout.writestr(j,d)
+                  jout.close(); data=buf.getvalue()
+              zout.writestr(out,data)
+          zout.close()
+          if renamed!=4 or patched!=1: sys.exit('psiphon rename/patch failed renamed=%d patched=%d' % (renamed,patched))
+          print('psiphon AAR: renamed %d native libs, patched loadLibrary' % renamed)
+          PYEOF
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6

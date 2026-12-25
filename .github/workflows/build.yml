@@ -29,6 +29,12 @@ jobs:
         fetch-depth: '0'
         persist-credentials: false
 
+    - name: Restore flag sprite asset
+      run: |
+        # Sprite ships as base64 text (push route is text-only); decode to PNG.
+        base64 --decode V2rayNG/app/src/main/assets/flags_sprite.png.b64 > V2rayNG/app/src/main/assets/flags_sprite.png
+        test -s V2rayNG/app/src/main/assets/flags_sprite.png
+
     - name: Setup Android SDK
       uses: android-actions/setup-android@v4
       with:
@@ -90,7 +96,12 @@ jobs:
         export ANDROID_NDK_HOME="$NDK_HOME"
         cd AndroidLibXrayLite
         gomobile init
-        mkdir -p assets data && bash gen_assets.sh download && cp -v data/*.dat assets/ || true
+        mkdir -p assets data && bash gen_assets.sh download && cp -v data/*.dat assets/
+        # Routing defaults need geoip:ir / geosite:category-ir / category-ads-all;
+        # fail the build rather than ship an APK whose geo rules cannot load.
+        for dat in geoip.dat geosite.dat geoip-only-cn-private.dat; do
+          test -s "assets/$dat" || { echo "::error::$dat missing from core assets"; exit 1; }
+        done
         go mod tidy
         gomobile bind -v -androidapi 24 -trimpath -ldflags='-s -w -buildid= -checklinkname=0' -o ../V2rayNG/app/libs/libv2ray.aar ./
 
@@ -100,24 +111,88 @@ jobs:
         distribution: 'temurin'
         java-version: '21'
 
+    - name: Restore persistent signing keystore
+      env:
+        SILCONG_KEYSTORE_BASE64: ${{ secrets.SILCONG_KEYSTORE_BASE64 }}
+        SILCONG_KEYSTORE_PASSWORD: ${{ secrets.SILCONG_KEYSTORE_PASSWORD }}
+        SILCONG_KEY_ALIAS: ${{ secrets.SILCONG_KEY_ALIAS }}
+        SILCONG_KEY_PASSWORD: ${{ secrets.SILCONG_KEY_PASSWORD }}
+        IS_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '') }}
+      run: |
+        # One persistent keystore for every release (SIGNING.md): without it
+        # AGP generates a fresh debug key on this runner and the APK cannot
+        # install over the previous version. Secret values are never echoed.
+        missing=""
+        for name in SILCONG_KEYSTORE_BASE64 SILCONG_KEYSTORE_PASSWORD SILCONG_KEY_ALIAS SILCONG_KEY_PASSWORD; do
+          if [ -z "${!name}" ]; then missing="$missing $name"; fi
+        done
+        if [ -n "$missing" ]; then
+          # All four absent on a non-release build is the documented local/
+          # test fallback; a partial set is always a configuration error.
+          if [ "$missing" != " SILCONG_KEYSTORE_BASE64 SILCONG_KEYSTORE_PASSWORD SILCONG_KEY_ALIAS SILCONG_KEY_PASSWORD" ]; then
+            echo "::error::Partial signing secrets, missing:$missing (see SIGNING.md)"
+            exit 1
+          fi
+          if [ "$IS_RELEASE" = "true" ]; then
+            echo "::error::Refusing to publish a release without the persistent signing key. Missing GitHub secrets:$missing (see SIGNING.md)"
+            exit 1
+          fi
+          echo "::warning::Signing secrets missing ($missing ); this non-release build uses an ephemeral debug key and must not be published or installed over a release."
+          exit 0
+        fi
+        keystore="$RUNNER_TEMP/silcong-release.jks"
+        printf '%s' "$SILCONG_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+        chmod 600 "$keystore"
+        test -s "$keystore" || { echo "::error::Decoded keystore is empty; check SILCONG_KEYSTORE_BASE64"; exit 1; }
+        # Prove store password + alias before the long build; output discarded.
+        keytool -list -keystore "$keystore" -storepass "$SILCONG_KEYSTORE_PASSWORD" -alias "$SILCONG_KEY_ALIAS" > /dev/null 2>&1 || {
+          echo "::error::Keystore does not open with SILCONG_KEYSTORE_PASSWORD / SILCONG_KEY_ALIAS"
+          exit 1
+        }
+        echo "SILCONG_KEYSTORE_PATH=$keystore" >> "$GITHUB_ENV"
+        echo "Persistent signing keystore restored."
+
     - name: Build SilcoNG APK
+      env:
+        SILCONG_KEYSTORE_PASSWORD: ${{ secrets.SILCONG_KEYSTORE_PASSWORD }}
+        SILCONG_KEY_ALIAS: ${{ secrets.SILCONG_KEY_ALIAS }}
+        SILCONG_KEY_PASSWORD: ${{ secrets.SILCONG_KEY_PASSWORD }}
       run: |
         cd ${{ github.workspace }}/V2rayNG
         echo "sdk.dir=${ANDROID_HOME}" > local.properties
         chmod 755 gradlew
         curl -sL -o /tmp/psiphon.aar https://raw.github.com/Psiphon-Labs/psiphon-tunnel-core-Android-library/master/ca/psiphon/psiphontunnel/2.0.41/psiphontunnel-2.0.41.aar
         python3 - <<'PYEOF'
-        import zipfile,io
+        # Both gomobile AARs ship jni/<abi>/libgojni.so. Keeping only
+        # libv2ray's (pickFirst) left psi.Psi with no native implementation
+        # (UnsatisfiedLinkError on the phone). Rename Psiphon's copy to
+        # libpsiphon.so and patch PsiphonTunnel's loadLibrary("gojni")
+        # constant-pool entry to "psiphon" so both runtimes ship.
+        # go/ classes are still stripped: libv2ray's go.Seq is the shared
+        # Java bridge and duplicate classes fail the build.
+        import zipfile,io,sys
         zin=zipfile.ZipFile('/tmp/psiphon.aar'); zout=zipfile.ZipFile('app/libs/psiphontunnel.aar','w',zipfile.ZIP_DEFLATED)
+        renamed=0; patched=0
         for n in zin.namelist():
-            data=zin.read(n)
+            data=zin.read(n); out=n
+            if n.startswith('jni/') and n.endswith('/libgojni.so'):
+                out=n[:-len('libgojni.so')]+'libpsiphon.so'; renamed+=1
             if n=='classes.jar':
                 jin=zipfile.ZipFile(io.BytesIO(data)); buf=io.BytesIO(); jout=zipfile.ZipFile(buf,'w',zipfile.ZIP_DEFLATED)
                 for j in jin.namelist():
-                    if not j.startswith('go/'): jout.writestr(j,jin.read(j))
+                    if j.startswith('go/'): continue
+                    d=jin.read(j)
+                    if j=='ca/psiphon/PsiphonTunnel.class':
+                        old=b'\x00\x05gojni'
+                        if d.count(old)!=1: sys.exit('PsiphonTunnel gojni entry count %d' % d.count(old))
+                        d=d.replace(old,b'\x00\x07psiphon'); patched+=1
+                        if b'gojni' in d: sys.exit('gojni string remains in PsiphonTunnel')
+                    jout.writestr(j,d)
                 jout.close(); data=buf.getvalue()
-            zout.writestr(n,data)
+            zout.writestr(out,data)
         zout.close()
+        if renamed!=4 or patched!=1: sys.exit('psiphon rename/patch failed renamed=%d patched=%d' % (renamed,patched))
+        print('psiphon AAR: renamed %d native libs, patched loadLibrary' % renamed)
         PYEOF
         ./gradlew :app:assemblePlaystoreDebug -PNDK_VERSION="$NDK_VERSION"
 
@@ -139,7 +214,7 @@ jobs:
             *) echo "::error::cannot tell ABI from $apk"; fail=1; continue ;;
           esac
           for abi in $abis; do
-            for lib in libgojni.so libhev-socks5-tunnel.so libhevsockstun.so; do
+            for lib in libgojni.so libpsiphon.so libhev-socks5-tunnel.so libhevsockstun.so; do
               if echo "$listing" | grep -qx "lib/$abi/$lib"; then
                 echo "OK lib/$abi/$lib"
               else
@@ -150,6 +225,36 @@ jobs:
           done
         done
         exit $fail
+
+    - name: Verify signing certificate is identical across APKs
+      run: |
+        # The fingerprint is public (it is inside every APK). Printing it in
+        # every run makes a key change visible before users hit it: it must
+        # be byte-identical across all APKs here and across releases.
+        apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+        test -x "$apksigner" || { echo "::error::apksigner not found under $ANDROID_HOME/build-tools"; exit 1; }
+        expected=""
+        for apk in ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/debug/*.apk; do
+          fingerprint=$("$apksigner" verify --print-certs "$apk" \
+            | grep -i -m1 'certificate SHA-256 digest' \
+            | sed 's/.*digest:[[:space:]]*//' | tr -d ': ' | tr 'A-F' 'a-f')
+          if [ -z "$fingerprint" ]; then
+            echo "::error::No signer certificate found in $apk"
+            exit 1
+          fi
+          echo "$(basename "$apk") signer SHA-256: $fingerprint"
+          if [ -z "$expected" ]; then
+            expected="$fingerprint"
+          elif [ "$fingerprint" != "$expected" ]; then
+            echo "::error::Signing certificate differs between APKs in this run"
+            exit 1
+          fi
+        done
+        echo "All APKs signed with certificate SHA-256: $expected"
+
+    - name: Remove restored keystore
+      if: always()
+      run: rm -f "$RUNNER_TEMP/silcong-release.jks"
 
     - name: Upload APK artifacts
       uses: actions/upload-artifact@v7
@@ -169,7 +274,7 @@ jobs:
 
           رفع کرش و وصل‌نشدن نسخه قبل (کتابخانه tun2socks داخل APK نبود)، سایفون واقعی مثل V2rayAG، ثبت‌نام واقعی WARP، بخش‌های جدا در سایدبار: WARP، CDN، Psiphon، ابزارها و سرورهای اضطراری Silco Emergency، وارد کردن ساب از لینک‌ها و ساخت پروفایل، و منوی اتصال وقتی کانفیگی انتخاب نشده (وارد کردن سرور، وارد کردن ساب، اتصال سایفون، اتصال وارپ).
 
-          برای بیشتر گوشی‌ها نسخه arm64-v8a را نصب کنید. اگر نصب روی نسخه قبلی رد شد، اول نسخه قبلی را حذف کنید.
+          برای بیشتر گوشی‌ها نسخه arm64-v8a را نصب کنید. این نسخه با کلید امضای ثابت SilcoNG امضا شده و نسخه‌های بعدی روی همین نصب می‌شن. فقط اگه نسخه 1.0.2 یا قدیمی‌تر داری، این یک بار اول اونو حذف کن، چون کلید امضای اون نسخه‌ها موقت بود و قابل بازیابی نیست.
 
           SilcoNG بر پایه v2rayNG ساخته 2dust است و تحت مجوز GPL-3.0 منتشر می‌شود.
         files: |

@@ -45,13 +45,13 @@ import kotlinx.coroutines.withContext
 // OK reads the persisted options after all preceding switch changes have been written.
 internal val tvSubscriptionUpdateIo = Dispatchers.IO.limitedParallelism(1)
 
-private enum class UpdateOption(val setting: String, @StringRes val label: Int, @StringRes val summary: Int? = null) {
+private enum class UpdateOption(val setting: String, @StringRes val label: Int, @StringRes val summary: Int? = null, val defaultOn: Boolean = false) {
     Update(AppConfig.PREF_UPDATE_SUBSCRIPTION, R.string.title_sub_update),
     Test(AppConfig.PREF_AUTO_TEST_AFTER_UPDATE_SUBSCRIPTION, R.string.title_pref_auto_test_after_update_subscription,
         R.string.summary_pref_auto_test_after_update_subscription),
     RemoveInvalid(AppConfig.PREF_AUTO_REMOVE_INVALID_AFTER_TEST, R.string.title_pref_auto_remove_invalid_after_test,
         R.string.summary_pref_auto_remove_invalid_after_test),
-    Sort(AppConfig.PREF_AUTO_SORT_AFTER_TEST, R.string.title_pref_auto_sort_after_test, R.string.summary_pref_auto_sort_after_test)
+    Sort(AppConfig.PREF_AUTO_SORT_AFTER_TEST, R.string.title_pref_auto_sort_after_test, R.string.summary_pref_auto_sort_after_test, AppConfig.DEFAULT_AUTO_SORT_AFTER_TEST)
 }
 
 @Composable
@@ -67,7 +67,7 @@ internal fun TvSubscriptionUpdateDialog(
     var selected by rememberSaveable { mutableStateOf<List<UpdateOption>?>(null) }
     LaunchedEffect(Unit) {
         val (eligible, options) = withContext(tvSubscriptionUpdateIo) {
-            getUpdatableSubscriptions() to UpdateOption.entries.filter { MmkvManager.decodeSettingsBool(it.setting, false) }
+            getUpdatableSubscriptions() to UpdateOption.entries.filter { MmkvManager.decodeSettingsBool(it.setting, it.defaultOn) }
         }
         if (selected == null) selected = options
         if (selectedIds == null) selectedIds = eligible.map { it.guid }

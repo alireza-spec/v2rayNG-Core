@@ -719,6 +719,9 @@
     <string name="silco_delete_selected">Excluir configurações selecionadas</string>
     <string name="silco_test_selected">Testar atraso real dos selecionados</string>
     <string name="silco_select_all">Selecionar tudo</string>
+        <string name="silco_favourites_group">★ Favoritos</string>
+    <string name="silco_favourite_add">Adicionar aos favoritos</string>
+    <string name="silco_favourite_remove">Remover dos favoritos</string>
     <string name="silco_cancel_selection">Cancelar seleção</string>
     <string name="silco_selected_count">%1$d selecionados</string>
     <string name="routing_rule_block_ads">Bloquear anúncios e rastreadores</string>
@@ -1231,6 +1234,7 @@
     <string name="silco_warp_internal_bad">Chaves, endereço local ou Reservado inválidos; nada foi salvo.</string>
     <string name="silco_warp_paste">Colar configuração do WireGuard</string>
     <string name="silco_warp_paste_bad">A área de transferência não tem uma configuração do WireGuard com as duas chaves.</string>
+    <string name="silco_warp_paste_filled">Configuração colada nos campos. Adicione os bytes reserved se faltarem e salve.</string>
     <string name="silco_warp_create_new">Criar novo</string>
     <string name="silco_warp_created">Nova identidade WARP criada; será aplicada na próxima conexão.</string>
     <string name="silco_warp_create_failed">Não foi possível registrar uma nova identidade WARP; verifique sua internet.</string>

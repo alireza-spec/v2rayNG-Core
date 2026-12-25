@@ -80,6 +80,7 @@ enum class SelectionMenuAction(@StringRes val labelRes: Int) {
     Export(R.string.silco_export_selected),
     Delete(R.string.silco_delete_selected),
     Test(R.string.silco_test_selected),
+    SelectAll(R.string.silco_select_all),
     Cancel(R.string.silco_cancel_selection),
 }
 

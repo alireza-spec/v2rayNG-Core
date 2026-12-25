@@ -397,6 +397,18 @@ fun MainScreen(
                                 exitSelection()
                                 onAction(MainAction.TestSelected(guids, groupId))
                             }
+                            SelectionMenuAction.SelectAll -> {
+                                // Select every config in this group at
+                                // once; stay in selection mode so the
+                                // user can act on them right away.
+                                selectedGuids = if (selectionGroupId.isEmpty()) {
+                                    MmkvManager.decodeAllServerList().toSet()
+                                } else {
+                                    MmkvManager.decodeServerList(
+                                        selectionGroupId
+                                    ).toSet()
+                                }
+                            }
                             SelectionMenuAction.Cancel -> exitSelection()
                         }
                     },

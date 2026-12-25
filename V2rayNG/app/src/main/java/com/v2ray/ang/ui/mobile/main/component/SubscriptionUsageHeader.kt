@@ -38,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -54,7 +53,6 @@ import androidx.compose.ui.window.Dialog
 import com.v2ray.ang.R
 import com.v2ray.ang.core.SilcoConnect
 import com.v2ray.ang.dto.entities.SubscriptionItem
-import com.v2ray.ang.extension.toTrafficString
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.util.Utils
@@ -66,13 +64,28 @@ private const val TELEGRAM_CHANNEL = "https://t.me/V2rayAG"
 
 /** Consumption gradient: green at start, yellow near the end, red at the end/expired. */
 internal fun usageBarColor(fraction: Float?, expired: Boolean): Color {
-    if (expired) return Color(0xFFE5484D)
-    val f = (fraction ?: 0f).coerceIn(0f, 1f)
     val green = Color(0xFF30A46C)
     val yellow = Color(0xFFF5D90A)
     val red = Color(0xFFE5484D)
-    return if (f < 0.7f) lerp(green, yellow, f / 0.7f)
-    else lerp(yellow, red, (f - 0.7f) / 0.3f)
+    if (expired) return red
+    val f = (fraction ?: 0f).coerceIn(0f, 1f)
+    // Exact anchors: Compose lerp() interpolates in a perceptual color
+    // space and does not return the anchor color itself at t=0/1, so
+    // 0% / 70% / 100% drifted off green/yellow/red. Interpolate the
+    // sRGB channels directly; anchors stay exact, gradient stays smooth.
+    fun mix(a: Color, b: Color, t: Float): Color = Color(
+        red = a.red + (b.red - a.red) * t,
+        green = a.green + (b.green - a.green) * t,
+        blue = a.blue + (b.blue - a.blue) * t,
+        alpha = 1f,
+    )
+    return when {
+        f <= 0f -> green
+        f < 0.7f -> mix(green, yellow, f / 0.7f)
+        f == 0.7f -> yellow
+        f < 1f -> mix(yellow, red, (f - 0.7f) / 0.3f)
+        else -> red
+    }
 }
 
 /**
@@ -202,12 +215,12 @@ private fun usageSummaryText(subscription: SubscriptionItem): String {
     if (info == null || !info.hasVolume) return ""
     if (info.isUnlimited) {
         return if (info.usedKnown) {
-            "${info.used.toTrafficString()} / ${stringResource(R.string.sub_info_unlimited)}"
+            "${formatPanelTraffic(info.used, fa = false)} / ${stringResource(R.string.sub_info_unlimited)}"
         } else stringResource(R.string.sub_info_unlimited)
     }
     return if (info.usedKnown) {
-        "${info.used.toTrafficString()} / ${info.total.toTrafficString()}"
-    } else info.total.toTrafficString()
+        "${formatPanelTraffic(info.used, fa = false)} / ${formatPanelTraffic(info.total, fa = false)}"
+    } else formatPanelTraffic(info.total, fa = false)
 }
 
 @Composable
@@ -248,21 +261,31 @@ internal fun formatPanelPercent(fraction: Float, fa: Boolean): String =
         fa,
     )
 
-/** Traffic with two decimals where it matters (0.23 GB), trimmed (2 GB). */
+/**
+ * Panel traffic in GB with two decimals where it matters (0.23 GB),
+ * trimmed (2 GB). Subscription volumes are GB-scale: generic unit
+ * scaling rendered 242 MB of usage as "230.98 MB" beside a "2 GB"
+ * total, which reads as a different quantity. TB only past 1024 GB.
+ */
 internal fun formatPanelTraffic(bytes: Long, fa: Boolean): String {
-    val units = arrayOf("B", "KB", "MB", "GB", "TB", "PB")
-    var size = bytes.coerceAtLeast(0).toDouble()
-    var unit = 0
-    while (size >= 1024.0 && unit < units.size - 1) {
+    var size = bytes.coerceAtLeast(0).toDouble() / (1024.0 * 1024.0 * 1024.0)
+    var unit = "GB"
+    if (size >= 1024.0) {
         size /= 1024.0
-        unit++
+        unit = "TB"
     }
-    val number = if (unit == 0) {
-        size.toLong().toString()
-    } else {
-        String.format(Locale.US, "%.2f", size).trimEnd('0').trimEnd('.')
+    val number = run {
+        // Two decimals, trailing zeros trimmed only in the fraction:
+        // 0.23 stays 0.23, 1.70 -> 1.7, 2.00 -> 2.
+        val fixed = String.format(Locale.US, "%.2f", size)
+        val dot = fixed.indexOf('.')
+        if (dot < 0) fixed else {
+            val fraction = fixed.substring(dot + 1).trimEnd('0')
+            if (fraction.isEmpty()) fixed.substring(0, dot)
+            else fixed.substring(0, dot) + "." + fraction
+        }
     }
-    return localizePanelDigits("$number ${units[unit]}", fa)
+    return localizePanelDigits("$number $unit", fa)
 }
 
 @Composable

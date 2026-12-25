@@ -335,6 +335,18 @@ object CoreOutboundBuilder {
                 peer.publicKey = profileItem.publicKey.orEmpty()
                 peer.preSharedKey = profileItem.preSharedKey?.nullIfBlank()
                 peer.endpoint = Utils.getIpv6Address(profileItem.server) + ":${profileItem.serverPort}"
+                // Explicit, like V2rayAG: never rely on a core default for
+                // what the tunnel may carry. IPv6 only when enabled, so a
+                // v4-only local address never blackholes v6 into the peer.
+                peer.allowedIPs = profileItem.allowedIPs
+                    ?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: if (MmkvManager.decodeSettingsBool(AppConfig.PREF_IPV6_ENABLED) == true) {
+                        listOf("0.0.0.0/0", "::/0")
+                    } else {
+                        listOf("0.0.0.0/0")
+                    }
+                peer.keepAlive = (profileItem.keepAlive ?: 5).coerceIn(0, 3600)
             }
             wireguard.mtu = profileItem.mtu
             wireguard.remoteDNS = remotes

@@ -126,7 +126,8 @@ fun ConnectMenuDialog(
     onImportSubscription: () -> Unit,
     onImportEmergency: () -> Unit,
     onConnectPsiphon: () -> Unit,
-    onConnectWarp: () -> Unit
+    onConnectWarp: () -> Unit,
+    onConnectSmart: () -> Unit = {}
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -148,6 +149,9 @@ fun ConnectMenuDialog(
                 TextButton(onClick = { onDismiss(); onConnectWarp() }) {
                     Text(stringResource(R.string.silco_connect_warp))
                 }
+                TextButton(onClick = { onDismiss(); onConnectSmart() }) {
+                    Text(stringResource(R.string.silco_connect_smart))
+                }
             }
         },
         confirmButton = {},
@@ -168,6 +172,7 @@ fun ConnectionModesDialog(
     onImportEmergency: () -> Unit,
     onConnectPsiphon: () -> Unit,
     onConnectWarp: () -> Unit,
+    onConnectSmart: () -> Unit = {},
     onSettings: (MainDestination) -> Unit
 ) {
     AlertDialog(
@@ -235,6 +240,18 @@ fun ConnectionModesDialog(
                 SettingsLink(stringResource(R.string.silco_warp_settings)) {
                     onDismiss(); onSettings(MainDestination.SilcoWarp)
                 }
+                ModeRow(
+                    selected = mode == com.v2ray.ang.core.SilcoConnect.Mode.SMART,
+                    label = stringResource(R.string.silco_connect_smart),
+                    onSelect = { onModeChange(com.v2ray.ang.core.SilcoConnect.Mode.SMART) },
+                    onAction = { onDismiss(); onConnectSmart() },
+                    iconRes = R.drawable.ic_smart_bolt
+                )
+                Text(
+                    stringResource(R.string.silco_smart_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(start = 48.dp, top = 2.dp, bottom = 6.dp)
+                )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 TextButton(onClick = onResetMode) {
                     Text(stringResource(R.string.silco_reset_default))
@@ -253,13 +270,21 @@ private fun ModeRow(
     selected: Boolean,
     label: String,
     onSelect: () -> Unit,
-    onAction: (() -> Unit)? = null
+    onAction: (() -> Unit)? = null,
+    iconRes: Int? = null
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth()
     ) {
         RadioButton(selected = selected, onClick = onSelect)
+        if (iconRes != null) {
+            androidx.compose.material3.Icon(
+                painter = androidx.compose.ui.res.painterResource(iconRes),
+                contentDescription = label,
+                modifier = Modifier.padding(end = 4.dp)
+            )
+        }
         if (onAction != null) {
             TextButton(onClick = onAction) { Text(label) }
         } else {

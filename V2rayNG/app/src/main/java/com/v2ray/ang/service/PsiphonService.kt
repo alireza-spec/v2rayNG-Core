@@ -71,6 +71,12 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
 
     override fun onBind(intent: Intent?): IBinder = messenger.binder
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Foreground + sticky: the tunnel must survive the UI process
+        // and brief system pressure instead of dying silently.
+        return START_STICKY
+    }
+
     override fun onCreate() {
         super.onCreate()
         val nm = getSystemService(NotificationManager::class.java)

@@ -1,5 +1,6 @@
 package com.v2ray.ang.handler
 
+import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.dto.entities.SubscriptionUsageInfo
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -87,5 +88,82 @@ class SubscriptionInfoParserTest {
         val own = base.copy(webPageUrl = "https://p.example/info")
         assertEquals("https://p.example/info", SubscriptionInfoParser.withWebPageFallback(own, "https://p.example/sub/abc").webPageUrl)
         assertNull(SubscriptionInfoParser.withWebPageFallback(base, "not a url").webPageUrl)
+    }
+
+    @Test
+    fun undefinedVolumeAndTimeIsNotDefined() {
+        val info = parse(userInfo = "upload=10; download=20")!!
+        assertFalse(info.isDefined)
+        assertFalse(info.isUnlimited)
+    }
+
+    @Test
+    fun explicitZeroTotalIsUnlimitedAndDefined() {
+        val info = parse(userInfo = "upload=10; download=20; total=0; expire=0")!!
+        assertTrue(info.isDefined)
+        assertTrue(info.isUnlimited)
+        assertTrue(info.hasTime)
+        assertNull(info.remaining)
+        assertNull(info.usedFraction)
+    }
+
+    @Test
+    fun percentClampsAndRemainingNeverNegative() {
+        val info = SubscriptionUsageInfo(upload = 900, download = 900, total = 1000, totalProvided = true)
+        assertEquals(1f, info.usedFraction)
+        assertEquals(0L, info.remaining)
+        val half = SubscriptionUsageInfo(download = 500, total = 1000, totalProvided = true)
+        assertEquals(0.5f, half.usedFraction)
+        assertEquals(500L, half.remaining)
+    }
+
+    @Test
+    fun legacyCacheWithoutProvidedFlagsStillDefined() {
+        assertTrue(SubscriptionUsageInfo(total = 1000).isDefined)
+        assertTrue(SubscriptionUsageInfo(expire = 1893456000).isDefined)
+        assertFalse(SubscriptionUsageInfo(upload = 5).isDefined)
+    }
+
+    @Test
+    fun expiryOnlyPanelHasNoInventedUsage() {
+        val info = parse(userInfo = "expire=1893456000")!!
+        assertFalse(info.hasUpload)
+        assertFalse(info.hasDownload)
+        assertFalse(info.usedKnown)
+        assertFalse(info.hasVolume)
+        assertNull(info.remaining)
+        assertNull(info.usedFraction)
+    }
+
+    @Test
+    fun explicitZeroUsageIsReal() {
+        val info = parse(userInfo = "upload=0; download=0; total=1000; expire=0")!!
+        assertTrue(info.hasUpload)
+        assertTrue(info.hasDownload)
+        assertTrue(info.usedKnown)
+        assertEquals(0f, info.usedFraction)
+        assertEquals(1000L, info.remaining)
+    }
+
+    @Test
+    fun oneDirectionOnlyIsNotATotal() {
+        val info = parse(userInfo = "download=500; total=1000")!!
+        assertTrue(info.hasDownload)
+        assertFalse(info.hasUpload)
+        assertFalse(info.usedKnown)
+        assertNull(info.usedFraction)
+        assertNull(info.remaining)
+    }
+
+    @Test
+    fun lastConnectionRecordedOnlyWithRealGuidAndTime() {
+        val sub = SubscriptionItem(remarks = "s", url = "https://x")
+        assertEquals(0L, sub.lastConnectedAt)
+        sub.recordProvenConnection("", "cfg", 123L)
+        assertEquals(0L, sub.lastConnectedAt)
+        sub.recordProvenConnection("guid-1", "My Config", 1893456000000L)
+        assertEquals(1893456000000L, sub.lastConnectedAt)
+        assertEquals("My Config", sub.lastConnectedConfig)
+        assertEquals("guid-1", sub.lastConnectedGuid)
     }
 }

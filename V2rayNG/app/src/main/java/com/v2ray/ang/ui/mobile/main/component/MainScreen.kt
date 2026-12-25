@@ -85,6 +85,7 @@ fun MainScreen(
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { SilcoConnect.cleanupReadySubs() }
         onAction(MainAction.RefreshGroups)
+        mainViewModel.refreshAllSubscriptionUsageOnEntry()
     }
     val context = LocalContext.current
     val wrappedOnAction: (MainAction) -> Unit = { action ->
@@ -96,6 +97,9 @@ fun MainScreen(
             action == MainAction.ToggleService && !isRunning &&
                 !silcoStatus.connected && !silcoStatus.connecting &&
                 connectMode == SilcoConnect.Mode.WARP -> onAction(MainAction.ConnectWarp)
+            action == MainAction.ToggleService && !isRunning &&
+                !silcoStatus.connected && !silcoStatus.connecting &&
+                connectMode == SilcoConnect.Mode.SMART -> onAction(MainAction.ConnectSmart)
             action == MainAction.ToggleService && !isRunning &&
                 !silcoStatus.connected && !silcoStatus.connecting &&
                 selectedGuid.isNullOrEmpty() -> showConnectMenu = true
@@ -193,6 +197,7 @@ fun MainScreen(
             onImportEmergency = importEmergency,
             onConnectPsiphon = { onAction(MainAction.ConnectPsiphon) },
             onConnectWarp = { onAction(MainAction.ConnectWarp) },
+            onConnectSmart = { onAction(MainAction.ConnectSmart) },
             onSettings = { onNavigate(it) }
         )
     }
@@ -203,7 +208,8 @@ fun MainScreen(
             onImportSubscription = { showSubImport = true },
             onImportEmergency = importEmergency,
             onConnectPsiphon = { onAction(MainAction.ConnectPsiphon) },
-            onConnectWarp = { onAction(MainAction.ConnectWarp) }
+            onConnectWarp = { onAction(MainAction.ConnectWarp) },
+            onConnectSmart = { onAction(MainAction.ConnectSmart) }
         )
     }
     if (showSubImport) {

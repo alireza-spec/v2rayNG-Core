@@ -103,7 +103,10 @@ object LauncherManager {
 
         if (MmkvManager.decodeSettingsBool(AppConfig.PREF_PROXY_SHARING)) {
             context.toast(R.string.toast_warning_pref_proxysharing_short)
-        } else {
+        } else if (SilcoConnect.status.value.lane == SilcoConnect.Lane.NONE && !SilcoConnect.status.value.connecting) {
+            // A Silco lane (Psiphon/WARP) already shows its exact live
+            // status on the bottom bar; a generic "Starting service"
+            // toast on top of it only confuses.
             context.toast(R.string.toast_services_start)
         }
 

@@ -53,6 +53,8 @@ object SilcoLaneSettings {
     private const val K_PSI_PROTOCOL_MODE = "silco_psi_protocol_mode"
     private const val K_PSI_CDN_TRANSPORT = "silco_psi_cdn_transport"
     private const val K_PSI_LAN = "silco_psi_lan_sharing"
+    private const val K_PSI_MODE = "silco_psi_mode"
+    private const val K_PSI_CDN_CARRIERS = "silco_psi_cdn_carriers"
 
     // ── WARP keys ────────────────────────────────────────────────────────
     private const val K_WARP_CHAIN = "silco_warp_chain"
@@ -72,6 +74,22 @@ object SilcoLaneSettings {
     private const val K_WARP_ACCOUNT_TYPE = "silco_warp_account_type"
     private const val K_WARP_CHAIN_TARGET = "silco_warp_chain_target"
     private const val K_WARP_LAST_GOOD = "silco_warp_last_good"
+    private const val K_WARP_TRANSPORT = "silco_warp_transport"
+    private const val K_WARP_MASQUE_MODE = "silco_warp_masque_mode"
+    private const val K_WARP_MASQUE_HOST = "silco_warp_masque_custom_host"
+    private const val K_WARP_MASQUE_PORT = "silco_warp_masque_port"
+    private const val K_WARP_MASQUE_SNI = "silco_warp_masque_sni"
+    private const val K_WARP_TLS_PROFILE = "silco_warp_tls_profile"
+    private const val K_WARP_KEEPALIVE = "silco_warp_keepalive"
+    private const val K_WARP_ALLOWED_IPS = "silco_warp_allowed_ips"
+    private const val K_WARP_IP_MODE = "silco_warp_ip_mode"
+    private const val K_WARP_FRAG = "silco_warp_fragment"
+    private const val K_WARP_FRAG_PACKETS = "silco_warp_frag_packets"
+    private const val K_WARP_FRAG_LENGTH = "silco_warp_frag_length"
+    private const val K_WARP_FRAG_INTERVAL = "silco_warp_frag_interval"
+    private const val K_WARP_FRAG_BATCH = "silco_warp_frag_batch"
+    private const val K_WARP_MUX = "silco_warp_mux"
+    private const val K_WARP_REMARK = "silco_warp_remark"
 
     const val WARP_ENDPOINT_AUTO = "auto"
     const val WARP_ENDPOINT_CUSTOM = "custom"
@@ -87,7 +105,13 @@ object SilcoLaneSettings {
     )
 
     /** Ports Cloudflare publishes for the WARP WireGuard endpoint. */
-    val WARP_PORTS = listOf(2408, 500, 1701, 4500)
+    val WARP_PORTS = listOf(2408, 500, 1701, 4500, 4443, 8443, 8095)
+    val WARP_MASQUE_PORTS = listOf(443, 8443, 8095, 4443, 500, 1701, 4500)
+    val WARP_TLS_PROFILES = listOf("auto", "chrome", "firefox", "safari", "ios", "android", "edge", "360", "qq", "random", "randomized")
+
+    enum class WarpTransport { AUTO, WIREGUARD, MASQUE }
+    enum class WarpMasqueMode { AUTO, H2, H3 }
+    enum class WarpIpMode { IPV4, IPV4_IPV6 }
 
     // ── Psiphon transports ───────────────────────────────────────────────
 
@@ -116,12 +140,25 @@ object SilcoLaneSettings {
         AUTO, NORMAL, CONDUIT, CDN_FRONTING
     }
 
+    /** How Psiphon carries traffic: whole-device VPN, local proxy
+     *  only, or Psiphon in front of the selected config (combo). */
+    enum class PsiMode { VPN, PROXY, CHAIN }
+
     /** CDN-fronting (fronted-meek) carrier, MahsaNG's TLS/HTTP/QUIC. */
     enum class PsiCdnTransport(val protocols: List<String>) {
         ALL(listOf("FRONTED-MEEK-OSSH", "FRONTED-MEEK-HTTP-OSSH", "FRONTED-MEEK-QUIC-OSSH")),
         TLS(listOf("FRONTED-MEEK-OSSH")),
         HTTP(listOf("FRONTED-MEEK-HTTP-OSSH")),
         QUIC(listOf("FRONTED-MEEK-QUIC-OSSH"))
+    }
+
+    /** Fronted-meek protocols for a MahsaNG-style multi-select carrier set. */
+    fun psiCarrierProtocols(carriers: Set<PsiCdnTransport>): List<String> {
+        val picked = carriers.filter { it != PsiCdnTransport.ALL }
+        if (picked.isEmpty() || PsiCdnTransport.ALL in carriers) {
+            return PsiCdnTransport.ALL.protocols
+        }
+        return picked.flatMap { it.protocols }.distinct()
     }
 
     /** Direct ("normal") family: no meek, no inproxy. */
@@ -143,6 +180,16 @@ object SilcoLaneSettings {
         PsiProtocolMode.NORMAL -> NORMAL_PROTOCOLS
         PsiProtocolMode.CONDUIT -> INPROXY_PROTOCOLS
         PsiProtocolMode.CDN_FRONTING -> cdnTransport.protocols
+    }
+
+    fun psiModeProtocols(
+        mode: PsiProtocolMode,
+        carriers: Set<PsiCdnTransport>
+    ): List<String>? = when (mode) {
+        PsiProtocolMode.AUTO -> null
+        PsiProtocolMode.NORMAL -> NORMAL_PROTOCOLS
+        PsiProtocolMode.CONDUIT -> INPROXY_PROTOCOLS
+        PsiProtocolMode.CDN_FRONTING -> psiCarrierProtocols(carriers)
     }
 
     val KNOWN_PROTOCOLS = listOf(
@@ -231,7 +278,7 @@ object SilcoLaneSettings {
     fun setPsiHttpPort(v: Int) = MmkvManager.encodeSettings(K_PSI_HTTP_PORT, v.coerceIn(1, 65535))
     fun psiTimeoutSec(): Int = int(K_PSI_TIMEOUT, 120).coerceIn(10, 600)
     fun setPsiTimeoutSec(v: Int) = MmkvManager.encodeSettings(K_PSI_TIMEOUT, v.coerceIn(10, 600))
-    fun psiTunnelPool(): Int = int(K_PSI_POOL, 3).coerceIn(1, 10)
+    fun psiTunnelPool(): Int = int(K_PSI_POOL, 1).coerceIn(1, 10)
     fun setPsiTunnelPool(v: Int) = MmkvManager.encodeSettings(K_PSI_POOL, v.coerceIn(1, 10))
     fun psiWorkers(): Int = int(K_PSI_WORKERS, 60).coerceIn(1, 200)
     fun setPsiWorkers(v: Int) = MmkvManager.encodeSettings(K_PSI_WORKERS, v.coerceIn(1, 200))
@@ -252,6 +299,44 @@ object SilcoLaneSettings {
      *  No authentication exists on those proxies; UI warns. */
     fun psiLanSharing(): Boolean = bool(K_PSI_LAN)
     fun setPsiLanSharing(v: Boolean) = MmkvManager.encodeSettings(K_PSI_LAN, v)
+
+    fun psiMode(): PsiMode = runCatching {
+        PsiMode.valueOf(str(K_PSI_MODE))
+    }.getOrElse {
+        // Migration: a stored combo chain becomes CHAIN, else VPN.
+        if (psiChain() == ChainMode.BEFORE) PsiMode.CHAIN else PsiMode.VPN
+    }
+    fun setPsiMode(v: PsiMode) {
+        MmkvManager.encodeSettings(K_PSI_MODE, v.name)
+        setPsiChain(if (v == PsiMode.CHAIN) ChainMode.BEFORE else ChainMode.ONLY)
+    }
+
+    /** MahsaNG CDN protocol chips: any of TLS/HTTP/QUIC, never empty. */
+    fun psiCdnCarriers(): Set<PsiCdnTransport> {
+        val stored = str(K_PSI_CDN_CARRIERS)
+        if (stored.isBlank()) {
+            // Migration from the single-carrier picker.
+            return when (val single = psiCdnTransport()) {
+                PsiCdnTransport.ALL -> setOf(
+                    PsiCdnTransport.TLS, PsiCdnTransport.HTTP, PsiCdnTransport.QUIC
+                )
+                else -> setOf(single)
+            }
+        }
+        val parsed = stored.split(",").mapNotNull {
+            runCatching { PsiCdnTransport.valueOf(it.trim()) }.getOrNull()
+        }.filter { it != PsiCdnTransport.ALL }.toSet()
+        return parsed.ifEmpty {
+            setOf(PsiCdnTransport.TLS, PsiCdnTransport.HTTP, PsiCdnTransport.QUIC)
+        }
+    }
+    fun setPsiCdnCarriers(v: Set<PsiCdnTransport>) {
+        val picked = v.filter { it != PsiCdnTransport.ALL }.toSet()
+            .ifEmpty { setOf(PsiCdnTransport.TLS) }
+        MmkvManager.encodeSettings(
+            K_PSI_CDN_CARRIERS, picked.joinToString(",") { it.name }
+        )
+    }
 
     /** Psiphon core has no DNS setting; the lane DNS is the app remote DNS
      *  the core uses for tunneled traffic (same store as main Settings). */
@@ -285,6 +370,62 @@ object SilcoLaneSettings {
      *  ("host|port|mtu|dns"); tried early on the next connect. */
     fun warpLastGood(): String = str(K_WARP_LAST_GOOD)
     fun setWarpLastGood(v: String) = MmkvManager.encodeSettings(K_WARP_LAST_GOOD, v)
+    fun warpTransport(): WarpTransport = runCatching {
+        WarpTransport.valueOf(str(K_WARP_TRANSPORT, WarpTransport.AUTO.name))
+    }.getOrDefault(WarpTransport.AUTO)
+    fun setWarpTransport(v: WarpTransport) = MmkvManager.encodeSettings(K_WARP_TRANSPORT, v.name)
+    fun warpMasqueMode(): WarpMasqueMode = runCatching {
+        WarpMasqueMode.valueOf(str(K_WARP_MASQUE_MODE, WarpMasqueMode.AUTO.name))
+    }.getOrDefault(WarpMasqueMode.AUTO)
+    fun setWarpMasqueMode(v: WarpMasqueMode) = MmkvManager.encodeSettings(K_WARP_MASQUE_MODE, v.name)
+    fun warpMasqueHost(): String = str(K_WARP_MASQUE_HOST)
+    fun setWarpMasqueHost(v: String) = MmkvManager.encodeSettings(K_WARP_MASQUE_HOST, v.trim())
+    fun warpMasquePort(): Int = int(K_WARP_MASQUE_PORT, 443).coerceIn(1, 65535)
+    fun setWarpMasquePort(v: Int) = MmkvManager.encodeSettings(K_WARP_MASQUE_PORT, v.coerceIn(1, 65535))
+    fun warpMasqueSni(): String = str(K_WARP_MASQUE_SNI, "consumer-masque.cloudflareclient.com")
+    fun setWarpMasqueSni(v: String) = MmkvManager.encodeSettings(K_WARP_MASQUE_SNI, v.trim())
+    fun warpTlsProfile(): String = str(K_WARP_TLS_PROFILE, "chrome")
+    fun setWarpTlsProfile(v: String) = MmkvManager.encodeSettings(K_WARP_TLS_PROFILE, v)
+    fun warpKeepAlive(): Int = int(K_WARP_KEEPALIVE, 5).coerceIn(0, 3600)
+    fun setWarpKeepAlive(v: Int) = MmkvManager.encodeSettings(K_WARP_KEEPALIVE, v.coerceIn(0, 3600))
+    fun warpAllowedIps(): String = str(K_WARP_ALLOWED_IPS, "0.0.0.0/0")
+    fun setWarpAllowedIps(v: String) = MmkvManager.encodeSettings(K_WARP_ALLOWED_IPS, v.trim())
+    fun warpIpMode(): WarpIpMode = runCatching {
+        WarpIpMode.valueOf(str(K_WARP_IP_MODE, WarpIpMode.IPV4.name))
+    }.getOrDefault(WarpIpMode.IPV4)
+    fun setWarpIpMode(v: WarpIpMode) = MmkvManager.encodeSettings(K_WARP_IP_MODE, v.name)
+    fun warpFragment(): Boolean = bool(K_WARP_FRAG, true)
+    fun setWarpFragment(v: Boolean) = MmkvManager.encodeSettings(K_WARP_FRAG, v)
+    fun warpFragPackets(): String = str(K_WARP_FRAG_PACKETS, "tlshello")
+    fun setWarpFragPackets(v: String) = MmkvManager.encodeSettings(K_WARP_FRAG_PACKETS, v.trim())
+    fun warpFragLength(): String = str(K_WARP_FRAG_LENGTH, "10-20")
+    fun setWarpFragLength(v: String) = MmkvManager.encodeSettings(K_WARP_FRAG_LENGTH, v.trim())
+    fun warpFragInterval(): String = str(K_WARP_FRAG_INTERVAL, "10-20")
+    fun setWarpFragInterval(v: String) = MmkvManager.encodeSettings(K_WARP_FRAG_INTERVAL, v.trim())
+    fun warpFragBatch(): String = str(K_WARP_FRAG_BATCH, "3-6")
+    fun setWarpFragBatch(v: String) = MmkvManager.encodeSettings(K_WARP_FRAG_BATCH, v.trim())
+    fun warpMux(): Boolean = bool(K_WARP_MUX)
+    fun setWarpMux(v: Boolean) = MmkvManager.encodeSettings(K_WARP_MUX, v)
+    fun warpRemark(): String = str(K_WARP_REMARK, SilcoConnect.WARP_REMARKS)
+    fun setWarpRemark(v: String) = MmkvManager.encodeSettings(K_WARP_REMARK, v.trim())
+    /** LAN sharing of the local SOCKS/HTTP proxy (core inbound listen). */
+    fun warpLanSharing(): Boolean =
+        MmkvManager.decodeSettingsBool(AppConfig.PREF_PROXY_SHARING) == true
+    fun setWarpLanSharing(v: Boolean) =
+        MmkvManager.encodeSettings(AppConfig.PREF_PROXY_SHARING, v)
+    /** Masked registration id for display; never the token. */
+    fun warpRegIdMasked(): String {
+        val id = str(K_WARP_REG_ID)
+        return if (id.length <= 8) id else id.take(4) + "…" + id.takeLast(4)
+    }
+    fun warpProfile(): ProfileItem? = MmkvManager.decodeAllServerList()
+        .firstNotNullOfOrNull { g ->
+            MmkvManager.decodeServerConfig(g)?.takeIf { it.remarks == SilcoConnect.WARP_REMARKS }
+        }
+    fun warpReservedMasked(): String {
+        val r = warpProfile()?.reserved.orEmpty()
+        return if (r.isBlank()) "" else r.split(",").joinToString(",") { "••" }
+    }
     fun warpRegistered(): Boolean = str(K_WARP_REG_ID).isNotBlank() ||
         MmkvManager.decodeAllServerList().any {
             val p = MmkvManager.decodeServerConfig(it)
@@ -369,7 +510,8 @@ object SilcoLaneSettings {
         pinnedRegion: String = psiRegion(),
         lastWin: Pair<PsiWildStrategy?, String> = psiWildLastWin(),
         mode: PsiProtocolMode = psiProtocolMode(),
-        cdnTransport: PsiCdnTransport = psiCdnTransport()
+        cdnTransport: PsiCdnTransport = psiCdnTransport(),
+        carriers: Set<PsiCdnTransport> = psiCdnCarriers()
     ): List<PsiWildAttempt> {
         val pin = pinnedRegion.trim().uppercase()
         fun region(sweep: String): String = pin.ifEmpty { sweep }
@@ -378,7 +520,7 @@ object SilcoLaneSettings {
         // diagonal, fragment escalation, bigger pool/workers, widest
         // last) but never leaves the chosen family. A remembered
         // winner from another family is not reused here.
-        val modeProtocols = psiModeProtocols(mode, cdnTransport)
+        val modeProtocols = psiModeProtocols(mode, carriers)
         if (modeProtocols != null) {
             val strategy = when (mode) {
                 PsiProtocolMode.NORMAL -> PsiWildStrategy.NORMAL_FAMILY
@@ -401,7 +543,7 @@ object SilcoLaneSettings {
                     strategy, protocols = modeProtocols, inproxy = inproxy,
                     fragment = index % 2 == 1 || last,
                     aggressiveFragment = index >= 4,
-                    tunnelPool = if (last) 8 else 5,
+                    tunnelPool = 1,
                     workers = when {
                         last -> 200
                         index >= 4 -> 160
@@ -433,45 +575,45 @@ object SilcoLaneSettings {
                 PsiWildStrategy.ALL_INPROXY_FRAGMENT,
                 protocols = direct.orEmpty() + INPROXY_PROTOCOLS,
                 inproxy = true, fragment = true,
-                tunnelPool = 5, workers = 120, timeoutSec = 60,
+                tunnelPool = 1, workers = 120, timeoutSec = 60,
                 region = region(PSI_WILD_REGIONS[0])
             ),
             PsiWildAttempt(
                 PsiWildStrategy.DIRECT_FRAGMENT, protocols = direct,
                 inproxy = false, fragment = true, aggressiveFragment = true,
-                tunnelPool = 5, workers = 120, timeoutSec = 60,
+                tunnelPool = 1, workers = 120, timeoutSec = 60,
                 region = region(PSI_WILD_REGIONS[1])
             ),
             PsiWildAttempt(
                 PsiWildStrategy.QUIC, protocols = PsiTransport.QUIC.protocols,
                 inproxy = false, fragment = false,
-                tunnelPool = 5, workers = 120, timeoutSec = 50,
+                tunnelPool = 1, workers = 120, timeoutSec = 50,
                 region = region(PSI_WILD_REGIONS[2])
             ),
             PsiWildAttempt(
                 PsiWildStrategy.SHADOWSOCKS_CONJURE,
                 protocols = listOf("SHADOWSOCKS-OSSH", "CONJURE-OSSH", "TAPDANCE-OSSH"),
                 inproxy = false, fragment = true, aggressiveFragment = true,
-                tunnelPool = 5, workers = 120, timeoutSec = 50,
+                tunnelPool = 1, workers = 120, timeoutSec = 50,
                 region = region(PSI_WILD_REGIONS[3])
             ),
             PsiWildAttempt(
                 PsiWildStrategy.ALL_INPROXY_FRAGMENT,
                 protocols = direct.orEmpty() + INPROXY_PROTOCOLS,
                 inproxy = true, fragment = true, aggressiveFragment = true,
-                tunnelPool = 5, workers = 160, timeoutSec = 60,
+                tunnelPool = 1, workers = 160, timeoutSec = 60,
                 region = region(PSI_WILD_REGIONS[4])
             ),
             PsiWildAttempt(
                 PsiWildStrategy.DIRECT_FRAGMENT, protocols = direct,
                 inproxy = false, fragment = true,
-                tunnelPool = 5, workers = 120, timeoutSec = 60,
+                tunnelPool = 1, workers = 120, timeoutSec = 60,
                 region = region(PSI_WILD_REGIONS[5])
             ),
             PsiWildAttempt(
                 PsiWildStrategy.QUIC, protocols = PsiTransport.QUIC.protocols,
                 inproxy = false, fragment = true,
-                tunnelPool = 5, workers = 120, timeoutSec = 50,
+                tunnelPool = 1, workers = 120, timeoutSec = 50,
                 region = region(PSI_WILD_REGIONS[6])
             ),
             // Every meek variant + inproxy, late: slowest family.
@@ -480,13 +622,13 @@ object SilcoLaneSettings {
                 protocols = PsiTransport.MEEK_FRONTED.protocols.orEmpty() +
                     PsiTransport.MEEK_UNFRONTED.protocols.orEmpty() + INPROXY_PROTOCOLS,
                 inproxy = true, fragment = true,
-                tunnelPool = 5, workers = 120, timeoutSec = 60,
+                tunnelPool = 1, workers = 120, timeoutSec = 60,
                 region = region(PSI_WILD_REGIONS[7])
             ),
             PsiWildAttempt(
                 PsiWildStrategy.DIRECT_FRAGMENT, protocols = direct,
                 inproxy = false, fragment = true, aggressiveFragment = true,
-                tunnelPool = 5, workers = 160, timeoutSec = 60,
+                tunnelPool = 1, workers = 160, timeoutSec = 60,
                 region = region("")
             ),
             // Last: no protocol limit, tactics choose incl. inproxy,
@@ -494,7 +636,7 @@ object SilcoLaneSettings {
             PsiWildAttempt(
                 PsiWildStrategy.ALL_MAX, protocols = null,
                 inproxy = true, fragment = true, aggressiveFragment = true,
-                tunnelPool = 8, workers = 200, timeoutSec = 90,
+                tunnelPool = 1, workers = 200, timeoutSec = 90,
                 region = region("")
             )
         )
@@ -550,7 +692,7 @@ object SilcoLaneSettings {
         // A pinned MahsaNG protocol mode overrides the transport
         // preset and the inproxy toggle; Wild attempts already carry
         // the same family, so both paths agree.
-        val modeProtocols = psiModeProtocols(psiProtocolMode(), psiCdnTransport())
+        val modeProtocols = psiModeProtocols(psiProtocolMode(), psiCdnCarriers())
         val protocols: List<String>? = when {
             wild != null -> wild.protocols
             modeProtocols != null -> modeProtocols
@@ -625,7 +767,8 @@ object SilcoLaneSettings {
         psiFragMaxWrite(), psiFragMinDelayMs(), psiFragMaxDelayMs(),
         psiSocksPort(), psiHttpPort(), psiTimeoutSec(), psiTunnelPool(),
         psiWorkers(), psiUpstream(), psiProtocolMode().name,
-        psiCdnTransport().name, psiLanSharing()
+        psiCdnTransport().name, psiLanSharing(), psiMode().name,
+        psiCdnCarriers().joinToString(",") { it.name }
     ).joinToString("|")
 
     // ── Chain profiles ───────────────────────────────────────────────────
@@ -671,6 +814,7 @@ object SilcoLaneSettings {
         }
         if (existing != null) {
             MmkvManager.encodeServerConfig(existing, create().apply {
+                systemProfile = true
                 // Keep identity fields of the existing profile.
                 val old = MmkvManager.decodeServerConfig(existing)
                 if (old != null) {
@@ -680,7 +824,7 @@ object SilcoLaneSettings {
             })
             return existing
         }
-        return MmkvManager.encodeServerConfig("", create())
+        return MmkvManager.encodeServerConfig("", create().apply { systemProfile = true })
     }
 
     private fun ensureChainProfile(remarks: String, members: List<String>): String =
@@ -749,8 +893,19 @@ object SilcoLaneSettings {
         }
         p.serverPort = warpPort().toString()
         p.mtu = warpMtu()
-        p.remoteDNS = warpDns().split(",").map{it.trim()}.filter{it.contains(".")}.joinToString(",").ifBlank { "1.1.1.1,1.0.0.1" }
-        p.localAddress = p.localAddress.orEmpty().split(",").map{it.trim()}.filter{it.contains(".")}.joinToString(",")
+        p.systemProfile = true
+        p.keepAlive = warpKeepAlive()
+        p.muxEnabled = warpMux()
+        val wantV6 = warpIpMode() == WarpIpMode.IPV4_IPV6
+        val locals = p.localAddress.orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val hasV6 = locals.any { it.contains(":") }
+        p.localAddress = locals.filter { wantV6 || !it.contains(":") }.joinToString(",")
+        p.allowedIPs = warpAllowedIps().split(",").map { it.trim() }
+            .filter { it.isNotEmpty() && (wantV6 && hasV6 || it != "::/0") }
+            .joinToString(",").ifBlank { "0.0.0.0/0" }
+        p.remoteDNS = warpDns().split(",").map { it.trim() }
+            .filter { it.isNotEmpty() && (wantV6 || !it.contains(":")) }
+            .joinToString(",").ifBlank { "1.1.1.1,1.0.0.1" }
         p.finalMask = if (warpNoise()) warpNoiseMask() else null
         MmkvManager.encodeServerConfig(guid, p)
     }
@@ -782,6 +937,58 @@ object SilcoLaneSettings {
                         .put("settings", JSONObject().put("noise", noise))
                 )
             ).toString()
+    }
+
+    /** MASQUE H2 finalmask fragment (MahsaNG tuning); H3 has no TLS
+     *  hello to fragment, so callers apply this only to H2 candidates. */
+    fun warpFragmentMask(): String = JSONObject()
+        .put("tcp", JSONArray().put(JSONObject()
+            .put("type", "fragment")
+            .put("settings", JSONObject()
+                .put("packets", warpFragPackets().ifBlank { "tlshello" })
+                .put("lengths", JSONArray().put(validRange(warpFragLength(), "10-20", 1, 500)))
+                .put("delays", JSONArray().put(validRange(warpFragInterval(), "10-20", 0, 1000)))
+                .put("maxSplit", validRange(warpFragBatch(), "3-6", 1, 100)))))
+        .toString()
+
+    internal fun validReserved(raw: String): List<Int>? {
+        val parts = raw.split(",").map { it.trim().toIntOrNull() }
+        return if (parts.size == 3 && parts.all { it != null && it in 0..255 } &&
+            !parts.all { it == 0 }) parts.filterNotNull() else null
+    }
+
+    /** Internal WARP setup (MahsaNG): saved keys replace the auto
+     *  identity on the locked WARP profile. Returns false on bad input,
+     *  nothing written. Keys never leave the phone. */
+    fun saveInternalWarp(
+        publicKey: String, privateKey: String, presharedKey: String,
+        localAddress: String, reserved: String
+    ): Boolean {
+        fun key32(v: String) = try {
+            v.isNotBlank() && android.util.Base64.decode(v, android.util.Base64.DEFAULT).size == 32
+        } catch (e: Exception) { false }
+        if (!key32(publicKey.trim()) || !key32(privateKey.trim())) return false
+        if (presharedKey.isNotBlank() && !key32(presharedKey.trim())) return false
+        val res = validReserved(reserved) ?: return false
+        val local = localAddress.trim()
+        if (!local.contains(".") || !local.contains("/")) return false
+        val guid = MmkvManager.decodeAllServerList().firstOrNull {
+            MmkvManager.decodeServerConfig(it)?.remarks == SilcoConnect.WARP_REMARKS
+        }
+        val p = guid?.let { MmkvManager.decodeServerConfig(it) }
+            ?: ProfileItem(configType = EConfigType.WIREGUARD)
+        p.remarks = SilcoConnect.WARP_REMARKS
+        p.systemProfile = true
+        p.publicKey = publicKey.trim()
+        p.secretKey = privateKey.trim()
+        p.preSharedKey = presharedKey.trim().ifBlank { null }
+        p.localAddress = local
+        p.reserved = res.joinToString(",")
+        val id = if (guid != null) {
+            MmkvManager.encodeServerConfig(guid, p); guid
+        } else MmkvManager.encodeServerConfig("", p)
+        applyWarpSettings(id)
+        return true
     }
 
     /**
@@ -828,8 +1035,11 @@ object SilcoLaneSettings {
     /** Deletes the WARP identity; next connect registers a fresh device. */
     fun resetWarpIdentity() {
         MmkvManager.decodeAllServerList()
-            .filter { MmkvManager.decodeServerConfig(it)?.remarks == SilcoConnect.WARP_REMARKS }
-            .forEach { MmkvManager.removeServer(it) }
+            .filter {
+                val r = MmkvManager.decodeServerConfig(it)?.remarks
+                r == SilcoConnect.WARP_REMARKS || r == SilcoConnect.WARP_MASQUE_REMARKS
+            }
+            .forEach { MmkvManager.removeServer(it, force = true) }
         MmkvManager.removeSettings(K_WARP_REG_ID)
         MmkvManager.removeSettings(K_WARP_REG_TOKEN)
         MmkvManager.removeSettings(K_WARP_REG_HOST)

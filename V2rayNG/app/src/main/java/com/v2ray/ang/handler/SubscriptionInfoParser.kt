@@ -40,6 +40,7 @@ object SubscriptionInfoParser {
         supportUrl: String?,
         webPageUrl: String?,
         decodeBase64: (String) -> String = Base64Util::decode,
+        fetchedAt: Long = System.currentTimeMillis(),
     ): SubscriptionUsageInfo? {
         val fields = parseUserInfoFields(userInfo)
         val title = decodeTitle(profileTitle, decodeBase64)
@@ -56,6 +57,11 @@ object SubscriptionInfoParser {
             title = title,
             supportUrl = support,
             webPageUrl = webPage,
+            fetchedAt = fetchedAt,
+            totalProvided = fields?.containsKey("total") == true,
+            expireProvided = fields?.containsKey("expire") == true,
+            uploadProvided = fields?.containsKey("upload") == true,
+            downloadProvided = fields?.containsKey("download") == true,
         )
     }
 

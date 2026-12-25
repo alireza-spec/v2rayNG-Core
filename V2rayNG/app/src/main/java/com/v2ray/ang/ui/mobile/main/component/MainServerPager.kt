@@ -43,6 +43,7 @@ import com.v2ray.ang.ui.mobile.compose.FlagImage
 import com.v2ray.ang.ui.mobile.compose.extractFlag
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -57,10 +58,15 @@ import com.v2ray.ang.R
 import com.v2ray.ang.dto.LocateTarget
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.dto.entities.ServersCache
+import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.moveItem
 import com.v2ray.ang.extension.nullIfBlank
+import com.v2ray.ang.AppConfig
 import com.v2ray.ang.handler.AngConfigManager
+import com.v2ray.ang.handler.ConfigHealthManager
+import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.util.Utils
 import com.v2ray.ang.ui.mobile.compose.ItemDivider
 import com.v2ray.ang.ui.mobile.compose.ReorderableGridItem
 import com.v2ray.ang.ui.mobile.compose.ReorderableListItem
@@ -97,6 +103,8 @@ internal data class ServerGroupUiState(
     val servers: List<ServersCache> = emptyList(),
     val rows: List<ServerRowUiModel> = emptyList(),
     val isFiltered: Boolean = false,
+    val subscription: SubscriptionItem? = null,
+    val usageRefreshing: Boolean = false,
 ) {
     fun canReorder(groupId: String, searchQuery: String): Boolean =
         groupId.isNotEmpty() && searchQuery.isEmpty() && !isFiltered
@@ -106,7 +114,7 @@ internal data class ServerGroupUiState(
         val from = servers.indexOfFirst { it.guid == fromGuid }
         val to = servers.indexOfFirst { it.guid == toGuid }
         if (from == to || from < 0 || to < 0) return null
-        return ServerGroupUiState(
+        return copy(
             servers = servers.toMutableList().apply { moveItem(from, to) },
             rows = rows.toMutableList().apply { moveItem(from, to) }
         )
@@ -192,19 +200,30 @@ fun GroupPagerPage(
         )
     }
 
-    ServerListPage(
-        rows = groupState.rows,
+    Column(modifier = Modifier.fillMaxSize()) {
+        SubscriptionUsageHeader(
+            groupId = groupId,
+            subscription = groupState.subscription,
+            rows = groupState.rows,
+            refreshing = groupState.usageRefreshing,
+            onRefresh = { mainViewModel.refreshSubscriptionUsage(groupId) },
+        )
+        Box(modifier = Modifier.weight(1f)) {
+            ServerListPage(
+                rows = groupState.rows,
         selectedGuid = selectedGuid,
         locateTarget = groupLocateTarget,
         canReorder = canReorder,
         doubleColumnDisplay = doubleColumnDisplay,
         actions = actions,
         onLocateHandled = { groupLocateTarget?.let { mainViewModel.onAction(MainAction.LocateHandled(it)) } },
-        onMoveServer = { from, to ->
-            mainViewModel.onAction(MainAction.MoveServer(groupId, from, to))
-        },
-        contentPadding = contentPadding
-    )
+                onMoveServer = { from, to ->
+                    mainViewModel.onAction(MainAction.MoveServer(groupId, from, to))
+                },
+                contentPadding = contentPadding
+            )
+        }
+    }
 }
 
 @Immutable
@@ -400,7 +419,13 @@ private fun ServerListItem(
     doubleColumnDisplay: Boolean,
     actions: ServerRowActions
 ) {
-    val testResult = if (row.testDelayMillis == 0L) {
+    val isSystem = row.profile.systemProfile == true ||
+        row.profile.remarks in MmkvManager.SYSTEM_REMARKS
+    val isEmergency = !isSystem && MmkvManager.isEmergencyProfile(row.profile)
+    val context = LocalContext.current
+    // System lane rows never show a fake -1ms; real proof ping lives in
+    // the lane status, not in a stored test delay.
+    val testResult = if (isSystem || row.testDelayMillis == 0L) {
         ""
     } else {
         stringResource(R.string.server_test_delay_value, row.testDelayMillis)
@@ -449,7 +474,67 @@ private fun ServerListItem(
                 row.flagCode?.let { FlagImage(it, 20.dp); Spacer(Modifier.width(8.dp)) }
                 val titleStyle = MaterialTheme.typography.bodyLarge
                 Text(row.displayRemarks, Modifier.weight(1f), style = remember(titleStyle) { titleStyle.copy(lineBreak = LineBreak.Paragraph) }, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (doubleColumnDisplay) {
+                if (isSystem) {
+                    // Locked system profile: badge only, no share/edit/delete.
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            painterResource(R.drawable.ic_lock_24dp),
+                            stringResource(R.string.silco_system_profile),
+                            Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            stringResource(R.string.silco_system_profile),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1
+                        )
+                    }
+                } else if (isEmergency) {
+                    // Emergency: locked badge, no share/edit. Monochrome
+                    // Telegram outline beside delete; connect/ping/delete stay.
+                    Icon(
+                        painterResource(R.drawable.ic_lock_24dp),
+                        stringResource(R.string.silco_locked),
+                        Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(2.dp))
+                    Text(
+                        stringResource(R.string.silco_locked),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1
+                    )
+                    if (doubleColumnDisplay) {
+                        IconButton(onClick = { actions.more(row.guid, row.profile) }, Modifier.size(36.dp)) {
+                            Icon(
+                                painterResource(R.drawable.ic_more_vert_24dp),
+                                stringResource(R.string.acc_more),
+                                Modifier.size(24.dp)
+                            )
+                        }
+                    } else {
+                        IconButton(
+                            onClick = { Utils.openUri(context, AppConfig.TG_CHANNEL_URL) },
+                            Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_telegram_24dp),
+                                stringResource(R.string.sub_usage_telegram),
+                                Modifier.size(24.dp)
+                            )
+                        }
+                        IconButton(onClick = { actions.remove(row.guid, row.remarks) }, Modifier.size(36.dp)) {
+                            Icon(
+                                painterResource(R.drawable.ic_delete_24dp),
+                                stringResource(R.string.acc_delete),
+                                Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                } else if (doubleColumnDisplay) {
                     IconButton(onClick = { actions.more(row.guid, row.profile) }, Modifier.size(36.dp)) {
                         Icon(
                             painterResource(R.drawable.ic_more_vert_24dp),
@@ -517,6 +602,49 @@ private fun ServerListItem(
                     testResult,
                     style = MaterialTheme.typography.bodySmall,
                     color = if (row.testDelayMillis < 0L) colorPingRed else colorPing,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            // Config health: only when a real measurement exists.
+            val health = remember(row.guid, row.testDelayMillis) {
+                if (isSystem) null else ConfigHealthManager.recordFor(row.profile)
+            }
+            if (health != null) {
+                val statusText = stringResource(
+                    when (health.status) {
+                        ConfigHealthManager.Status.HEALTHY -> R.string.silco_health_healthy
+                        ConfigHealthManager.Status.WEAK -> R.string.silco_health_weak
+                        ConfigHealthManager.Status.DEAD -> R.string.silco_health_dead
+                    }
+                )
+                val reasonText = when (health.reason) {
+                    ConfigHealthManager.Reason.NONE -> ""
+                    ConfigHealthManager.Reason.NO_ANSWER ->
+                        " · " + stringResource(R.string.silco_health_reason_no_answer)
+                    ConfigHealthManager.Reason.PROOF_FAILED ->
+                        " · " + stringResource(R.string.silco_health_reason_proof)
+                    ConfigHealthManager.Reason.DISCONNECTED ->
+                        " · " + stringResource(R.string.silco_health_reason_disconnected)
+                    ConfigHealthManager.Reason.SPEED_FAILED ->
+                        " · " + stringResource(R.string.silco_health_reason_speed)
+                }
+                val lastText = if (health.lastTestAt > 0) {
+                    " · " + android.text.format.DateFormat.format(
+                        "MM-dd HH:mm", health.lastTestAt
+                    ).toString()
+                } else ""
+                Text(
+                    stringResource(
+                        R.string.silco_health_row, statusText, health.score
+                    ) + reasonText + lastText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = when (health.status) {
+                        ConfigHealthManager.Status.HEALTHY -> colorPing
+                        ConfigHealthManager.Status.WEAK ->
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        ConfigHealthManager.Status.DEAD -> colorPingRed
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

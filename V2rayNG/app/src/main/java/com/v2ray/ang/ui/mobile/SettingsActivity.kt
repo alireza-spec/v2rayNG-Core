@@ -93,6 +93,7 @@ fun SettingsScreen(
     var observatorySettingsExpanded by rememberSaveable { mutableStateOf(false) }
     var advancedSettingsExpanded by rememberSaveable { mutableStateOf(true) }
     var modeSettingsExpanded by rememberSaveable { mutableStateOf(true) }
+    var smartSettingsExpanded by rememberSaveable { mutableStateOf(true) }
 
     var localDns by rememberMmkvBool(AppConfig.PREF_LOCAL_DNS_ENABLED, false)
     var fakeDns by rememberMmkvBool(AppConfig.PREF_FAKE_DNS_ENABLED, false)
@@ -161,6 +162,12 @@ fun SettingsScreen(
     var ipApiUrl by rememberMmkvString(AppConfig.PREF_IP_API_URL, "")
     var autoRemoveInvalidAfterTest by rememberMmkvBool(AppConfig.PREF_AUTO_REMOVE_INVALID_AFTER_TEST, false)
     var autoSortAfterTest by rememberMmkvBool(AppConfig.PREF_AUTO_SORT_AFTER_TEST, AppConfig.DEFAULT_AUTO_SORT_AFTER_TEST)
+    var autoSwitchEnabled by rememberMmkvBool(AppConfig.PREF_AUTO_SWITCH_ENABLED, true)
+    var autoSwitchInterval by rememberMmkvString(AppConfig.PREF_AUTO_SWITCH_INTERVAL, "30")
+    var autoSwitchFailures by rememberMmkvString(AppConfig.PREF_AUTO_SWITCH_FAILURES, "3")
+    var autoSwitchMax by rememberMmkvString(AppConfig.PREF_AUTO_SWITCH_MAX, "5")
+    var configHealthEnabled by rememberMmkvBool(AppConfig.PREF_CONFIG_HEALTH_ENABLED, true)
+    var realSpeedTestEnabled by rememberMmkvBool(AppConfig.PREF_REAL_SPEED_TEST_ENABLED, true)
 
     val isVpn = mode == VPN
     val hevTunEnabled = isVpn && useHevTun
@@ -643,6 +650,54 @@ fun SettingsScreen(
                     summary = stringResource(R.string.summary_pref_auto_sort_after_test),
                     checked = autoSortAfterTest,
                     onCheckedChange = { autoSortAfterTest = it }
+                )
+            }
+
+
+            CollapsiblePreferenceGroupHeader(
+                title = stringResource(R.string.title_smart_settings),
+                expanded = smartSettingsExpanded,
+                onExpandedChange = { smartSettingsExpanded = it }
+            )
+            if (smartSettingsExpanded) {
+                SettingsSwitchItem(
+                    title = stringResource(R.string.title_pref_auto_switch_enabled),
+                    summary = stringResource(R.string.summary_pref_auto_switch_enabled),
+                    checked = autoSwitchEnabled,
+                    onCheckedChange = { autoSwitchEnabled = it }
+                )
+                SettingsEditItem(
+                    title = stringResource(R.string.title_pref_auto_switch_interval),
+                    value = autoSwitchInterval,
+                    enabled = autoSwitchEnabled,
+                    keyboardNumber = true,
+                    onValueChanged = { autoSwitchInterval = it }
+                )
+                SettingsEditItem(
+                    title = stringResource(R.string.title_pref_auto_switch_failures),
+                    value = autoSwitchFailures,
+                    enabled = autoSwitchEnabled,
+                    keyboardNumber = true,
+                    onValueChanged = { autoSwitchFailures = it }
+                )
+                SettingsEditItem(
+                    title = stringResource(R.string.title_pref_auto_switch_max),
+                    value = autoSwitchMax,
+                    enabled = autoSwitchEnabled,
+                    keyboardNumber = true,
+                    onValueChanged = { autoSwitchMax = it }
+                )
+                SettingsSwitchItem(
+                    title = stringResource(R.string.title_pref_config_health_enabled),
+                    summary = stringResource(R.string.summary_pref_config_health_enabled),
+                    checked = configHealthEnabled,
+                    onCheckedChange = { configHealthEnabled = it }
+                )
+                SettingsSwitchItem(
+                    title = stringResource(R.string.title_pref_real_speed_test_enabled),
+                    summary = stringResource(R.string.summary_pref_real_speed_test_enabled),
+                    checked = realSpeedTestEnabled,
+                    onCheckedChange = { realSpeedTestEnabled = it }
                 )
             }
 

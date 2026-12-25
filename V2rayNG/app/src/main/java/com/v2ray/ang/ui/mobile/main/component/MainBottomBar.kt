@@ -209,6 +209,7 @@ fun MainBottomBar(
                                 when (connectMode) {
                                     SilcoConnect.Mode.PSIPHON -> R.drawable.ic_psiphon_logo
                                     SilcoConnect.Mode.WARP -> R.drawable.ic_warp_logo
+                                    SilcoConnect.Mode.SMART -> R.drawable.ic_smart_bolt
                                     SilcoConnect.Mode.DEFAULT -> R.drawable.ic_silco_s
                                 }
                             ),
@@ -221,6 +222,7 @@ fun MainBottomBar(
                                         // WARP cloud sit inside the round button.
                                         SilcoConnect.Mode.PSIPHON -> DpSize(27.dp, 27.dp)
                                         SilcoConnect.Mode.WARP -> DpSize(30.dp, 30.dp)
+                                        SilcoConnect.Mode.SMART -> DpSize(28.dp, 28.dp)
                                         // Logo bounding-box aspect (203x191).
                                         SilcoConnect.Mode.DEFAULT -> DpSize(31.dp, 29.2.dp)
                                     }

@@ -2,6 +2,9 @@ package com.v2ray.ang.core
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
+import com.v2ray.ang.dto.entities.ProfileItem
+import com.v2ray.ang.enums.EConfigType
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
 
 class SilcoLaneSettingsTest {
@@ -29,14 +32,83 @@ class SilcoLaneSettingsTest {
         assertEquals(primary, candidates.first())
         assertEquals(lastGood, candidates[1])
         assertEquals(candidates.distinct(), candidates)
-        assertTrue(candidates.size in 8..16)
+        assertTrue(candidates.size in 8..20)
         // Other published ports, endpoint IPs, MTU and DNS variants all appear.
         assertTrue(candidates.any { it.port == 4500 })
         assertTrue(candidates.any { it.host == "188.114.96.1" })
         assertTrue(candidates.any { it.mtu == 1024 })
         assertTrue(candidates.any { it.dns.startsWith("9.9.9.9") })
+        // Survivable ports + noise variant the phone log never reached.
+        assertTrue(candidates.any { it.port == 4443 })
+        assertTrue(candidates.any { it.port == 8443 })
+        assertTrue(candidates.any { it.port == 8095 })
+        assertTrue(candidates.any { it.noise })
         assertEquals(lastGood, SilcoConnect.WarpCandidate.parse(lastGood.serialize()))
+        // Old 4-field serialization still parses (noise off).
+        assertEquals(
+            SilcoConnect.WarpCandidate("162.159.193.1", 500, 1180, "8.8.8.8,8.8.4.4"),
+            SilcoConnect.WarpCandidate.parse("162.159.193.1|500|1180|8.8.8.8,8.8.4.4")
+        )
         assertEquals(null, SilcoConnect.WarpCandidate.parse("junk"))
+    }
+
+    @Test
+    fun masqueCandidatesCoverH3H2FragmentAltPorts() {
+        val candidates = SilcoConnect.masqueCandidates("162.159.198.1")
+        assertEquals(candidates.distinct(), candidates)
+        // Auto: H2/TCP 443 first (UDP-filter proof), fragment next, H3 later.
+        assertTrue(!candidates[0].h3 && candidates[0].host == "162.159.198.2" && candidates[0].port == 443)
+        assertTrue(candidates[1].fragment)
+        assertTrue(candidates.any { it.h3 && it.host == "162.159.198.1" })
+        assertTrue(candidates.any { it.fragment })
+        assertTrue(candidates.any { it.sni.startsWith("zt-masque") })
+        assertTrue(candidates.any { !it.h3 && it.port == 8443 })
+        // Blank/garbage registered host falls back to the known H3 edge.
+        assertTrue(SilcoConnect.masqueCandidates("").any { it.h3 && it.host == "162.159.198.1" })
+        // Pinned modes stay pinned; custom clean IP first; fragment off honored.
+        val h2 = SilcoConnect.masqueCandidates(
+            "162.159.198.1", SilcoLaneSettings.WarpMasqueMode.H2,
+            customHost = "162.159.198.10", fragment = false
+        )
+        assertTrue(h2.none { it.h3 } && h2.none { it.fragment })
+        assertEquals("162.159.198.10", h2.first().host)
+        val h3 = SilcoConnect.masqueCandidates(
+            "162.159.198.1", SilcoLaneSettings.WarpMasqueMode.H3
+        )
+        assertTrue(h3.all { it.h3 } && h3.first().host == "162.159.198.1")
+    }
+
+    @Test
+    fun warpReservedValidation() {
+        assertEquals(listOf(1, 2, 3), SilcoLaneSettings.validReserved("1,2,3"))
+        assertEquals(null, SilcoLaneSettings.validReserved("0,0,0"))
+        assertEquals(null, SilcoLaneSettings.validReserved("1,2"))
+        assertEquals(null, SilcoLaneSettings.validReserved("1,2,999"))
+        assertEquals(null, SilcoLaneSettings.validReserved("junk"))
+    }
+
+    @Test
+    fun plainVlessPublicIpSkippedBeforeCore() {
+        fun vless(server: String, security: String? = null, method: String? = "none") =
+            ProfileItem(configType = EConfigType.VLESS).apply {
+                this.server = server; this.security = security; this.method = method
+            }
+        // The red-error case: plain VLESS to a public IP.
+        assertFalse(SilcoConnect.isConnectableProfile(vless("203.0.113.7")))
+        assertFalse(SilcoConnect.isConnectableProfile(vless("8.8.8.8", security = "none")))
+        // TLS/REALITY, VLESS encryption, domain and private IP stay.
+        assertTrue(SilcoConnect.isConnectableProfile(vless("203.0.113.7", security = "tls")))
+        assertTrue(SilcoConnect.isConnectableProfile(vless("203.0.113.7", security = "reality")))
+        assertTrue(SilcoConnect.isConnectableProfile(vless("203.0.113.7", method = "mlkem768x25519plus")))
+        assertTrue(SilcoConnect.isConnectableProfile(vless("example.com")))
+        assertTrue(SilcoConnect.isConnectableProfile(vless("192.168.1.5")))
+        assertTrue(SilcoConnect.isConnectableProfile(vless("10.0.0.2")))
+        // Other protocols untouched.
+        assertTrue(
+            SilcoConnect.isConnectableProfile(
+                ProfileItem(configType = EConfigType.SHADOWSOCKS).apply { server = "203.0.113.7" }
+            )
+        )
     }
 
     @Test
@@ -73,6 +145,9 @@ class SilcoLaneSettingsTest {
         assertTrue(attempts.count { it.fragment } >= 6)
         assertTrue(attempts.any { it.aggressiveFragment })
         assertTrue(attempts.all { it.timeoutSec in 45..90 })
+        // One established tunnel: pool >1 kept establishing extra
+        // tunnels and churned candidates after connecting (v1.0.4).
+        assertTrue(attempts.drop(1).all { it.tunnelPool == 1 })
         assertTrue(attempts.last().workers > attempts.first().workers)
     }
 
@@ -172,7 +247,8 @@ class SilcoLaneSettingsTest {
             val attempts = SilcoLaneSettings.psiWildAttempts(
                 userTimeoutSec = 120, userPool = 3, userWorkers = 60,
                 pinnedRegion = "", lastWin = null to "", mode = mode,
-                cdnTransport = SilcoLaneSettings.PsiCdnTransport.QUIC
+                cdnTransport = SilcoLaneSettings.PsiCdnTransport.QUIC,
+                carriers = setOf(SilcoLaneSettings.PsiCdnTransport.QUIC)
             )
             val family = SilcoLaneSettings.psiModeProtocols(
                 mode, SilcoLaneSettings.PsiCdnTransport.QUIC
@@ -204,6 +280,28 @@ class SilcoLaneSettingsTest {
         assertEquals(
             SilcoLaneSettings.PsiWildStrategy.USER_SETTINGS,
             crossWin.first().strategy
+        )
+    }
+
+    @Test
+    fun cdnCarriersMultiSelect() {
+        assertEquals(
+            listOf("FRONTED-MEEK-OSSH", "FRONTED-MEEK-QUIC-OSSH"),
+            SilcoLaneSettings.psiCarrierProtocols(
+                setOf(
+                    SilcoLaneSettings.PsiCdnTransport.TLS,
+                    SilcoLaneSettings.PsiCdnTransport.QUIC
+                )
+            )
+        )
+        // Empty selection falls back to all carriers, never none.
+        assertEquals(3, SilcoLaneSettings.psiCarrierProtocols(emptySet()).size)
+        assertEquals(
+            listOf("FRONTED-MEEK-HTTP-OSSH"),
+            SilcoLaneSettings.psiModeProtocols(
+                SilcoLaneSettings.PsiProtocolMode.CDN_FRONTING,
+                setOf(SilcoLaneSettings.PsiCdnTransport.HTTP)
+            )
         )
     }
 

@@ -15,5 +15,20 @@ data class SubscriptionItem(
     var userAgent: String? = null,
     var requestHeaders: String? = null,
     var usageInfo: SubscriptionUsageInfo? = null,
-)
+    /** Last proven-traffic connection using a config of this subscription
+     *  (epoch millis); 0 = never recorded, shown nowhere. */
+    var lastConnectedAt: Long = 0,
+    /** Remarks of the config that last proved traffic; null = unknown. */
+    var lastConnectedConfig: String? = null,
+    /** GUID of that config (identity, survives renames). */
+    var lastConnectedGuid: String? = null,
+) {
+    /** Records a real, traffic-proven connection. Never called on core-up alone. */
+    fun recordProvenConnection(guid: String, configRemarks: String, atMillis: Long) {
+        if (guid.isBlank() || atMillis <= 0) return
+        lastConnectedAt = atMillis
+        lastConnectedConfig = configRemarks.ifBlank { null }
+        lastConnectedGuid = guid
+    }
+}
 

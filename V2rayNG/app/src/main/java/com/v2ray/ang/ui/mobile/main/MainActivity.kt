@@ -109,6 +109,11 @@ open class MainActivity : HelperBaseComponentActivity() {
                     SilcoConnect.Lane.PSIPHON.name -> connectPsiphon()
                     SilcoConnect.Lane.WARP.name -> connectWarp()
                 }
+                when (result.data?.getStringExtra(SilcoExtrasActivity.EXTRA_CONNECT_TOOL)) {
+                    "auto", "last" -> startConnectTool(
+                        result.data?.getStringExtra(SilcoExtrasActivity.EXTRA_CONNECT_TOOL)!!
+                    )
+                }
             }
         }
 
@@ -160,6 +165,7 @@ open class MainActivity : HelperBaseComponentActivity() {
             MainAction.ToggleService -> handleFabAction()
             MainAction.ConnectPsiphon -> connectPsiphon()
             MainAction.ConnectWarp -> connectWarp()
+            MainAction.ConnectSmart -> connectSmart()
             MainAction.DisconnectSilco -> handleFabAction()
             MainAction.TestCurrentServer -> handleLayoutTestClick()
             MainAction.ImportQRcode -> qrScanner.launch(Unit)
@@ -225,9 +231,16 @@ open class MainActivity : HelperBaseComponentActivity() {
             when (silco.lane) {
                 SilcoConnect.Lane.PSIPHON -> SilcoConnect.disconnectPsiphon(this)
                 SilcoConnect.Lane.WARP -> SilcoConnect.disconnectWarp(this)
-                SilcoConnect.Lane.NONE -> LauncherManager.stopService(this)
+                SilcoConnect.Lane.SMART -> SilcoConnect.disconnectSmart(this)
+                SilcoConnect.Lane.NONE -> {
+                    // One-tap/Reconnect cancel: stop core, clear claim.
+                    LauncherManager.stopService(this)
+                    SilcoConnect.clear()
+                }
             }
         } else if (mainViewModel.uiState.value.isRunning) {
+            // Manual disconnect: auto-switch monitor must not revive it.
+            SilcoConnect.stopAutoSwitchMonitor()
             LauncherManager.stopService(this)
         } else {
             requestServiceStart()
@@ -237,6 +250,45 @@ open class MainActivity : HelperBaseComponentActivity() {
     private fun connectPsiphon() = startSilcoConnect(SilcoConnect.Lane.PSIPHON)
 
     private fun connectWarp() = startSilcoConnect(SilcoConnect.Lane.WARP)
+
+    /** Smart Connection on the shared single connect job; FAB cancels. */
+    private fun connectSmart() {
+        val active = silcoConnectJob?.takeIf { it.isActive }
+        if (active != null) {
+            if (active.isCancelled) {
+                lifecycleScope.launch { active.join(); connectSmart() }
+            }
+            return
+        }
+        val status = SilcoConnect.status.value
+        if (status.connected && status.lane == SilcoConnect.Lane.SMART) {
+            SilcoConnect.setMode(SilcoConnect.Mode.SMART); return
+        }
+        if (status.lane != SilcoConnect.Lane.NONE) {
+            when (status.lane) {
+                SilcoConnect.Lane.PSIPHON -> SilcoConnect.disconnectPsiphon(this)
+                SilcoConnect.Lane.WARP -> SilcoConnect.disconnectWarp(this)
+                SilcoConnect.Lane.SMART -> SilcoConnect.disconnectSmart(this)
+                SilcoConnect.Lane.NONE -> Unit
+            }
+        }
+        SilcoConnect.beginConnecting(this, SilcoConnect.Lane.SMART)
+        silcoConnectJob = lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    SilcoConnect.connectSmart(
+                        this@MainActivity, { requestServiceStart() }
+                    ) { guid -> mainViewModel.locateServer(guid) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                LogUtil.e(AppConfig.TAG, "MainActivity: Smart connect failed", e)
+                SilcoConnect.clear()
+            }
+            mainViewModel.onAction(MainAction.RefreshGroups)
+        }
+    }
 
     /**
      * Starts a Psiphon/WARP attempt on the main screen. Mode + Connecting
@@ -276,6 +328,7 @@ open class MainActivity : HelperBaseComponentActivity() {
             when (status.lane) {
                 SilcoConnect.Lane.PSIPHON -> SilcoConnect.disconnectPsiphon(this)
                 SilcoConnect.Lane.WARP -> SilcoConnect.disconnectWarp(this)
+                SilcoConnect.Lane.SMART -> SilcoConnect.disconnectSmart(this)
                 SilcoConnect.Lane.NONE -> Unit
             }
         }
@@ -289,6 +342,7 @@ open class MainActivity : HelperBaseComponentActivity() {
                             SilcoConnect.connectPsiphon(this@MainActivity) { requestServiceStart() }
                         SilcoConnect.Lane.WARP ->
                             SilcoConnect.connectWarp(this@MainActivity) { requestServiceStart() }
+                        SilcoConnect.Lane.SMART -> connectSmart()
                         SilcoConnect.Lane.NONE -> Unit
                     }
                 }
@@ -297,6 +351,55 @@ open class MainActivity : HelperBaseComponentActivity() {
                 throw e
             } catch (e: Throwable) {
                 LogUtil.e(AppConfig.TAG, "MainActivity: $lane connect failed", e)
+                SilcoConnect.clear()
+            }
+            mainViewModel.onAction(MainAction.RefreshGroups)
+        }
+    }
+
+    /**
+     * One-tap/Reconnect on main, sharing the single connect job with the
+     * Psiphon/WARP lanes so nothing runs concurrently. Each candidate
+     * navigates to its subscription tab and is shown selected; the
+     * bottom bar carries live status and the FAB cancels.
+     */
+    private fun startConnectTool(tool: String) {
+        val active = silcoConnectJob?.takeIf { it.isActive }
+        if (active != null) {
+            if (active.isCancelled) {
+                lifecycleScope.launch { active.join(); startConnectTool(tool) }
+            }
+            return
+        }
+        val status = SilcoConnect.status.value
+        if (status.lane != SilcoConnect.Lane.NONE) {
+            when (status.lane) {
+                SilcoConnect.Lane.PSIPHON -> SilcoConnect.disconnectPsiphon(this)
+                SilcoConnect.Lane.WARP -> SilcoConnect.disconnectWarp(this)
+                SilcoConnect.Lane.SMART -> SilcoConnect.disconnectSmart(this)
+                SilcoConnect.Lane.NONE -> Unit
+            }
+        }
+        silcoConnectJob = lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val onCandidate: (String) -> Unit = { guid ->
+                        mainViewModel.locateServer(guid)
+                    }
+                    if (tool == "auto") {
+                        SilcoConnect.oneTapAutoConnect(
+                            this@MainActivity, { requestServiceStart() }, onCandidate
+                        )
+                    } else {
+                        SilcoConnect.reconnectLast(
+                            this@MainActivity, { requestServiceStart() }, onCandidate
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                LogUtil.e(AppConfig.TAG, "MainActivity: connect tool $tool failed", e)
                 SilcoConnect.clear()
             }
             mainViewModel.onAction(MainAction.RefreshGroups)
@@ -371,6 +474,16 @@ open class MainActivity : HelperBaseComponentActivity() {
     }
 
     private fun editServer(guid: String, profile: ProfileItem) {
+        if (MmkvManager.isEmergencyProfile(profile)) {
+            android.widget.Toast.makeText(
+                this, R.string.silco_emergency_locked, android.widget.Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        if (MmkvManager.isSystemProfile(guid)) {
+            openSystemLaneSettings(profile.remarks)
+            return
+        }
         val activityClass = when (profile.configType) {
             EConfigType.CUSTOM, EConfigType.CUSTOM_OUTBOUND -> ServerCustomConfigActivity::class.java
             EConfigType.POLICYGROUP -> ServerGroupActivity::class.java
@@ -395,7 +508,29 @@ open class MainActivity : HelperBaseComponentActivity() {
         profileEditorLauncher.launch(intent)
     }
 
+    /** System lane rows route to their settings/connect page instead of
+     *  selecting the raw internal profile (which would bypass the lane
+     *  proof gate and, for Psiphon, dial a dead local SOCKS). */
+    private fun openSystemLaneSettings(remarks: String) {
+        val warp = remarks.contains("WARP")
+        SilcoConnect.setMode(
+            if (warp) SilcoConnect.Mode.WARP else SilcoConnect.Mode.PSIPHON
+        )
+        startActivity(
+            Intent(this, SilcoExtrasActivity::class.java).putExtra(
+                SilcoExtrasActivity.EXTRA_SECTION,
+                if (warp) SilcoExtrasActivity.SECTION_WARP
+                else SilcoExtrasActivity.SECTION_PSIPHON
+            )
+        )
+    }
+
     private fun setSelectServer(guid: String) {
+        if (MmkvManager.isSystemProfile(guid)) {
+            val remarks = MmkvManager.decodeServerConfig(guid)?.remarks.orEmpty()
+            openSystemLaneSettings(remarks)
+            return
+        }
         val selected = mainViewModel.uiState.value.selectedGuid
         if (guid != selected) {
             mainViewModel.updateSelectedGuid(guid)

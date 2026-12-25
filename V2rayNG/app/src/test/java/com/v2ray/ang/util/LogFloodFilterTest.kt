@@ -148,4 +148,24 @@ class LogFloodFilterTest {
         assertEquals(42, parsed?.repeatCount)
         assertEquals("core: heartbeat ok", parsed?.message)
     }
+
+    @Test
+    fun psiphonCandidateSpamIsSummarizedButConnectedKept() {
+        assertEquals(
+            LogLineKind.ACCESS,
+            classifyLogLine("Psiphon: {\"noticeType\": \"ConnectingServer\", \"data\": {}}")
+        )
+        assertEquals(
+            LogLineKind.ACCESS,
+            classifyLogLine("Psiphon: Memory: {\"alloc\": 123}")
+        )
+        assertEquals(
+            LogLineKind.ACCESS,
+            classifyLogLine("Psiphon: failed to connect to server candidate 42")
+        )
+        assertTrue(
+            classifyLogLine("Psiphon connected, exit United States, ping 604ms") !=
+                LogLineKind.ACCESS
+        )
+    }
 }

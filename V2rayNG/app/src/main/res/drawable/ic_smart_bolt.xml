@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Smart Connection lightning bolt: bold monochrome outline bolt with a
+     small inner spark cut, same 24dp optical box/weight as the other
+     SilcoNG mode icons. Tint at the call site. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M58,4 L20,56 L44,56 L36,96 L80,40 L54,40 Z"/>
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="@android:color/white"
+        android:strokeWidth="4"
+        android:strokeLineJoin="round"
+        android:pathData="M58,4 L20,56 L44,56 L36,96 L80,40 L54,40 Z"/>
+</vector>

@@ -124,6 +124,9 @@ class SubscriptionsViewModel private constructor(application: Application, loadI
     }
 
     internal fun shareQRCode(url: String) {
+        if (MmkvManager.isShareLockedSubscriptionUrl(url)) {
+            toastError(R.string.silco_emergency_locked); return
+        }
         dismissQRCode()
         qrCodeJob = viewModelScope.launch {
             val bitmap = withContext(Dispatchers.Default) { QRCodeDecoder.createQRCode(url) }
@@ -133,6 +136,9 @@ class SubscriptionsViewModel private constructor(application: Application, loadI
     }
 
     fun shareClipboard(url: String) {
+        if (MmkvManager.isShareLockedSubscriptionUrl(url)) {
+            toastError(R.string.silco_emergency_locked); return
+        }
         Utils.setClipboard(app, url)
         toastSuccess(R.string.toast_success)
     }

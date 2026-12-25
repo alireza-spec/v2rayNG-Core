@@ -187,6 +187,7 @@ fun SubSettingScreen(
                         scope = this,
                         isDragging = isDragging
                     ) {
+                        val isEmergencySub = MmkvManager.isEmergencySubscription(subCache.subscription)
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -208,7 +209,8 @@ fun SubSettingScreen(
                                     if (subCache.subscription.url.isNotEmpty()) {
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
-                                            text = subCache.subscription.url,
+                                            text = if (isEmergencySub) stringResource(R.string.silco_locked)
+                                                else subCache.subscription.url,
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 2,
@@ -229,7 +231,7 @@ fun SubSettingScreen(
                                                     contentDescription = stringResource(R.string.title_sub_update)
                                                 )
                                             }
-                                            IconButton(onClick = {
+                                            if (!isEmergencySub) IconButton(onClick = {
                                                 shareTarget = Pair(subCache.guid, subCache.subscription.url)
                                             }) {
                                                 Icon(
@@ -238,7 +240,14 @@ fun SubSettingScreen(
                                                 )
                                             }
                                         }
-                                        IconButton(onClick = { onEditSub(subCache.guid) }) {
+                                        if (isEmergencySub) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.ic_lock_24dp),
+                                                contentDescription = stringResource(R.string.silco_locked),
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(12.dp)
+                                            )
+                                        } else IconButton(onClick = { onEditSub(subCache.guid) }) {
                                             Icon(
                                                 painter = painterResource(R.drawable.ic_edit_24dp),
                                                 contentDescription = stringResource(R.string.acc_edit)
@@ -282,7 +291,7 @@ fun SubSettingScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 val usageInfo = subCache.subscription.usageInfo
-                                if (usageInfo != null) {
+                                if (usageInfo != null && usageInfo.hasVolume && usageInfo.usedKnown) {
                                     val totalText = if (usageInfo.total > 0L) {
                                         usageInfo.total.toTrafficString()
                                     } else {

@@ -92,6 +92,12 @@ object AppConfig {
     const val PREF_AUTO_SORT_AFTER_TEST = "pref_auto_sort_after_test"
     const val DEFAULT_AUTO_SORT_AFTER_TEST = true
     const val PREF_REAL_PING_CONCURRENCY = "pref_real_ping_concurrency"
+    const val PREF_AUTO_SWITCH_ENABLED = "pref_auto_switch_enabled"
+    const val PREF_AUTO_SWITCH_INTERVAL = "pref_auto_switch_interval"
+    const val PREF_AUTO_SWITCH_FAILURES = "pref_auto_switch_failures"
+    const val PREF_AUTO_SWITCH_MAX = "pref_auto_switch_max"
+    const val PREF_CONFIG_HEALTH_ENABLED = "pref_config_health_enabled"
+    const val PREF_REAL_SPEED_TEST_ENABLED = "pref_real_speed_test_enabled"
 
     /** Cache keys. */
     const val CACHE_SUBSCRIPTION_ID = "cache_subscription_id"

@@ -66,7 +66,11 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -486,14 +490,20 @@ class MainViewModel(
             is MainAction.ImportBatchConfig -> importBatchConfig(action.configText)
             MainAction.ImportClipboard -> importClipboardAsync()
             is MainAction.ShareClipboard -> {
-                AngConfigManager.share2Clipboard(app, action.guid)
+                if (MmkvManager.isShareLockedProfile(action.guid)) {
+                    toast(R.string.silco_emergency_locked)
+                } else {
+                    AngConfigManager.share2Clipboard(app, action.guid)
+                }
             }
 
             is MainAction.ShareFullContent -> shareFullContentAsync(action.guid)
             is MainAction.LocateHandled -> consumeLocateTarget(action.target)
             is MainAction.MoveServer -> moveServer(action)
             is MainAction.ShareQRCode -> {
-                val bitmap = share2QRCode(action.guid)
+                val bitmap = if (MmkvManager.isShareLockedProfile(action.guid)) {
+                    toast(R.string.silco_emergency_locked); null
+                } else share2QRCode(action.guid)
                 _uiState.update { it.copy(shareQRCodeBitmap = bitmap) }
             }
 
@@ -504,6 +514,7 @@ class MainViewModel(
             MainAction.Exit,
             MainAction.ConnectPsiphon,
             MainAction.ConnectWarp,
+            MainAction.ConnectSmart,
             MainAction.DisconnectSilco,
             MainAction.ImportSubscriptionLinks,
             MainAction.ToggleService,
@@ -593,11 +604,72 @@ class MainViewModel(
     private fun updateGroupUi(groupId: String, servers: List<ServersCache>) {
         val keyword = uiState.value.searchQuery.trim()
         val filteredServers = applyKeywordFilter(servers, keyword)
+        val previous = mutableServerGroupState(groupId).value
         mutableServerGroupState(groupId).value = ServerGroupUiState(
             servers = filteredServers,
             rows = buildServerRows(groupId, filteredServers),
-            isFiltered = keyword.isNotEmpty()
+            isFiltered = keyword.isNotEmpty(),
+            subscription = if (groupId.isEmpty()) null else decodeSubscription(groupId),
+            usageRefreshing = previous.usageRefreshing,
         )
+    }
+
+    // ---------- Subscription usage (header values only) ----------
+    private val usageRefreshJobs = ConcurrentHashMap<String, Job>()
+    private var lastUsageAutoRefreshAt = 0L
+
+    /**
+     * Refreshes usage/expiry for every real subscription (Emergency and
+     * URL-less groups excluded). Called on app entry; throttled so rotation
+     * or quick re-entry does not hammer panels. Never disconnects the VPN,
+     * never touches configs or pings.
+     */
+    fun refreshAllSubscriptionUsageOnEntry() {
+        val now = System.currentTimeMillis()
+        if (now - lastUsageAutoRefreshAt < 60_000L) return
+        lastUsageAutoRefreshAt = now
+        viewModelScope.launch(ioDispatcher) {
+            val targets = getSubscriptions().filter { cache ->
+                cache.subscription.url.isNotEmpty() &&
+                    cache.subscription.remarks != com.v2ray.ang.core.SilcoConnect.EMERGENCY_NAME &&
+                    (cache.subscription.usageInfo?.fetchedAt ?: 0L) < now - 5 * 60_000L
+            }
+            val gate = Semaphore(4)
+            targets.map { cache ->
+                async { gate.withPermit { refreshSubscriptionUsageNow(cache.guid) } }
+            }.awaitAll()
+        }
+    }
+
+    /** Manual refresh from the header / info panel. */
+    fun refreshSubscriptionUsage(groupId: String) {
+        if (groupId.isEmpty()) return
+        viewModelScope.launch(ioDispatcher) { refreshSubscriptionUsageNow(groupId) }
+    }
+
+    private suspend fun refreshSubscriptionUsageNow(groupId: String) {
+        val existing = usageRefreshJobs[groupId]
+        if (existing != null && existing.isActive) return
+        val job = viewModelScope.launch(ioDispatcher) {
+            val flow = mutableServerGroupState(groupId)
+            flow.update { it.copy(usageRefreshing = true) }
+            try {
+                val cache = getSubscriptions().firstOrNull { it.guid == groupId } ?: return@launch
+                if (cache.subscription.url.isEmpty() ||
+                    cache.subscription.remarks == com.v2ray.ang.core.SilcoConnect.EMERGENCY_NAME
+                ) return@launch
+                AngConfigManager.refreshSubscriptionUsage(cache)
+            } finally {
+                flow.update {
+                    it.copy(
+                        usageRefreshing = false,
+                        subscription = decodeSubscription(groupId) ?: it.subscription,
+                    )
+                }
+            }
+        }
+        usageRefreshJobs[groupId] = job
+        job.join()
     }
 
     private fun buildServerRows(groupId: String, servers: List<ServersCache>): List<ServerRowUiModel> {
@@ -754,6 +826,9 @@ class MainViewModel(
     }
 
     private fun shareFullContentAsync(guid: String) {
+        if (MmkvManager.isShareLockedProfile(guid)) {
+            toast(R.string.silco_emergency_locked); return
+        }
         launchLoading {
             val result = withContext(ioDispatcher) {
                 AngConfigManager.shareFullContent2Clipboard(app, guid)
@@ -861,6 +936,7 @@ class MainViewModel(
                     val duplicates = ArrayList<String>()
                     currentServers().forEach { server ->
                         val profile = server.profile
+                        if (MmkvManager.isSystemProfile(server.guid)) return@forEach
                         if (!profile.configType.isComplexType()) {
                             val identity = profile.duplicateIdentity()
                             if (!seen.add(identity)) duplicates += server.guid
@@ -1138,6 +1214,10 @@ class MainViewModel(
     }
 
     fun removeServerAndRefresh(guid: String) {
+        if (MmkvManager.isSystemProfile(guid)) {
+            toast(R.string.silco_system_locked)
+            return
+        }
         if (guid == uiState.value.selectedGuid) {
             toast(R.string.toast_action_not_allowed)
             return
@@ -1302,8 +1382,14 @@ class MainViewModel(
     }
 
     fun triggerLocateSelectedServer() {
+        val selected = getSelectServer() ?: return
+        locateServer(selected)
+    }
+
+    /** Navigate to [guid]'s subscription tab and scroll it into view. */
+    fun locateServer(guid: String) {
         viewModelScope.launch(ioDispatcher) {
-            val selected = getSelectServer() ?: return@launch
+            val selected = guid
             val profile = decodeServerConfig(selected) ?: return@launch
             val groupId = locateProfileGroupId(profile.subscriptionId, uiState.value.groups) ?: return@launch
             updateGroupUi(groupId, loadGroup(groupId))

@@ -94,7 +94,7 @@ fun MainTopBar(
                 val modesDescription = stringResource(R.string.silco_modes_title)
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(width = 56.dp, height = 48.dp)
                         .clip(CircleShape)
                         .clickable(role = Role.Button, onClick = onModesClick)
                         .semantics {
@@ -116,17 +116,18 @@ fun MainTopBar(
                     val modeLabel = when (connectMode) {
                         SilcoConnect.Mode.PSIPHON -> stringResource(R.string.silco_mode_label_psiphon)
                         SilcoConnect.Mode.WARP -> stringResource(R.string.silco_mode_label_warp)
+                        SilcoConnect.Mode.SMART -> stringResource(R.string.silco_mode_label_smart)
                         SilcoConnect.Mode.DEFAULT -> null
                     }
                     if (modeLabel != null) {
                         Text(
                             text = modeLabel,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 9.sp,
-                            lineHeight = 11.sp,
+                            fontSize = 8.sp,
+                            lineHeight = 10.sp,
                             maxLines = 1,
                             softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
+                            overflow = TextOverflow.Clip,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)

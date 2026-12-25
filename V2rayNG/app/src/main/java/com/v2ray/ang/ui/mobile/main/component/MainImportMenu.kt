@@ -7,6 +7,7 @@ import com.v2ray.ang.R
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.isComplexType
+import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.ui.mobile.compose.AppDropdownMenuItems
 import com.v2ray.ang.ui.mobile.compose.SelectListDialog
 import com.v2ray.ang.ui.mobile.main.MainAction
@@ -58,8 +59,13 @@ internal enum class ServerMenuAction(
 internal fun serverMenuActions(
     isComplexProfile: Boolean,
     includeManagementActions: Boolean,
+    shareLocked: Boolean = false,
 ): List<ServerMenuAction> = ServerMenuAction.entries.filter { action ->
-    (includeManagementActions || action.isShareAction) && (!isComplexProfile || action.supportsComplexProfiles)
+    (includeManagementActions || action.isShareAction) &&
+        (!isComplexProfile || action.supportsComplexProfiles) &&
+        // Emergency/system: no share, no edit (edit would expose copyable
+        // credentials); delete remains.
+        (!shareLocked || action == ServerMenuAction.Delete)
 }
 
 @Composable
@@ -88,6 +94,7 @@ fun ShareMethodDialog(
     val menuActions = serverMenuActions(
         isComplexProfile = profile.configType.isComplexType(),
         includeManagementActions = more,
+        shareLocked = MmkvManager.isShareLockedProfile(profile),
     )
     SelectListDialog(
         options = menuActions,

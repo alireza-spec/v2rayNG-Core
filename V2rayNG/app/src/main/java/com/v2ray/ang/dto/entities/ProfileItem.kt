@@ -69,6 +69,9 @@ data class ProfileItem(
     var reserved: String? = null,
     var mtu: Int? = null,
     var remoteDNS: String? = null,
+    var allowedIPs: String? = null,
+    var keepAlive: Int? = null,
+    var systemProfile: Boolean? = null,
 
     var obfs: String? = null,
     var obfsPassword: String? = null,

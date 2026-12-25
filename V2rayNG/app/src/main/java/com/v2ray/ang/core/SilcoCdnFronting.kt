@@ -81,6 +81,7 @@ object SilcoCdnFronting {
     private const val K_SKIP_CERT = "silco_cdn_skip_cert"
     private const val K_CUSTOM_RANGES = "silco_cdn_custom_ranges"
     private const val K_USER_IPS = "silco_cdn_user_ips"
+    private const val K_BUILTIN = "silco_cdn_builtin_configs"
 
     /** CDN whose edge ranges/hosts the scanner and built-ins use. */
     enum class CdnType { CLOUDFLARE, AKAMAI, FASTLY, CLOUDFRONT, CUSTOM }
@@ -275,6 +276,12 @@ object SilcoCdnFronting {
     fun setAlpnMode(v: AlpnMode) = MmkvManager.encodeSettings(K_ALPN, v.name)
     /** Skip certificate verification on fronted TLS configs
      *  (allowInsecure). Scanner probes stay strict regardless. */
+    /** MahsaNG "Add built-in configs": include the built-in front
+     *  domains in scans/exports; off = only the user's own hosts. */
+    fun builtInConfigs(): Boolean =
+        MmkvManager.decodeSettingsBool(K_BUILTIN, true)
+    fun setBuiltInConfigs(v: Boolean) = MmkvManager.encodeSettings(K_BUILTIN, v)
+
     fun skipCert(): Boolean = MmkvManager.decodeSettingsBool(K_SKIP_CERT, false)
     fun setSkipCert(v: Boolean) = MmkvManager.encodeSettings(K_SKIP_CERT, v)
     fun customRanges(): String =
@@ -293,7 +300,7 @@ object SilcoCdnFronting {
         for (raw in text.split(Regex("[\\s,;]+"))) {
             val ip = raw.trim().trim('[', ']')
             if (ip.isEmpty() || !isValidCleanIp(ip)) continue
-            if (ip !in current) {
+            if (ip !in current && current.size < 64) {
                 current += ip
                 added++
             }
@@ -311,7 +318,9 @@ object SilcoCdnFronting {
     /** Built-ins for [type] + user-added hosts, deduplicated. */
     fun allHosts(type: CdnType = cdnType()): List<String> {
         val seen = HashSet<String>()
-        return (BUILTIN_HOSTS[type].orEmpty() + userHosts())
+        val builtins = if (builtInConfigs()) BUILTIN_HOSTS[type].orEmpty()
+            else emptyList()
+        return (builtins + userHosts())
             .filter { seen.add(it.lowercase()) }
     }
 
@@ -558,7 +567,8 @@ object SilcoCdnFronting {
         var eligible = 0
         for (guid in guids) {
             val profile = MmkvManager.decodeServerConfig(guid) ?: continue
-            if (isCdnProfile(profile, transport())) eligible++
+            if (!MmkvManager.isShareLockedProfile(profile) &&
+                isCdnProfile(profile, transport())) eligible++
         }
         return eligible to guids.size
     }
@@ -567,7 +577,8 @@ object SilcoCdnFronting {
     fun eligibleProfiles(): List<Pair<String, ProfileItem>> =
         MmkvManager.decodeAllServerList().mapNotNull { guid ->
             val profile = MmkvManager.decodeServerConfig(guid) ?: return@mapNotNull null
-            if (isCdnProfile(profile, transport())) guid to profile else null
+            if (!MmkvManager.isShareLockedProfile(profile) &&
+                isCdnProfile(profile, transport())) guid to profile else null
         }
 
     // ── Probes (real TLS, certificate validated for the SNI) ────────────
@@ -957,6 +968,7 @@ object SilcoCdnFronting {
      * falls back to the config's own SNI (UI notes this).
      */
     fun exportUri(profile: ProfileItem, options: CdnOptions = currentOptions()): String? {
+        if (MmkvManager.isShareLockedProfile(profile)) return null
         val fronted = applyToProfile(profile, options).copy()
         if (fronted.sni == NO_SNI_SENTINEL) fronted.sni = null
         val body = when (fronted.configType) {
@@ -977,6 +989,7 @@ object SilcoCdnFronting {
         profile: ProfileItem,
         options: CdnOptions = currentOptions()
     ): String {
+        if (MmkvManager.isShareLockedProfile(profile)) return ""
         val fronted = applyToProfile(profile, options).copy()
         // A stored profile must never carry the no-SNI sentinel: it
         // would survive into edits/exports as a blank-looking SNI.

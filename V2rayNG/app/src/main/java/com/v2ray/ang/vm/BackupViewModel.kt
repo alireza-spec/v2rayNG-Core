@@ -214,7 +214,8 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
     private fun backupConfigurationToCache(cacheDir: File, appName: String, forShare: Boolean = false): File? {
         val snapshot = File(cacheDir, "backup_${System.nanoTime()}")
         try {
-            if (MMKV.backupAllToDirectory(snapshot.absolutePath) > 0) {
+            if (MMKV.backupAllToDirectory(snapshot.absolutePath) > 0 &&
+                MmkvManager.sanitizeBackupSnapshot(snapshot.absolutePath)) {
                 val archive = if (forShare) {
                     File(cacheDir, generateBackupFileName(appName))
                 } else {

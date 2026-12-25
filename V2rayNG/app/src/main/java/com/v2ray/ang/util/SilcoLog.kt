@@ -360,7 +360,24 @@ private val accessRegexes = listOf(
  * win over the access patterns, so a failing or proving line is never
  * hidden just because it mentions a connection.
  */
+private val psiphonSpamRegex = Regex(
+    """(?i)(ConnectingServer|ConnectedServerCandidate|Memory\s*[:{]|""" +
+        """"noticeType"\s*:\s*"(Memory|ConnectingServer)"|""" +
+        """failed to connect to (server|candidate)|candidate\s+#?\d+|""" +
+        """establishing tunnel.*candidate|server entry.*candidate)"""
+)
+private val psiphonKeepRegex = Regex(
+    """(?i)(tunnel connected|connected, exit|egress|proof|""" +
+        """Psiphon connected|reconnect)"""
+)
+
 internal fun classifyLogLine(text: String, priority: Int = Log.INFO): LogLineKind {
+    // Psiphon per-candidate churn (ConnectingServer/Memory/failed
+    // candidates, hundreds per connect) is summarized like access
+    // spam; connected/proof/reconnect lines always stay.
+    if (psiphonSpamRegex.containsMatchIn(text) &&
+        !psiphonKeepRegex.containsMatchIn(text)
+    ) return LogLineKind.ACCESS
     if (priority >= Log.WARN) return LogLineKind.IMPORTANT
     if (rateExemptRegex.containsMatchIn(text)) return LogLineKind.IMPORTANT
     if (accessRegexes.any { it.containsMatchIn(text) }) return LogLineKind.ACCESS
@@ -408,6 +425,10 @@ internal fun logSignature(text: String): String {
     result = result.replace(Regex("""\b\d+(?:\.\d+)?\s?ms\b"""), "<ms>")
     result = result.replace(Regex("""\b(?:127\.0\.0\.1|\[::1\]|::1):\d+\b"""), "loopback:<port>")
     result = result.replace(Regex("""\b\d{6,}\b"""), "<n>")
+    result = result.replace(
+        Regex("""\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b"""), "<ip>"
+    )
+    result = result.replace(Regex("""(?i)candidate\s+#?\d+"""), "candidate <n>")
     result = result.replace(Regex("""\s*\(×\d+\)$"""), "")
     return result.replace(Regex("""\s+"""), " ").trim().lowercase()
 }

@@ -65,6 +65,7 @@ object AngConfigManager {
      * @return The result code.
      */
     fun share2Clipboard(context: Context, guid: String): Int {
+        if (MmkvManager.isShareLockedProfile(guid)) return -1
         try {
             val conf = shareConfig(guid)
             if (TextUtils.isEmpty(conf)) {
@@ -91,6 +92,7 @@ object AngConfigManager {
         try {
             val sb = StringBuilder()
             for (guid in serverList) {
+                if (MmkvManager.isShareLockedProfile(guid)) continue
                 val url = shareConfig(guid)
                 if (TextUtils.isEmpty(url)) {
                     continue
@@ -115,6 +117,7 @@ object AngConfigManager {
      * @return The QR code bitmap.
      */
     fun share2QRCode(guid: String): Bitmap? {
+        if (MmkvManager.isShareLockedProfile(guid)) return null
         try {
             val conf = shareConfig(guid)
             if (TextUtils.isEmpty(conf)) {
@@ -137,7 +140,7 @@ object AngConfigManager {
      */
     fun shareFullContent2Clipboard(context: Context, guid: String?): Int {
         try {
-            if (guid == null) return -1
+            if (guid == null || MmkvManager.isShareLockedProfile(guid)) return -1
             val result = CoreConfigManager.getV2rayConfig(context, guid)
             if (result.status) {
                 Utils.setClipboard(context, result.content)
@@ -157,7 +160,74 @@ object AngConfigManager {
      * @param guid The GUID of the configuration.
      * @return The configuration string.
      */
+    /** Share link for one config (empty when it cannot be exported). */
+    fun shareConfigLink(guid: String): String = shareConfig(guid)
+
+    /**
+     * Refreshes only the usage/expiry header values of a subscription.
+     * Never touches configs, pings or the running core/VPN, so it is safe
+     * while connected. On any failure the last good cached values stay.
+     *
+     * @return true when fresh header values were stored.
+     */
+    fun refreshSubscriptionUsage(it: SubscriptionCache): Boolean {
+        return try {
+            if (it.guid.isEmpty() || it.subscription.url.isEmpty()) return false
+            val url = HttpUtil.toIdnUrl(it.subscription.url)
+            if (!Utils.isValidUrl(url)) return false
+            if (!it.subscription.allowInsecureUrl && !Utils.isValidSubUrl(url)) return false
+            var usageInfo: SubscriptionUsageInfo? = null
+            val capture: (Headers) -> Unit = { headers ->
+                usageInfo = SubscriptionInfoParser.parse(
+                    userInfo = headers["Subscription-Userinfo"],
+                    profileTitle = headers["Profile-Title"],
+                    supportUrl = headers["Support-Url"],
+                    webPageUrl = headers["Profile-Web-Page-Url"],
+                )
+            }
+            // Through the local proxy first (works while the VPN is up and
+            // the panel is filtered), then direct. Body is discarded.
+            val attempts = listOf(
+                UrlContentRequest(
+                    url = url,
+                    userAgent = it.subscription.userAgent,
+                    requestHeaders = it.subscription.requestHeaders,
+                    timeout = 10000,
+                    httpPort = SettingsManager.getHttpPort(),
+                    proxyUsername = SettingsManager.getSocksUsername(),
+                    proxyPassword = SettingsManager.getSocksPassword(),
+                ),
+                UrlContentRequest(
+                    url = url,
+                    userAgent = it.subscription.userAgent,
+                    requestHeaders = it.subscription.requestHeaders,
+                    timeout = 10000,
+                ),
+            )
+            for (request in attempts) {
+                usageInfo = null
+                val body = runCatching {
+                    HttpUtil.getUrlContentWithUserAgent(request, capture)
+                }.getOrDefault("")
+                if (body.isNotEmpty() && usageInfo != null) break
+                if (usageInfo != null) break
+            }
+            val fresh = usageInfo ?: return false
+            val current = MmkvManager.decodeSubscription(it.guid) ?: it.subscription
+            // A response with only title/links carries no usage: keep the
+            // last real values and their real fetch time.
+            if (!fresh.hasData && current.usageInfo?.hasData == true) return false
+            current.usageInfo = fresh
+            MmkvManager.encodeSubscription(it.guid, current)
+            true
+        } catch (e: Exception) {
+            LogUtil.e(AppConfig.TAG, "Refresh subscription usage failed", e)
+            false
+        }
+    }
+
     private fun shareConfig(guid: String): String {
+        if (MmkvManager.isShareLockedProfile(guid)) return ""
         try {
             val config = MmkvManager.decodeServerConfig(guid) ?: return ""
 
@@ -571,8 +641,11 @@ object AngConfigManager {
             val count = parseConfigViaSub(configText, it.guid, false)
             if (count > 0) {
                 it.subscription.lastUpdated = System.currentTimeMillis()
-                // Replaced on every successful update so the box disappears if the panel stops sending the headers.
-                it.subscription.usageInfo = usageInfo
+                // Keep the last good values if this response carried no headers;
+                // a header-less success must not erase known usage/expiry.
+                if (usageInfo != null &&
+                    (usageInfo.hasData || it.subscription.usageInfo?.hasData != true)
+                ) it.subscription.usageInfo = usageInfo
                 MmkvManager.encodeSubscription(it.guid, it.subscription)
                 LogUtil.i(AppConfig.TAG, "Subscription updated: ${it.subscription.remarks}, $count configs")
                 return SubscriptionUpdateResult(

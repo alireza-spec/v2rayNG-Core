@@ -359,10 +359,17 @@ object CoreServiceManager {
             try {
                 time = coreController?.measureDelay(SettingsManager.getDelayTestUrl()) ?: -1L
             } catch (t: Throwable) {
-                LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to measure delay", t)
-                errorStr = t.message?.substringAfter("\":").orEmpty()
+                // Closed pipe = core restarting/stopping under the probe;
+                // not an error worth a second immediate probe or a red log.
+                if (t.message?.contains("closed pipe", ignoreCase = true) == true) {
+                    LogUtil.w(AppConfig.TAG, "StartCore-Manager: delay probe closed pipe (core restarting)")
+                    errorStr = "core restarting"
+                } else {
+                    LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to measure delay", t)
+                    errorStr = t.message?.substringAfter("\":").orEmpty()
+                }
             }
-            if (time == -1L) {
+            if (time == -1L && errorStr != "core restarting" && isRunning()) {
                 ensureActive()
                 try {
                     time = coreController?.measureDelay(SettingsManager.getDelayTestUrl(true)) ?: -1L

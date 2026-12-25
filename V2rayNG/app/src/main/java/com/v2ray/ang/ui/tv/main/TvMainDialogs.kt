@@ -12,6 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import com.v2ray.ang.R
+import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.ui.mobile.main.MainAction
@@ -76,7 +77,7 @@ internal fun TvMainDialogs(
     }
     shareTarget?.let { target ->
         TvActionDialog(
-            serverMenuActions(target.profile.configType.isComplexType(), target.origin.action == ProfileRowAction.More),
+            serverMenuActions(target.profile.configType.isComplexType(), target.origin.action == ProfileRowAction.More, MmkvManager.isShareLockedProfile(target.profile)),
             { stringResource(it.labelRes) },
             { action ->
                 shareTarget = null
@@ -126,7 +127,7 @@ internal fun TvMainDialogs(
             val origin = TvMainFocusTarget.Profile(row.guid, action)
             when (action) {
                 ProfileRowAction.More, ProfileRowAction.Share -> shareTarget = TvShareTarget(row.profile, origin, neighbor)
-                ProfileRowAction.Edit -> onEdit(MainAction.EditServer(row.guid, row.profile), origin)
+                ProfileRowAction.Edit -> if (!MmkvManager.isShareLockedProfile(row.profile)) onEdit(MainAction.EditServer(row.guid, row.profile), origin)
                 ProfileRowAction.Delete -> deleteTarget = TvDeleteTarget(row.remarks, origin, neighbor)
             }
         }

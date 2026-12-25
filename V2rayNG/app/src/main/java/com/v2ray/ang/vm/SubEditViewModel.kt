@@ -27,7 +27,14 @@ internal fun SubscriptionItem.invalidSettings(): SubscriptionEditError? = when {
 }
 
 internal fun SubscriptionItem.withSubscriptionMetadata(current: SubscriptionItem): SubscriptionItem =
-    copy(addedTime = current.addedTime, lastUpdated = current.lastUpdated, usageInfo = current.usageInfo)
+    copy(
+        addedTime = current.addedTime,
+        lastUpdated = current.lastUpdated,
+        usageInfo = current.usageInfo,
+        lastConnectedAt = current.lastConnectedAt,
+        lastConnectedConfig = current.lastConnectedConfig,
+        lastConnectedGuid = current.lastConnectedGuid,
+    )
 
 class SubEditViewModel(application: Application) : BaseViewModel(application) {
 
@@ -52,6 +59,7 @@ class SubEditViewModel(application: Application) : BaseViewModel(application) {
     }
 
     fun saveSubscription(editSubId: String, subItem: SubscriptionItem) {
+        if (MmkvManager.isEmergencySubscription(MmkvManager.decodeSubscription(editSubId))) return
         if (TextUtils.isEmpty(subItem.remarks) || subItem.invalidSettings() != null) return
 
         MmkvManager.encodeSubscription(editSubId, subItem)

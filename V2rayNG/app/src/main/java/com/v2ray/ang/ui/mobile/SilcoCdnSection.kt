@@ -66,7 +66,11 @@ import kotlinx.coroutines.withContext
  * on IO, are cancellable, and their last results are persisted.
  */
 @Composable
-fun SilcoCdnSection(onStatus: (String) -> Unit, onOpenPsiphon: () -> Unit) {
+fun SilcoCdnSection(
+    onStatus: (String) -> Unit,
+    onOpenPsiphon: () -> Unit,
+    embedded: Boolean = false
+) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -80,6 +84,7 @@ fun SilcoCdnSection(onStatus: (String) -> Unit, onOpenPsiphon: () -> Unit) {
     var tlsProfile by remember { mutableStateOf(SilcoCdnFronting.tlsProfile()) }
     var alpnMode by remember { mutableStateOf(SilcoCdnFronting.alpnMode()) }
     var skipCert by remember { mutableStateOf(SilcoCdnFronting.skipCert()) }
+    var builtIn by remember { mutableStateOf(SilcoCdnFronting.builtInConfigs()) }
     var customRanges by remember { mutableStateOf(SilcoCdnFronting.customRanges()) }
     var userIps by remember { mutableStateOf(SilcoCdnFronting.userIps()) }
     var addIpsText by remember { mutableStateOf("") }
@@ -132,7 +137,10 @@ fun SilcoCdnSection(onStatus: (String) -> Unit, onOpenPsiphon: () -> Unit) {
     val workingHosts = hostResults.filterValues { it > 0 }
 
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().padding(
+            horizontal = if (embedded) 0.dp else 16.dp,
+            vertical = if (embedded) 0.dp else 12.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // ── Enable + values ──────────────────────────────────────────
@@ -356,6 +364,30 @@ fun SilcoCdnSection(onStatus: (String) -> Unit, onOpenPsiphon: () -> Unit) {
                     )
                 }
             }
+            Row(
+                Modifier.fillMaxWidth(),
+                Arrangement.SpaceBetween,
+                Alignment.CenterVertically
+            ) {
+                Text(
+                    stringResource(R.string.silco_cdn_builtin),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = builtIn,
+                    onCheckedChange = {
+                        builtIn = it
+                        SilcoCdnFronting.setBuiltInConfigs(it)
+                        hosts = SilcoCdnFronting.allHosts()
+                    }
+                )
+            }
+            Text(
+                stringResource(R.string.silco_cdn_builtin_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             OutlinedTextField(
                 value = cleanIp,
                 onValueChange = { cleanIp = it },
@@ -834,7 +866,7 @@ fun SilcoCdnSection(onStatus: (String) -> Unit, onOpenPsiphon: () -> Unit) {
                             }
                             onStatus(
                                 context.getString(
-                                    if (added != null) R.string.silco_cdn_export_added
+                                    if (!added.isNullOrEmpty()) R.string.silco_cdn_export_added
                                     else R.string.silco_cdn_export_failed
                                 )
                             )
@@ -918,7 +950,7 @@ fun SilcoCdnSection(onStatus: (String) -> Unit, onOpenPsiphon: () -> Unit) {
         }
 
         // ── Psiphon (honest note) ────────────────────────────────────
-        CdnCard(
+        if (!embedded) CdnCard(
             title = stringResource(R.string.silco_cdn_psiphon_title),
             iconRes = R.drawable.ic_psiphon_logo
         ) {

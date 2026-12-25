@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.extension.toTrafficString
+import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.ui.tv.compose.DpadReorderItem
 import com.v2ray.ang.ui.tv.compose.TvIconButton
 import com.v2ray.ang.ui.tv.compose.TvListRowSwitch
@@ -54,7 +55,7 @@ internal fun TvSubscriptionRow(
                         .dpadLongPressToMove(movement, onClick = { onEdit(control) }).padding(horizontal = 16.dp, vertical = 8.dp)) {
                         Column(Modifier.align(Alignment.CenterStart).clearAndSetSemantics {}) {
                             Text(group.remarks, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (group.url.isNotBlank()) {
+                            if (group.url.isNotBlank() && !MmkvManager.isEmergencySubscription(group)) {
                                 Text(group.url, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
@@ -62,10 +63,10 @@ internal fun TvSubscriptionRow(
                     }
                     SubscriptionControl.Refresh -> TvIconButton(painterResource(R.drawable.ic_refresh_24dp),
                         stringResource(R.string.title_sub_update), onRefresh, modifier)
-                    SubscriptionControl.Share -> TvIconButton(painterResource(R.drawable.ic_share_24dp),
+                    SubscriptionControl.Share -> if (!MmkvManager.isEmergencySubscription(group)) TvIconButton(painterResource(R.drawable.ic_share_24dp),
                         stringResource(R.string.action_share), onShare, modifier,
                         contentDescription = stringResource(R.string.acc_share_subscription))
-                    SubscriptionControl.Edit -> TvIconButton(painterResource(R.drawable.ic_edit_24dp),
+                    SubscriptionControl.Edit -> if (!MmkvManager.isEmergencySubscription(group)) TvIconButton(painterResource(R.drawable.ic_edit_24dp),
                         stringResource(R.string.action_edit), { onEdit(control) }, modifier,
                         contentDescription = stringResource(R.string.acc_edit))
                     SubscriptionControl.Delete -> TvIconButton(painterResource(R.drawable.ic_delete_24dp),
@@ -87,7 +88,7 @@ private fun TvSubscriptionMetadata(group: SubscriptionItem) {
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
         val color = MaterialTheme.colorScheme.onSurfaceVariant
         val style = MaterialTheme.typography.bodySmall
-        group.usageInfo?.let { usage ->
+        group.usageInfo?.takeIf { it.hasVolume && it.usedKnown }?.let { usage ->
             val total = if (usage.total > 0) usage.total.toTrafficString() else stringResource(R.string.sub_info_unlimited)
             Text(stringResource(R.string.sub_info_traffic, usage.used.toTrafficString(), total),
                 Modifier.weight(1f), color = color, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)

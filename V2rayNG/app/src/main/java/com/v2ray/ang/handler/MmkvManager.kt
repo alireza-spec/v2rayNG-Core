@@ -49,6 +49,10 @@ object MmkvManager {
     private const val ID_ASSET = "ASSET"
     private const val ID_SETTING = "SETTING"
     private const val KEY_SELECTED_SERVER = "SELECTED_SERVER"
+    val SYSTEM_REMARKS = setOf(
+        "SilcoNG Psiphon", "SilcoNG WARP", "SilcoNG WARP MASQUE",
+        "SilcoNG Psiphon → Config", "SilcoNG WARP → Config", "Config → SilcoNG WARP"
+    )
     private const val KEY_ANG_CONFIGS = "ANG_CONFIGS"
     private const val KEY_SUB_SERVER_PREFIX = "SUB_SERVERS_"
     private const val KEY_SUB_IDS = "SUB_IDS"
@@ -425,10 +429,118 @@ object MmkvManager {
      *
      * @param guid The server GUID.
      */
-    fun removeServer(guid: String) {
+    /** SilcoNG internal lane profiles are system/locked: visible in the
+     *  list, but cleanup, subscription sync and user delete must never
+     *  remove them. Only an explicit identity reset passes force=true. */
+    fun isSystemProfile(guid: String): Boolean {
+        val p = decodeServerConfig(guid) ?: return false
+        return p.systemProfile == true || p.remarks in SYSTEM_REMARKS
+    }
+
+    // Emergency configs are share-locked forever: connect/ping/delete stay,
+    // but no share/copy/QR/export/backup path may reveal them.
+    const val EMERGENCY_SUBSCRIPTION_NAME = "Silco Emergency"
+    private val EMERGENCY_BRACKET = Regex(
+        """\(SilcoNG Emergency(?:\s*[\u2070\u00B9\u00B2\u00B3\u2074-\u2079 0-9]+)?\)\s*$"""
+    )
+
+    internal fun hasEmergencyBracket(remarks: String): Boolean =
+        EMERGENCY_BRACKET.containsMatchIn(remarks.trim())
+
+    fun isEmergencySubscription(item: SubscriptionItem?): Boolean =
+        item?.remarks == EMERGENCY_SUBSCRIPTION_NAME
+
+    fun isEmergencyProfile(profile: ProfileItem?): Boolean {
+        if (profile == null) return false
+        if (hasEmergencyBracket(profile.remarks)) return true
+        val subId = profile.subscriptionId
+        return subId.isNotBlank() && isEmergencySubscription(decodeSubscription(subId))
+    }
+
+    fun isShareLockedProfile(profile: ProfileItem?): Boolean =
+        profile != null && (profile.systemProfile == true ||
+            profile.remarks in SYSTEM_REMARKS || isEmergencyProfile(profile))
+
+    fun isShareLockedProfile(guid: String): Boolean =
+        isShareLockedProfile(decodeServerConfig(guid))
+
+    fun isShareLockedSubscription(item: SubscriptionItem?): Boolean =
+        isEmergencySubscription(item)
+
+    fun isShareLockedSubscriptionUrl(url: String): Boolean {
+        if (url.isBlank()) return false
+        return decodeSubscriptions().any {
+            isEmergencySubscription(it.subscription) && it.subscription.url == url
+        }
+    }
+
+    /**
+     * Removes every Emergency profile/subscription from a backup snapshot
+     * directory (copied MMKV stores) before it is zipped/shared. Fail-closed:
+     * returns false on any error so the backup is aborted, never leaked.
+     */
+    fun sanitizeBackupSnapshot(snapshotPath: String): Boolean = try {
+        fun open(id: String) = MMKV.mmkvWithID(id, MMKV.MULTI_PROCESS_MODE, null, snapshotPath)
+        val subStore = open(ID_SUB)
+        val profileStore = open(ID_PROFILE_FULL_CONFIG)
+        val emergencySubIds = (subStore.allKeys()?.toList().orEmpty()).filter { key ->
+            val item = subStore.decodeString(key)?.let {
+                JsonUtil.fromJsonSafe(it, SubscriptionItem::class.java)
+            }
+            isEmergencySubscription(item)
+        }.toSet()
+        val emergencyGuids = (profileStore.allKeys()?.toList().orEmpty()).filter { key ->
+            val profile = profileStore.decodeString(key)?.let {
+                JsonUtil.fromJsonSafe(it, ProfileItem::class.java)
+            }
+            profile != null && (profile.systemProfile == true || profile.remarks in SYSTEM_REMARKS || hasEmergencyBracket(profile.remarks) ||
+                profile.subscriptionId in emergencySubIds)
+        }.toSet()
+        emergencyGuids.forEach { guid ->
+            profileStore.remove(guid)
+            open(ID_SERVER_RAW).remove(guid)
+            open(ID_SERVER_AFF).remove(guid)
+        }
+        emergencySubIds.forEach { subStore.remove(it) }
+        val main = open(ID_MAIN)
+        main.allKeys()?.forEach { key ->
+            when {
+                key == KEY_SUB_IDS -> {
+                    val ids = main.decodeString(key)?.let {
+                        JsonUtil.fromJsonSafe(it, Array<String>::class.java)?.toList()
+                    }.orEmpty().filter { it !in emergencySubIds }
+                    main.encode(key, JsonUtil.toJson(ids))
+                }
+                key.startsWith(KEY_SUB_SERVER_PREFIX) -> {
+                    if (key.removePrefix(KEY_SUB_SERVER_PREFIX) in emergencySubIds) {
+                        main.remove(key)
+                    } else {
+                        val ids = main.decodeString(key)?.let {
+                            JsonUtil.fromJsonSafe(it, Array<String>::class.java)?.toList()
+                        }.orEmpty().filter { it !in emergencyGuids }
+                        main.encode(key, JsonUtil.toJson(ids))
+                    }
+                }
+                key == KEY_SELECTED_SERVER &&
+                    main.decodeString(key) in emergencyGuids -> main.remove(key)
+            }
+        }
+        val settings = open(ID_SETTING)
+        if (settings.decodeString(CACHE_SUBSCRIPTION_ID) in emergencySubIds) {
+            settings.remove(CACHE_SUBSCRIPTION_ID)
+        }
+        listOf(main, subStore, profileStore, settings).forEach { it.sync() }
+        true
+    } catch (e: Exception) {
+        Log.e(TAG, "Backup sanitize failed; aborting backup", e)
+        false
+    }
+
+    fun removeServer(guid: String, force: Boolean = false) {
         if (guid.isBlank()) {
             return
         }
+        if (!force && isSystemProfile(guid)) return
 
         // Get config to determine which subscription to update
         val config = decodeServerConfig(guid)
@@ -455,9 +567,10 @@ object MmkvManager {
     fun removeServerViaSubid(subscriptionId: String?) {
         val subId = getSubscriptionId(subscriptionId)
         val serverList = decodeServerList(subId)
+        val keep = serverList.filter { isSystemProfile(it) }
 
-        // Remove all servers in the list
-        serverList.forEach { guid ->
+        // Remove all servers in the list except locked system profiles
+        (serverList - keep.toSet()).forEach { guid ->
             if (getSelectServer() == guid) {
                 mainStorage.remove(KEY_SELECTED_SERVER)
             }
@@ -465,8 +578,7 @@ object MmkvManager {
             serverAffStorage.remove(guid)
         }
 
-        serverList.clear()
-        encodeServerList(serverList, subId)
+        encodeServerList(keep.toMutableList(), subId)
     }
 
     /**
@@ -475,7 +587,8 @@ object MmkvManager {
      * @param guids The list of server GUIDs.
      * @param subscriptionId The subscription ID.
      */
-    fun removeServers(guids: List<String>, subscriptionId: String) {
+    fun removeServers(guidsIn: List<String>, subscriptionId: String) {
+        val guids = guidsIn.filter { !isSystemProfile(it) }
         if (guids.isEmpty()) return
         val subId = getSubscriptionId(subscriptionId)
         val serverList = decodeServerList(subId)
@@ -561,6 +674,8 @@ object MmkvManager {
         val aff = decodeServerAffiliationInfo(guid) ?: ServerAffiliationInfo()
         aff.testDelayMillis = testResult
         serverAffStorage.encode(guid, JsonUtil.toJson(aff))
+        // Real measured ping feeds config health (never invented).
+        decodeServerConfig(guid)?.let { ConfigHealthManager.recordPing(it, testResult) }
     }
 
     /**
@@ -583,15 +698,19 @@ object MmkvManager {
      * @return The number of server configurations removed.
      */
     fun removeAllServer(): Int {
-        val count = profileFullStorage.allKeys()?.count() ?: 0
-        profileFullStorage.clearAll()
-        serverAffStorage.clearAll()
-        serverRawStorage.clearAll()
-
-        decodeSubscriptions().forEach { sub ->
-            encodeServerList(mutableListOf(), sub.guid)
+        val all = decodeAllServerList()
+        val keep = all.filter { isShareLockedProfile(decodeServerConfig(it)) }.toSet()
+        val removed = all.filter { it !in keep }
+        removed.forEach { guid ->
+            profileFullStorage.remove(guid)
+            serverAffStorage.remove(guid)
+            serverRawStorage.remove(guid)
         }
-        return count
+        decodeSubscriptions().forEach { sub ->
+            encodeServerList(decodeServerList(sub.guid).filter { it in keep }.toMutableList(), sub.guid)
+        }
+        if (getSelectServer() !in keep) setSelectServer(keep.firstOrNull().orEmpty())
+        return removed.size
     }
 
     /**
@@ -604,7 +723,7 @@ object MmkvManager {
         var count = 0
         if (guid.isNotEmpty()) {
             decodeServerAffiliationInfo(guid)?.let { aff ->
-                if (aff.testDelayMillis < 0L) {
+                if (aff.testDelayMillis < 0L && !isSystemProfile(guid)) {
                     removeServer(guid)
                     count++
                 }
@@ -612,7 +731,7 @@ object MmkvManager {
         } else {
             serverAffStorage.allKeys()?.forEach { key ->
                 decodeServerAffiliationInfo(key)?.let { aff ->
-                    if (aff.testDelayMillis < 0L) {
+                    if (aff.testDelayMillis < 0L && !isSystemProfile(key)) {
                         removeServer(key)
                         count++
                     }
@@ -781,6 +900,23 @@ object MmkvManager {
     fun decodeSubscription(subscriptionId: String): SubscriptionItem? {
         val json = subStorage.decodeString(subscriptionId) ?: return null
         return JsonUtil.fromJsonSafe(json, SubscriptionItem::class.java)
+    }
+
+    /**
+     * Persists the last traffic-proven connection on its subscription.
+     * System/lane profiles in the Default group have no subscription
+     * panel, so they record nothing. Returns true when stored.
+     */
+    fun recordProvenConnection(guid: String?, atMillis: Long = System.currentTimeMillis()): Boolean {
+        val serverGuid = guid?.takeIf { it.isNotBlank() } ?: return false
+        val profile = decodeServerConfig(serverGuid) ?: return false
+        val subId = profile.subscriptionId.takeIf {
+            it.isNotBlank() && it != DEFAULT_SUBSCRIPTION_ID
+        } ?: return false
+        val sub = decodeSubscription(subId) ?: return false
+        sub.recordProvenConnection(serverGuid, profile.remarks, atMillis)
+        encodeSubscription(subId, sub)
+        return true
     }
 
     /**

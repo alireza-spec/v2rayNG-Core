@@ -167,5 +167,30 @@ class LogFloodFilterTest {
             classifyLogLine("Psiphon connected, exit United States, ping 604ms") !=
                 LogLineKind.ACCESS
         )
+        // v1.0.5 phone-log spam shapes, at every priority.
+        val spam = listOf(
+            "Psiphon: Memory metrics at 19:17:00: alloc=123",
+            "Psiphon: failed to connect to a1b2c3: dial timeout",
+            "Psiphon: Inproxy WebRTC ICE candidate failed, STUN timeout",
+            "Psiphon: broker round trip failed: fronted meek error",
+            "Psiphon: DNS bogon response for candidate",
+            "Psiphon: port forward failures: 12",
+            "Psiphon: WebRTC data channel closed, closed udp socket"
+        )
+        spam.forEach { line ->
+            assertEquals(LogLineKind.ACCESS, classifyLogLine(line, Log.INFO), line)
+            assertEquals(LogLineKind.ACCESS, classifyLogLine(line, Log.WARN), line)
+            assertEquals(LogLineKind.ACCESS, classifyLogLine(line, Log.ERROR), line)
+        }
+        // Connected/proof/reconnect/attempt lines always stay.
+        val kept = listOf(
+            "SilcoConnect: Psiphon connected, exit Canada, ping 231ms",
+            "SilcoConnect: Psiphon wild attempt 6/11 ALL_INPROXY_FRAGMENT",
+            "SilcoConnect: Psiphon tunnel lost, reconnect 1/3",
+            "traffic proof verified through Psiphon"
+        )
+        kept.forEach { line ->
+            assertTrue(classifyLogLine(line, Log.INFO) != LogLineKind.ACCESS, line)
+        }
     }
 }

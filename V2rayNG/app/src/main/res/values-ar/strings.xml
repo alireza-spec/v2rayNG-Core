@@ -729,6 +729,7 @@
     <string name="silco_export_selected">تصدير المحدد إلى الحافظة</string>
     <string name="silco_delete_selected">حذف التكوينات المحددة</string>
     <string name="silco_test_selected">اختبار التأخير الحقيقي للمحدد</string>
+    <string name="silco_select_all">تحديد الكل</string>
     <string name="silco_cancel_selection">إلغاء التحديد</string>
     <string name="silco_selected_count">حُدد %1$d</string>
     <string name="routing_rule_block_ads">حظر الإعلانات والمتتبعات</string>

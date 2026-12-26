@@ -6,9 +6,11 @@ import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.dto.RealPingResult
 import com.v2ray.ang.dto.TestServiceMessage
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
+import com.v2ray.ang.extension.serializable
 import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.util.LogUtil
 import java.util.UUID
@@ -140,6 +142,7 @@ object AutoRealDelay {
     private val queue = ArrayDeque<Batch>()
     private var running: Batch? = null
     private var runningRequestId: String? = null
+    private val runningResults = mutableMapOf<String, Long>()
     private var receiverRegistered = false
 
     fun init(context: Context) {
@@ -184,6 +187,7 @@ object AutoRealDelay {
             queue.clear()
             running = null
             runningRequestId = null
+            runningResults.clear()
         }
     }
 
@@ -198,8 +202,42 @@ object AutoRealDelay {
                 val what = intent?.getIntExtra("key", -1) ?: -1
                 synchronized(lock) {
                     if (requestId != runningRequestId) return
+                    if (what == AppConfig.MSG_MEASURE_CONFIG_SUCCESS) {
+                        // Track + persist in THIS (main) process: the
+                        // test service runs in :tasks and its MMKV
+                        // writes are not reliably visible here, which
+                        // left the list unsorted on the phone (dead
+                        // -1ms stayed on top after auto ping).
+                        val result = intent?.serializable<RealPingResult>("content")
+                        if (result != null) {
+                            runningResults[result.guid] = result.delayMillis
+                            MmkvManager.encodeServerTestDelayMillis(
+                                result.guid, result.delayMillis
+                            )
+                        }
+                        return
+                    }
+                    if (what != AppConfig.MSG_MEASURE_CONFIG_FINISH &&
+                        what != AppConfig.MSG_MEASURE_CONFIG_CANCEL
+                    ) return
+                    val finished = running
+                    val results = runningResults.toMap()
                     running = null
                     runningRequestId = null
+                    runningResults.clear()
+                    if (what == AppConfig.MSG_MEASURE_CONFIG_FINISH &&
+                        finished != null
+                    ) {
+                        // Sort the added batch's group here, best
+                        // real ping first, dead/no-response last.
+                        if (FavouritesManager.isFavouritesGroup(finished.groupId)) {
+                            FavouritesManager.sortByTestResults()
+                        } else {
+                            AngConfigManager.sortByTestResultsForSub(
+                                finished.groupId, results
+                            )
+                        }
+                    }
                     if (what == AppConfig.MSG_MEASURE_CONFIG_CANCEL) {
                         // Cancelled (manual cancel stops the service):
                         // drop the queue instead of restarting tests
@@ -227,6 +265,7 @@ object AutoRealDelay {
         if (running != null) return
         val next = queue.removeFirstOrNull() ?: return
         running = next
+        runningResults.clear()
         val requestId = REQUEST_PREFIX + UUID.randomUUID()
         runningRequestId = requestId
         LogUtil.i(
@@ -254,6 +293,7 @@ object AutoRealDelay {
                     LogUtil.w(AppConfig.TAG, "AutoRealDelay: watchdog, next batch")
                     running = null
                     runningRequestId = null
+                    runningResults.clear()
                     startNextLocked(ctx)
                 }
             }

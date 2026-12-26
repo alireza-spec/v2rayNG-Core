@@ -689,19 +689,27 @@ object AngConfigManager {
      *
      * @param subId The subscription ID.
      */
-    fun sortByTestResultsForSub(subId: String) {
+    /** Best real ping first; dead (-1), zero and untested last,
+     *  relative order kept inside each tier (stable sort). */
+    internal fun sortGuidsByDelay(
+        guids: List<String>,
+        delayOf: (String) -> Long
+    ): List<String> = guids.sortedBy { guid ->
+        val delay = delayOf(guid)
+        if (delay <= 0L) Long.MAX_VALUE else delay
+    }
+
+    fun sortByTestResultsForSub(
+        subId: String,
+        delayOverrides: Map<String, Long> = emptyMap()
+    ) {
         val serverList = MmkvManager.decodeServerList(subId)
         if (serverList.isEmpty()) return
-
-        val sorted = serverList
-            .map { guid ->
-                val delay =
-                    MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
-                guid to if (delay <= 0L) Long.MAX_VALUE else delay
-            }
-            .sortedBy { it.second }
-            .map { it.first }
-            .toMutableList()
+        val sorted = sortGuidsByDelay(serverList) { guid ->
+            delayOverrides[guid]
+                ?: MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis
+                ?: 0L
+        }.toMutableList()
         MmkvManager.encodeServerList(sorted, subId)
     }
 

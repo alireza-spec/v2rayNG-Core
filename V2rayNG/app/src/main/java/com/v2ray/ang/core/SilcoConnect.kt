@@ -133,7 +133,7 @@ object SilcoConnect {
         job.cancel()
         return true
     }
-    fun clear() { stopAutoSwitchMonitor(); _status.value = Status() }
+    fun clear() { stopAutoSwitchMonitor(); cancelWarpReconnect(); _status.value = Status() }
 
     /**
      * Synchronously claim [lane] as the selected mode and as connecting,
@@ -235,6 +235,12 @@ object SilcoConnect {
      */
     suspend fun connectPsiphon(context: Context, startVpn: () -> Unit): String {
         registerConnectJob(currentCoroutineContext()[Job])
+        // Symmetric lane hygiene: no Aether process or WARP
+        // auto-reconnect left running under Psiphon.
+        warpGeneration++
+        cancelWarpReconnect()
+        AetherCore.onTunnelDied = null
+        runCatching { AetherCore.stop() }
         val generation = ++psiGeneration
         psiStartVpn = startVpn
         psiReconnecting = false
@@ -676,6 +682,96 @@ object SilcoConnect {
     // ── WARP ─────────────────────────────────────────────────────────────
 
     @Volatile private var warpGeneration = 0
+    @Volatile private var warpStartVpn: (() -> Unit)? = null
+    @Volatile private var warpReconnectJob: Job? = null
+    @Volatile private var warpReconnectCount = 0
+    private val warpWatchdogScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Bounded auto-reconnects per incident; reset after 2 min stable. */
+    const val WARP_MAX_RECONNECTS = 5
+
+    /** Backoff before reconnect attempt [count] (1-based): 2s..40s. */
+    internal fun warpReconnectBackoffMs(count: Int): Long =
+        (2_000L shl (count.coerceIn(1, WARP_MAX_RECONNECTS) - 1)).coerceAtMost(40_000L)
+
+    /** Sustained-failure bar for tearing WARP down: at the 30s probe
+     *  interval this is ~2.5 minutes of dead traffic, never a blip.
+     *  A user threshold above this is respected. */
+    internal fun warpProbeFailThreshold(userThreshold: Int): Int =
+        maxOf(userThreshold, 5)
+
+    private fun cancelWarpReconnect() {
+        warpReconnectJob?.cancel()
+        warpReconnectJob = null
+        warpReconnectCount = 0
+    }
+
+    /** Stops the Psiphon engine and its watchdog. WARP/Smart-WARP
+     *  never dial through Psiphon (chain targets are user configs,
+     *  lane profiles are excluded), so a leftover Psiphon tunnel
+     *  during WARP is pure waste: phone log 2026-12-26 showed it
+     *  re-establishing tunnels under a live WARP connection. */
+    private fun stopPsiphonEngine() {
+        psiGeneration++
+        psiReconnecting = false
+        psiReconnectCount = 0
+        runCatching { PsiphonManager.stop() }
+    }
+
+    /**
+     * WARP died (Aether process exit) or traffic stayed dead past
+     * the sustained-failure bar: reconnect without user action,
+     * remembered gateway first, bounded with backoff. Manual
+     * disconnect bumps [warpGeneration] and cancels the job, so a
+     * zombie reconnect after the user disconnects cannot happen.
+     */
+    private fun scheduleWarpReconnect(
+        context: Context, generation: Int, preserveSmart: Boolean, reason: String
+    ) {
+        if (generation != warpGeneration) return
+        if (warpReconnectJob?.isActive == true) return
+        val lane = if (preserveSmart) Lane.SMART else Lane.WARP
+        if (warpReconnectCount >= WARP_MAX_RECONNECTS) {
+            LogUtil.e(AppConfig.TAG,
+                "SilcoConnect: WARP reconnect exhausted ($reason), giving up")
+            warpReconnectCount = 0
+            AetherCore.onTunnelDied = null
+            runCatching { AetherCore.stop() }
+            runCatching { LauncherManager.stopService(context) }
+            _status.value = Status(
+                lane, message = str(context, R.string.silco_warp_failed_network)
+            )
+            return
+        }
+        warpReconnectCount++
+        val count = warpReconnectCount
+        val backoff = warpReconnectBackoffMs(count)
+        LogUtil.w(AppConfig.TAG,
+            "SilcoConnect: WARP lost ($reason), auto-reconnect " +
+                "$count/$WARP_MAX_RECONNECTS in ${backoff}ms")
+        _status.value = Status(
+            lane, connecting = true,
+            message = str(context, R.string.silco_warp_reconnecting_attempt, count)
+        )
+        val appContext = context.applicationContext
+        warpReconnectJob = warpWatchdogScope.launch {
+            delay(backoff)
+            if (generation != warpGeneration) return@launch
+            val startVpn = warpStartVpn ?: return@launch
+            stopAutoSwitchMonitor()
+            runCatching { LauncherManager.stopService(appContext) }
+            runCatching { AetherCore.stop() }
+            connectWarp(appContext, startVpn, preserveSmart, isReconnect = true)
+            // Still dead and nobody disconnected meanwhile: next
+            // bounded attempt. Success resets the count after a
+            // stable period (see connectWarpAether).
+            if (!_status.value.connected) {
+                scheduleWarpReconnect(
+                    appContext, warpGeneration, preserveSmart, "reconnect failed"
+                )
+            }
+        }
+    }
 
     /** Unified attempt numbering across the whole WARP path, so the
      *  status never jumps 1/20 -> 1/17 -> 4/20 between phases. */
@@ -684,25 +780,44 @@ object SilcoConnect {
         fun next(): Pair<Int, Int> = ++done to maxOf(total, done)
     }
 
-    suspend fun connectWarp(context: Context, startVpn: () -> Unit): String {
+    suspend fun connectWarp(
+        context: Context, startVpn: () -> Unit,
+        preserveSmart: Boolean = false, isReconnect: Boolean = false
+    ): String {
         registerConnectJob(currentCoroutineContext()[Job])
+        if (!isReconnect) cancelWarpReconnect()
+        warpStartVpn = startVpn
+        // No Psiphon engine left running under WARP (see
+        // stopPsiphonEngine); chain mode wraps a user config, never
+        // the Psiphon lane, so nothing here needs it alive.
+        stopPsiphonEngine()
         val generation = ++warpGeneration
         LogUtil.i(AppConfig.TAG, "SilcoConnect: WARP connect started")
-        beginConnecting(context, Lane.WARP)
+        if (preserveSmart && isReconnect) {
+            // Auto-reconnect under a Smart win: keep the SMART claim.
+            // The first Smart WARP stage keeps lane WARP so Smart's
+            // framing job wraps its live attempt messages.
+            _status.value = Status(
+                Lane.SMART, connecting = true,
+                message = str(context, R.string.silco_warp_connecting)
+            )
+        } else if (!preserveSmart) {
+            beginConnecting(context, Lane.WARP)
+        }
         // Aether is the main WARP engine (its own identity, gateway
         // scan and validated SOCKS5). The Xray WireGuard/MASQUE path
         // remains only where no Aether binary exists (32-bit x86) --
         // on the phone it never carried traffic, so it is not retried
         // for minutes behind Aether's back.
         return if (AetherCore.available(context)) {
-            connectWarpAether(context, startVpn, generation)
+            connectWarpAether(context, startVpn, generation, preserveSmart, isReconnect)
         } else {
             LogUtil.w(
                 AppConfig.TAG,
                 "SilcoConnect: Aether unavailable (${AetherCore.unavailableReason(context)}); " +
                     "using the Xray WARP fallback"
             )
-            connectWarpXray(context, startVpn, generation)
+            connectWarpXray(context, startVpn, generation, preserveSmart, isReconnect)
         }
     }
 
@@ -715,10 +830,22 @@ object SilcoConnect {
      * the VPN, so Aether's own gateway traffic cannot loop.
      */
     private suspend fun connectWarpAether(
-        context: Context, startVpn: () -> Unit, generation: Int
+        context: Context, startVpn: () -> Unit, generation: Int,
+        preserveSmart: Boolean = false, isReconnect: Boolean = false
     ): String {
+        val lane = if (preserveSmart && isReconnect) Lane.SMART else Lane.WARP
         val base = SilcoLaneSettings.aetherSettings()
-        val plan = AetherCore.autoPlan(base)
+        // Remembered winning gateway first (skips the ~120s scan);
+        // a manual peer in base wins inside autoPlan.
+        val remembered = if (base.peer.isBlank()) {
+            SilcoLaneSettings.aetherLastGateway()
+        } else null
+        val plan = AetherCore.autoPlan(
+            base,
+            rememberedPeer = remembered?.peer.orEmpty(),
+            rememberedProtocol = remembered?.protocol.orEmpty(),
+            rememberedTransport = remembered?.transport.orEmpty()
+        )
         val attempts = WarpAttempts(plan.size)
         var lastError = ""
         for (settings in plan) {
@@ -728,8 +855,11 @@ object SilcoConnect {
             }
             val (number, total) = attempts.next()
             val label = settings.label() + " · " + settings.scan
+            val rememberedAttempt = remembered != null &&
+                settings.peer == remembered.peer &&
+                settings.protocol == remembered.protocol
             _status.value = Status(
-                Lane.WARP, connecting = true,
+                lane, connecting = true,
                 message = str(
                     context, R.string.silco_warp_connecting_attempt,
                     number, total, label
@@ -740,13 +870,21 @@ object SilcoConnect {
                 "SilcoConnect: WARP Connecting - attempt $number/$total - " +
                     "Aether $label ip=${settings.ip} noize=${settings.noize.ifBlank { "default" }} " +
                     "ech=${settings.ech} fragment=${settings.fragment} " +
-                    "peer=${if (settings.peer.isBlank()) "auto-scan" else "manual"}"
+                    "peer=" + when {
+                        settings.peer.isBlank() -> "auto-scan"
+                        rememberedAttempt -> "remembered"
+                        else -> "manual"
+                    }
             )
             val session = try {
                 withContext(Dispatchers.IO) {
                     AetherCore.start(
                         context, settings,
-                        timeoutMs = if (number == 1) 150_000 else 90_000
+                        // Pinned peer (remembered/manual) connects
+                        // fast or not at all; a scan attempt keeps
+                        // the full budget the phone scan needed
+                        // (~120s), even when it is not attempt 1.
+                        timeoutMs = if (settings.peer.isNotBlank()) 60_000 else 150_000
                     ) { line ->
                         LogUtil.i(AppConfig.TAG, "Aether: $line")
                     }
@@ -759,6 +897,11 @@ object SilcoConnect {
                     AppConfig.TAG,
                     "SilcoConnect: WARP Aether attempt $number/$total failed ($label): $lastError"
                 )
+                if (rememberedAttempt) {
+                    LogUtil.w(AppConfig.TAG,
+                        "SilcoConnect: remembered WARP gateway dead, clearing it")
+                    SilcoLaneSettings.clearAetherLastGateway()
+                }
                 continue
             }
             if (generation != warpGeneration) {
@@ -776,6 +919,7 @@ object SilcoConnect {
                     "SilcoConnect: WARP Aether $label SOCKS proof failed: $lastProbeError"
                 )
                 AetherCore.stop()
+                if (rememberedAttempt) SilcoLaneSettings.clearAetherLastGateway()
                 continue
             }
             SilcoLaneSettings.selectAetherProfile(session.port)
@@ -791,18 +935,45 @@ object SilcoConnect {
                 lastError = "VPN proof failed over Aether SOCKS: $lastProofDetail"
                 LogUtil.w(AppConfig.TAG, "SilcoConnect: WARP Aether $label $lastError")
                 AetherCore.stop()
+                if (rememberedAttempt) SilcoLaneSettings.clearAetherLastGateway()
                 continue
             }
-            // Process death while connected must read as disconnected,
-            // never as a frozen "connected" card.
+            // Persist the gateway that just carried proven traffic:
+            // next connect (and any auto-reconnect) tries it first
+            // instead of rescanning for ~120s.
+            val gateway = AetherCore.scannedEndpoint(settings.protocol, session.lines())
+                ?: settings.peer.takeIf { it.isNotBlank() }
+            if (gateway != null) {
+                SilcoLaneSettings.setAetherLastGateway(
+                    settings.protocol, settings.transport, gateway
+                )
+                LogUtil.i(AppConfig.TAG,
+                    "SilcoConnect: WARP gateway remembered ${settings.protocol} $gateway")
+            }
+            // Process death while connected auto-reconnects (bounded,
+            // backoff, remembered gateway first); it never leaves a
+            // frozen "connected" card and never waits for the user.
             AetherCore.onTunnelDied = { tail ->
-                if (_status.value.lane == Lane.WARP && _status.value.connected) {
+                if ((_status.value.lane == Lane.WARP ||
+                        _status.value.lane == Lane.SMART) &&
+                    _status.value.connected
+                ) {
                     LogUtil.e(AppConfig.TAG, "SilcoConnect: Aether died while connected: $tail")
-                    _status.value = Status(
-                        Lane.WARP,
-                        message = str(context, R.string.silco_warp_failed_network)
+                    scheduleWarpReconnect(
+                        context, generation, preserveSmart, "Aether process died"
                     )
-                    runCatching { LauncherManager.stopService(context) }
+                }
+            }
+            // A connect that stays up 2 minutes earns a fresh
+            // reconnect budget; a flapping tunnel does not.
+            if (warpReconnectCount > 0) {
+                warpWatchdogScope.launch {
+                    delay(120_000)
+                    if (generation == warpGeneration && _status.value.connected) {
+                        warpReconnectCount = 0
+                        LogUtil.i(AppConfig.TAG,
+                            "SilcoConnect: WARP stable 2min, reconnect budget reset")
+                    }
                 }
             }
             val exit = withContext(Dispatchers.IO) { probeExitThroughCore(context) }
@@ -820,21 +991,23 @@ object SilcoConnect {
                     "(SOCKS proof ${socksPing}ms)"
             )
             _status.value = Status(
-                Lane.WARP, connected = true, message = msg,
+                lane, connected = true, message = msg,
                 countryCode = exit?.countryCode.orEmpty()
             )
             return msg
         }
         LogUtil.e(AppConfig.TAG, "SilcoConnect: WARP Aether all attempts failed: $lastError")
         val msg = str(context, R.string.silco_warp_failed_network)
-        _status.value = Status(Lane.WARP, message = msg)
+        _status.value = Status(lane, message = msg)
         return msg
     }
 
     /** Xray WireGuard/MASQUE fallback (no Aether binary on this ABI). */
     private suspend fun connectWarpXray(
-        context: Context, startVpn: () -> Unit, generation: Int
+        context: Context, startVpn: () -> Unit, generation: Int,
+        preserveSmart: Boolean = false, isReconnect: Boolean = false
     ): String {
+        val lane = if (preserveSmart && isReconnect) Lane.SMART else Lane.WARP
         return try {
             removeKeylessWarpProfiles()
             // Reuse only a complete, sane profile. A half-written one (blank
@@ -860,7 +1033,7 @@ object SilcoConnect {
             } else {
                 val account = registerWarp()
                     ?: run {
-                        _status.value = Status(Lane.WARP, message = str(context, R.string.silco_warp_register_failed))
+                        _status.value = Status(lane, message = str(context, R.string.silco_warp_register_failed))
                         return _status.value.message
                     }
                 val profile = ProfileItem(configType = EConfigType.WIREGUARD).apply {
@@ -968,13 +1141,13 @@ object SilcoConnect {
                 }
                 LogUtil.i(AppConfig.TAG, "SilcoConnect: WARP connected, ping ${ping}ms")
                 _status.value = Status(
-                    Lane.WARP, connected = true, message = msg,
+                    lane, connected = true, message = msg,
                     countryCode = exit?.countryCode.orEmpty()
                 )
                 return msg
             }
             val msg = str(context, R.string.silco_warp_failed_network)
-            _status.value = Status(Lane.WARP, message = msg)
+            _status.value = Status(lane, message = msg)
             msg
         } catch (e: CancellationException) {
             throw e
@@ -984,7 +1157,7 @@ object SilcoConnect {
             LogUtil.e(AppConfig.TAG, "SilcoConnect: connectWarp failed", e)
             runCatching { LauncherManager.stopService(context) }
             val msg = str(context, R.string.silco_warp_failed)
-            _status.value = Status(Lane.WARP, message = msg)
+            _status.value = Status(lane, message = msg)
             msg
         }
     }
@@ -1086,7 +1259,8 @@ object SilcoConnect {
             val (number, total) = attempts?.next()
                 ?: (offset + index + 1 to all.size)
             _status.value = Status(
-                Lane.WARP, connecting = true,
+                if (_status.value.lane == Lane.SMART) Lane.SMART else Lane.WARP,
+                connecting = true,
                 message = str(
                     context, R.string.silco_warp_connecting_attempt,
                     number, total,
@@ -1382,7 +1556,14 @@ object SilcoConnect {
     }
 
     fun startAutoSwitchMonitor(context: Context) {
-        if (!autoSwitchEnabled() || autoSwitchSwitching) return
+        // WARP stability watchdog runs even with auto-switch off:
+        // staying connected is not the config-switching feature.
+        val warpLane = _status.value.lane == Lane.WARP ||
+            (_status.value.lane == Lane.SMART && smartStage == SmartScoring.Stage.WARP)
+        if ((!autoSwitchEnabled() && !warpLane) || autoSwitchSwitching) return
+        // Psiphon has its own tunnel watchdog; never switch away
+        // from it to a random config on probe failures.
+        if (_status.value.lane == Lane.PSIPHON) return
         val appContext = context.applicationContext
         val generation = ++autoSwitchGeneration
         autoSwitchJob?.cancel()
@@ -1403,15 +1584,69 @@ object SilcoConnect {
                 "interval=${intervalSec}s threshold=$failThreshold max=$maxSwitches")
             while (isActive && generation == autoSwitchGeneration) {
                 delay(intervalSec * 1000)
-                if (!autoSwitchEnabled()) break
+                val laneNow = _status.value.lane
+                val warpNow = laneNow == Lane.WARP ||
+                    (laneNow == Lane.SMART && smartStage == SmartScoring.Stage.WARP)
+                if (!autoSwitchEnabled() && !warpNow) break
                 // A lane connect in progress owns the core; don't fight it.
                 if (_status.value.connecting) { consecutiveFails = 0; continue }
+                if (!_status.value.connected && laneNow != Lane.NONE) {
+                    // Lane claim dropped (disconnect/failure owns it).
+                    if (warpNow) break
+                }
+                // Aether process gone under a live WARP claim: reconnect
+                // now, don't wait out probe failures. (onTunnelDied
+                // normally beats this; this is the belt to its braces.)
+                if (warpNow && _status.value.connected &&
+                    AetherCore.available(appContext) && !AetherCore.isRunning
+                ) {
+                    LogUtil.w(AppConfig.TAG,
+                        "SilcoConnect: WARP watchdog: Aether not running, reconnecting")
+                    scheduleWarpReconnect(
+                        appContext, warpGeneration,
+                        preserveSmart = laneNow == Lane.SMART,
+                        reason = "Aether process gone"
+                    )
+                    break
+                }
                 val ping = probeThroughCoreSocks()
                 if (ping != null) { consecutiveFails = 0; continue }
                 consecutiveFails++
+                val threshold = if (warpNow) {
+                    warpProbeFailThreshold(failThreshold)
+                } else failThreshold
                 LogUtil.w(AppConfig.TAG, "SilcoConnect: auto-switch probe failed " +
-                    "$consecutiveFails/$failThreshold")
-                if (consecutiveFails < failThreshold) continue
+                    "$consecutiveFails/$threshold" + if (warpNow) " (WARP)" else "")
+                if (consecutiveFails < threshold) continue
+                if (warpNow) {
+                    // Sustained dead traffic on WARP: reconnect WARP
+                    // itself (remembered gateway first). Never switch
+                    // away to a random config -- that is what tore
+                    // WARP down minutes after it connected.
+                    LogUtil.w(AppConfig.TAG,
+                        "SilcoConnect: WARP traffic dead $consecutiveFails probes, reconnecting WARP")
+                    scheduleWarpReconnect(
+                        appContext, warpGeneration,
+                        preserveSmart = laneNow == Lane.SMART,
+                        reason = "sustained probe failure"
+                    )
+                    break
+                }
+                if (laneNow == Lane.PSIPHON ||
+                    (laneNow == Lane.SMART && smartStage == SmartScoring.Stage.PSIPHON)
+                ) {
+                    // Psiphon watchdog owns recovery.
+                    break
+                }
+                // System lane profiles (WARP/Psiphon/chain) are never
+                // auto-switched away from, whatever the lane claim says.
+                val selectedProfile = MmkvManager.getSelectServer()
+                    ?.let { MmkvManager.decodeServerConfig(it) }
+                if (selectedProfile?.systemProfile == true) {
+                    LogUtil.w(AppConfig.TAG,
+                        "SilcoConnect: auto-switch skipped for system profile")
+                    break
+                }
                 if (System.currentTimeMillis() < cooldownUntil) continue
                 if (switches >= maxSwitches) {
                     LogUtil.w(AppConfig.TAG, "SilcoConnect: auto-switch max switches reached")
@@ -1817,7 +2052,8 @@ object SilcoConnect {
             val (number, total) = attempts?.next()
                 ?: (index + 1 to candidates.size)
             _status.value = Status(
-                Lane.WARP, connecting = true,
+                if (_status.value.lane == Lane.SMART) Lane.SMART else Lane.WARP,
+                connecting = true,
                 message = str(
                     context, R.string.silco_warp_connecting_attempt,
                     number, total, candidate.label
@@ -2322,7 +2558,7 @@ object SilcoConnect {
                         if (alive() && _status.value.connected) msg else null
                     }
                     SmartScoring.Stage.WARP -> {
-                        val msg = connectWarp(context, start)
+                        val msg = connectWarp(context, start, preserveSmart = true)
                         if (alive() && _status.value.connected) msg else null
                     }
                     SmartScoring.Stage.CDN -> {
@@ -2370,6 +2606,10 @@ object SilcoConnect {
                 // Clean slate before next stage.
                 runCatching { LauncherManager.stopService(context) }
                 if (stage == SmartScoring.Stage.PSIPHON) runCatching { PsiphonManager.stop() }
+                if (stage == SmartScoring.Stage.WARP) {
+                    AetherCore.onTunnelDied = null
+                    runCatching { AetherCore.stop() }
+                }
             }
             val msg = str(context, R.string.silco_smart_failed)
             _status.value = Status(Lane.SMART, message = msg)
@@ -2394,15 +2634,23 @@ object SilcoConnect {
         smartActive = false
         psiGeneration++
         warpGeneration++
+        // Manual disconnect is final: no auto-reconnect zombie.
+        cancelWarpReconnect()
+        AetherCore.onTunnelDied = null
         LogUtil.i(AppConfig.TAG, "SilcoConnect: Smart disconnect requested")
         recordSmartDisconnect()
         LauncherManager.stopService(context)
         PsiphonManager.stop()
+        runCatching { AetherCore.stop() }
         clear()
     }
 
     fun disconnectWarp(context: Context) {
         warpGeneration++
+        // Manual disconnect is final: cancel any pending
+        // auto-reconnect before it can fire.
+        cancelWarpReconnect()
+        AetherCore.onTunnelDied = null
         LogUtil.i(AppConfig.TAG, "SilcoConnect: WARP disconnect requested")
         AetherCore.cancel()
         LauncherManager.stopService(context)
@@ -2681,6 +2929,23 @@ object SilcoConnect {
     }
 
     /**
+     * Dead Emergency sub decision from its Subscription-Userinfo header
+     * (upload/download/total/expire). Exhausted (used >= total) or
+     * expired subs are dead; missing/unknown data is NOT dead, so a
+     * panel without the header never loses healthy configs.
+     */
+    fun emergencySubDead(userInfo: String?, nowSeconds: Long): Boolean {
+        val info = com.v2ray.ang.handler.SubscriptionInfoParser.parse(
+            userInfo, null, null, null
+        ) ?: return false
+        if (info.expireProvided && info.expire > 0 && info.expire <= nowSeconds) return true
+        if (info.totalProvided && info.total > 0 &&
+            info.upload + info.download >= info.total
+        ) return true
+        return false
+    }
+
+    /**
      * The mother subscription contains many subscription links. Every link
      * is opened and all of its configs are collected under the single
      * "Silco Emergency" subscription (10 links x 10 configs = 100 configs).
@@ -2721,16 +2986,58 @@ object SilcoConnect {
         // genuinely new configs.
         val syncDeadline = System.currentTimeMillis() + 90_000
         val fetched = mutableListOf<Pair<String, String>>()
+        val deadNumbers = mutableSetOf<Int>()
+        var skippedDead = 0
         for (link in links) {
             if (System.currentTimeMillis() > syncDeadline) {
                 LogUtil.w(AppConfig.TAG, "SilcoConnect: Emergency sync deadline hit, returning partial result")
                 break
             }
-            val text = fetchText(link) ?: continue
+            var (text, userInfo) = fetchTextWithUserInfo(link)
+            if (text == null) continue
+            // All 10 Emergency subs answer with usage headers (user
+            // confirmed), so a missing header is suspicious: retry
+            // once. Still missing = keep the sub (never drop healthy
+            // configs on absent data) but log it, not silent health.
+            if (userInfo.isNullOrBlank()) {
+                val retry = fetchTextWithUserInfo(link)
+                if (retry.first != null) {
+                    text = retry.first
+                    userInfo = retry.second
+                }
+                if (userInfo.isNullOrBlank()) {
+                    LogUtil.w(AppConfig.TAG,
+                        "SilcoConnect: Emergency sub ${numbers[link]} sent no usage header after retry, kept unchecked")
+                }
+            }
+            // Exhausted/expired sub: its configs are never imported and
+            // its existing Emergency configs are pruned below. Unknown
+            // usage (no header) keeps the sub.
+            if (emergencySubDead(userInfo, System.currentTimeMillis() / 1000)) {
+                skippedDead++
+                numbers[link]?.let { deadNumbers += it }
+                continue
+            }
             fetched += link to text
         }
+        if (skippedDead > 0) {
+            LogUtil.i(AppConfig.TAG,
+                "SilcoConnect: Emergency skipped $skippedDead exhausted/expired subscriptions")
+            // Prune only configs carrying a dead sub's bracket number;
+            // other subs' configs, pings and favourites stay untouched.
+            val deadGuids = MmkvManager.decodeServerList(guid).filter { serverGuid ->
+                val remarks = MmkvManager.decodeServerConfig(serverGuid)?.remarks.orEmpty()
+                emergencyBracketNumber(remarks) in deadNumbers
+            }
+            if (deadGuids.isNotEmpty()) {
+                MmkvManager.removeServers(deadGuids, guid)
+                LogUtil.i(AppConfig.TAG,
+                    "SilcoConnect: Emergency pruned ${deadGuids.size} configs of dead subscriptions")
+            }
+        }
         val sourceHash = java.security.MessageDigest.getInstance("SHA-256")
-            .digest((mother + fetched.joinToString("") { it.second })
+            .digest((mother + deadNumbers.sorted().joinToString(",") +
+                fetched.joinToString("") { it.second })
                 .toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
         val existingCount = MmkvManager.decodeServerList(guid).size
@@ -2766,6 +3073,18 @@ object SilcoConnect {
         DataChangeBus.notify(DataChangeBus.Reason.SERVERS)
         return if (count > 0) str(context, R.string.silco_emergency_ready, count, links.size)
         else str(context, R.string.silco_emergency_none)
+    }
+
+    /** Body + Subscription-Userinfo header of one Emergency sub link. */
+    private fun fetchTextWithUserInfo(url: String): Pair<String?, String?> = try {
+        warpClient.newCall(
+            Request.Builder().url(url).header("User-Agent", "SilcoNG").build()
+        ).execute().use { res ->
+            if (res.isSuccessful) res.body?.string() to res.header("Subscription-Userinfo")
+            else null to null
+        }
+    } catch (e: Exception) {
+        null to null
     }
 
     private fun fetchText(url: String): String? = try {

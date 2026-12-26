@@ -12,7 +12,7 @@ import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.ui.mobile.compose.ThemeManager
 import com.v2ray.ang.util.SilcoLog
 
-class AngApplication : Application() {
+class AngApplication : Application(), Configuration.Provider {
     companion object {
         lateinit var application: AngApplication
     }
@@ -27,9 +27,10 @@ class AngApplication : Application() {
         application = this
     }
 
-    private val workManagerConfiguration: Configuration = Configuration.Builder()
-        .setDefaultProcessName("${ANG_PACKAGE}:bg")
-        .build()
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder()
+            .setDefaultProcessName("${ANG_PACKAGE}:bg")
+            .build()
 
     /**
      * Initializes the application.
@@ -59,7 +60,7 @@ class AngApplication : Application() {
         // scans are not needed for the first frame or for connecting.
         Thread {
             Thread.sleep(2_000)
-            runCatching { WorkManager.initialize(this, workManagerConfiguration) }
+            runCatching { WorkManager.getInstance(this) }
             runCatching { SettingsManager.initDeferred() }
         }.apply { isDaemon = true; name = "silcong-deferred-init" }.start()
 

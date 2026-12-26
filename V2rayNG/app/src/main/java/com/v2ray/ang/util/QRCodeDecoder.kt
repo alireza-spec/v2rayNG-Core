@@ -8,7 +8,6 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.EncodeHintType
-import com.google.zxing.NotFoundException
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.ReaderException
@@ -59,16 +58,44 @@ object QRCodeDecoder {
      * @return The generated QR code bitmap, or null if an error occurs.
      */
     fun createQRCode(text: String, size: Int = 800): Bitmap? {
-        return runCatching {
-            val hints = mapOf(EncodeHintType.CHARACTER_SET to Charsets.UTF_8)
-            val bitMatrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, hints)
-            val pixels = IntArray(size * size) { i ->
-                if (bitMatrix.get(i % size, i / size)) 0xff000000.toInt() else 0xffffffff.toInt()
+        val pixels = encodePixels(text, size) ?: return null
+        return Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).apply {
+            setPixels(pixels, 0, size, 0, 0, size, size)
+        }
+    }
+
+    /** Pure ZXing encode (no Android types): ARGB pixels, black on white. */
+    internal fun encodePixels(text: String, size: Int): IntArray? = runCatching {
+        val hints = mapOf(EncodeHintType.CHARACTER_SET to Charsets.UTF_8)
+        val bitMatrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, hints)
+        IntArray(size * size) { i ->
+            if (bitMatrix.get(i % size, i / size)) 0xff000000.toInt() else 0xffffffff.toInt()
+        }
+    }.getOrNull()
+
+    /**
+     * Pure ZXing decode of ARGB pixels. Tries both binarizers and the
+     * inverted image, so a downloaded/screenshot QR (dark or light
+     * theme, photo or gallery image) extracts back to its text.
+     */
+    internal fun decodePixels(pixels: IntArray, width: Int, height: Int): String? {
+        if (width <= 0 || height <= 0 || pixels.size < width * height) return null
+        val source = RGBLuminanceSource(width, height, pixels)
+        val reader = QRCodeReader()
+        val attempts = listOf(
+            BinaryBitmap(HybridBinarizer(source)),
+            BinaryBitmap(GlobalHistogramBinarizer(source)),
+            BinaryBitmap(HybridBinarizer(source.invert())),
+            BinaryBitmap(GlobalHistogramBinarizer(source.invert()))
+        )
+        for (bitmap in attempts) {
+            try {
+                return reader.decode(bitmap, HINTS).text
+            } catch (_: ReaderException) {
+                reader.reset()
             }
-            Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).apply {
-                setPixels(pixels, 0, size, 0, 0, size, size)
-            }
-        }.getOrNull()
+        }
+        return null
     }
 
     /** Read only the dimensions first: decoding also needs an IntArray and a luminance plane. */
@@ -102,14 +129,7 @@ object QRCodeDecoder {
                 val pixels = IntArray(it.width * it.height).also { array ->
                     it.getPixels(array, 0, it.width, 0, 0, it.width, it.height)
                 }
-                val source = RGBLuminanceSource(it.width, it.height, pixels)
-                val qrReader = QRCodeReader()
-
-                try {
-                    qrReader.decode(BinaryBitmap(GlobalHistogramBinarizer(source)), HINTS).text
-                } catch (e: NotFoundException) {
-                    qrReader.decode(BinaryBitmap(GlobalHistogramBinarizer(source.invert())), HINTS).text
-                }
+                decodePixels(pixels, it.width, it.height)
             }.getOrNull()
         }
     }

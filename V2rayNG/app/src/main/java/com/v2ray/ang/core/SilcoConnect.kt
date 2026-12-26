@@ -3018,7 +3018,7 @@ object SilcoConnect {
                 numbers[link]?.let { deadNumbers += it }
                 continue
             }
-            fetched += link to text
+            fetched.add(link to text)
         }
         if (skippedDead > 0) {
             LogUtil.i(AppConfig.TAG,

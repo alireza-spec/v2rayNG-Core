@@ -153,7 +153,7 @@ object AetherCore {
                 rememberedProtocol != "auto" &&
                 (base.protocol == "auto" || base.protocol == rememberedProtocol) &&
                 peer.split(",").map { it.trim() }.let { hops ->
-                    hops.size == if (rememberedProtocol in setOf("gool-classic", "mim")) 2 else 1 &&
+                    (hops.size == if (rememberedProtocol in setOf("gool-classic", "mim")) 2 else 1) &&
                         hops.all { validPeer(it) }
                 }
         }

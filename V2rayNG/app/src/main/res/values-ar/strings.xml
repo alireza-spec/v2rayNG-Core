@@ -974,7 +974,7 @@
     <string name="silco_emergency_count">خوادم Emergency في القائمة الآن: %1$d</string>
     <string name="silco_tools_section_connection">الاتصال</string>
     <string name="silco_tools_section_network">الشبكة</string>
-    <string name="silco_tools_section_text_qr">النص وQR</string>
+    <string name="silco_tools_section_text_qr">النص وBase64</string>
     <string name="silco_tools_section_config">التهيئة</string>
     <string name="silco_tools_section_diagnostics">التشخيص</string>
     <string name="silco_tool_run">تشغيل</string>
@@ -1006,7 +1006,16 @@
     <string name="silco_tool_text_input">النص</string>
     <string name="silco_tool_b64enc_desc">ترميز Base64 القياسي والآمن لـ URL للنص أعلاه.</string>
     <string name="silco_tool_b64dec_desc">يفكّ ترميز Base64 القياسي أو الآمن لـ URL، مع الحشو أو بدونه.</string>
-    <string name="silco_tool_qr_desc">رمز QR للنص أعلاه.</string>
+    <string name="silco_tool_qr_desc">حوّل النص إلى رمز QR ثم نزّله كصورة.</string>
+    <string name="silco_tools_section_qr">رمز QR</string>
+    <string name="silco_tool_qr_input">نص رمز QR</string>
+    <string name="silco_tool_qr_decode">رمز QR إلى نص</string>
+    <string name="silco_tool_qr_decode_desc">اختر صورة QR من المعرض أو الملفات لاستخراج نصها.</string>
+    <string name="silco_tool_qr_choose">اختيار صورة</string>
+    <string name="silco_qr_decode_failed">لم يُعثر على رمز QR في هذه الصورة.</string>
+    <string name="silco_tool_qr_download">تنزيل QR</string>
+    <string name="silco_qr_saved">حُفظ QR في المعرض: %1$s</string>
+    <string name="silco_qr_save_failed">تعذّر حفظ QR.</string>
     <string name="silco_tool_vlessmod_desc">التكوين في سطر واحد، وعناوين IP/المضيفات النظيفة في الأسطر التالية. يتغير المضيف فقط؛ وتبقى SNI والمسار والملاحظة كما هي.</string>
     <string name="silco_tool_vless_input">التكوين، ثم عنوان IP/مضيف واحد في كل سطر</string>
     <string name="silco_tool_extract_desc">يجد التكوينات داخل أي نص (أو كتلة Base64) ويستوردها.</string>

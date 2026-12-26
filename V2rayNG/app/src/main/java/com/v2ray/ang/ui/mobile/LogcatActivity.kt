@@ -118,6 +118,11 @@ fun LogcatScreen(
     var followTail by remember { mutableStateOf(true) }
 
     val listState = rememberLazyListState()
+    // Stable: a fresh lambda per item recomposed every visible log
+    // row whenever the screen recomposed (each new log line).
+    val onLogLongClick: (String) -> Unit = remember(context) {
+        { text -> Utils.setClipboard(context, text) }
+    }
 
     // Live tail: keep the newest line in view while following.
     LaunchedEffect(logs.size, followTail) {
@@ -212,8 +217,8 @@ fun LogcatScreen(
                     .verticalScrollbar(listState),
                 contentPadding = NavigationBarsBottomPadding()
             ) {
-                items(items = logs, key = { it.key }) { log ->
-                    LogcatItem(log = log.text, onLongClick = { Utils.setClipboard(context, log.text) })
+                items(items = logs, key = { it.key }, contentType = { "log" }) { log ->
+                    LogcatItem(log = log.text, onLongClick = onLogLongClick)
                     ItemDivider()
                 }
             }
@@ -223,11 +228,11 @@ fun LogcatScreen(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LogcatItem(log: String, onLongClick: () -> Unit) {
+private fun LogcatItem(log: String, onLongClick: (String) -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .combinedClickable(onClick = {}, onLongClick = onLongClick)
+            .combinedClickable(onClick = {}, onLongClick = { onLongClick(log) })
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
         Text(

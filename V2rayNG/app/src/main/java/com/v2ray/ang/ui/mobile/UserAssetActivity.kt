@@ -69,6 +69,10 @@ import com.v2ray.ang.vm.AssetFileMetadata
 import com.v2ray.ang.vm.UserAssetUiState
 import com.v2ray.ang.vm.UserAssetViewModel
 import java.io.File
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 
@@ -82,7 +86,7 @@ private data class AssetDeleteTarget(val guid: String, val name: String) {
     companion object {
         val Saver = listSaver<AssetDeleteTarget?, String>(
             save = { target -> target?.let { listOf(it.guid, it.name) }.orEmpty() },
-            restore = { AssetDeleteTarget(it[0], it[1]) },
+            restore = { if (it.size >= 2) AssetDeleteTarget(it[0], it[1]) else null },
         )
     }
 }
@@ -147,7 +151,7 @@ class UserAssetActivity : HelperBaseComponentActivity() {
                     toast(R.string.msg_remark_is_duplicate)
                 } else {
                     MmkvManager.encodeAsset(assetId, assetItem)
-                    copyFile(uri)
+                    copyFile(uri, assetId)
                 }
             }.onFailure {
                 toastError(R.string.toast_asset_copy_failed)
@@ -156,16 +160,29 @@ class UserAssetActivity : HelperBaseComponentActivity() {
         }
     }
 
-    private fun copyFile(uri: Uri): String {
+    private fun copyFile(uri: Uri, assetId: String) {
+        // Geo asset files can be tens of MB: copying on the main
+        // thread froze the UI (ANR risk). Copy on IO, report on main.
         val targetFile = File(extDir, getCursorName(uri) ?: uri.toString())
-        contentResolver.openInputStream(uri).use { inputStream ->
-            targetFile.outputStream().use { fileOut ->
-                inputStream?.copyTo(fileOut)
+        lifecycleScope.launch {
+            val copied = withContext(Dispatchers.IO) {
+                runCatching {
+                    contentResolver.openInputStream(uri)?.use { inputStream ->
+                        targetFile.outputStream().use { fileOut ->
+                            inputStream.copyTo(fileOut)
+                        }
+                    } ?: error("Cannot open asset file")
+                }.isSuccess
+            }
+            if (copied) {
                 toastSuccess(R.string.toast_success)
                 viewModel.reload(extDir)
+            } else {
+                // Same cleanup the synchronous copy failure had.
+                MmkvManager.removeAssetUrl(assetId)
+                toastError(R.string.toast_asset_copy_failed)
             }
         }
-        return targetFile.path
     }
 
     private fun getCursorName(uri: Uri): String? = try {

@@ -93,8 +93,8 @@ fun CheckUpdateScreen(
         }
     }
 
-    if (showUpdateDialog && updateResult != null) {
-        val result = updateResult!!
+    val result = updateResult
+    if (showUpdateDialog && result != null) {
         AlertDialog(
             onDismissRequest = { viewModel.dismissUpdateDialog() },
             title = { Text(stringResource(R.string.update_new_version_found, result.latestVersion ?: "")) },

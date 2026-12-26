@@ -122,7 +122,9 @@ fun SubEditScreen(
     var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
     var showPrevProfileDialog by rememberSaveable { mutableStateOf(false) }
     var showNextProfileDialog by rememberSaveable { mutableStateOf(false) }
-    val confirmRemove = MmkvManager.decodeSettingsBool(AppConfig.PREF_CONFIRM_REMOVE, false)
+    val confirmRemove = androidx.compose.runtime.remember {
+        MmkvManager.decodeSettingsBool(AppConfig.PREF_CONFIRM_REMOVE, false)
+    }
     val scrollState = rememberScrollState()
 
     fun buildSubItem(): SubscriptionItem {

@@ -117,7 +117,9 @@ fun SubSettingScreen(
     var showMenu by remember { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
     var removeTarget by remember { mutableStateOf<SubscriptionDeleteTarget?>(null) }
-    val confirmRemove = MmkvManager.decodeSettingsBool(AppConfig.PREF_CONFIRM_REMOVE, false)
+    val confirmRemove = androidx.compose.runtime.remember {
+        MmkvManager.decodeSettingsBool(AppConfig.PREF_CONFIRM_REMOVE, false)
+    }
 
     var shareTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     val qrCodeBitmap by viewModel.qrCode.collectAsStateWithLifecycle()
@@ -324,8 +326,7 @@ fun SubSettingScreen(
         }
     }
 
-    if (shareTarget != null) {
-        val (_, url) = shareTarget!!
+    shareTarget?.let { (_, url) ->
         SelectListDialog(
             options = SubscriptionShareAction.entries,
             optionText = { stringResource(it.labelRes) },

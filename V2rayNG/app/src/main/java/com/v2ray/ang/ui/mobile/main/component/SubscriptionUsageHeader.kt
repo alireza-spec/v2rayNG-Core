@@ -16,10 +16,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -33,6 +33,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +57,11 @@ import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.util.Utils
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -98,7 +104,10 @@ internal fun usageBarColor(fraction: Float?, expired: Boolean): Color {
 internal fun SubscriptionUsageHeader(
     groupId: String,
     subscription: SubscriptionItem?,
-    rows: List<ServerRowUiModel>,
+    // Rows are read only inside the info dialog (collected there), so
+    // ping-result flushes that replace the row list do not recompose
+    // this header on every flush.
+    groupStateFlow: StateFlow<ServerGroupUiState>,
     refreshing: Boolean,
     onRefresh: () -> Unit,
 ) {
@@ -199,9 +208,10 @@ internal fun SubscriptionUsageHeader(
     }
 
     if (showInfo) {
+        val groupState by groupStateFlow.collectAsStateWithLifecycle()
         SubscriptionInfoDialog(
             subscription = subscription,
-            rows = rows,
+            rows = groupState.rows,
             refreshing = refreshing,
             onRefresh = onRefresh,
             onDismiss = { showInfo = false },
@@ -231,8 +241,8 @@ private fun expirySummaryText(subscription: SubscriptionItem): String {
             stringResource(R.string.sub_usage_no_expiry)
         } else ""
     }
-    val date = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
-        .format(Date(info.expire * 1000L))
+    val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
+    val date = remember(info.expire) { dateFormat.format(Date(info.expire * 1000L)) }
     return if (info.expire * 1000L < System.currentTimeMillis()) {
         stringResource(R.string.sub_usage_expired) + " · " + date
     } else {
@@ -312,6 +322,7 @@ private fun SubscriptionInfoDialog(
     fun s(id: Int, vararg args: Any): String =
         if (args.isEmpty()) res.getString(id) else res.getString(id, *args)
 
+    val scope = rememberCoroutineScope()
     fun copy(text: String) {
         if (text.isEmpty()) return
         Utils.setClipboard(context, text)
@@ -340,12 +351,16 @@ private fun SubscriptionInfoDialog(
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(
+                // LazyColumn: a subscription can hold thousands of
+                // configs; the old scrolling Column composed every
+                // config row up front and froze opening this dialog.
+                LazyColumn(
                     modifier = Modifier
                         .heightIn(max = 660.dp)
-                        .verticalScroll(rememberScrollState())
                         .padding(16.dp),
                 ) {
+                  item {
+                    Column {
                     // Top row: language selector, Telegram, refresh.
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Row(
@@ -626,16 +641,23 @@ private fun SubscriptionInfoDialog(
                         )
                         if (!locked) {
                             TextButton(onClick = {
-                                copy(
-                                    rows.map { AngConfigManager.shareConfigLink(it.guid) }
-                                        .filter { it.isNotEmpty() }.joinToString("\n")
-                                )
+                                // One MMKV decode per config: keep a
+                                // large subscription off the main thread.
+                                scope.launch {
+                                    val links = withContext(Dispatchers.IO) {
+                                        rows.map { AngConfigManager.shareConfigLink(it.guid) }
+                                            .filter { it.isNotEmpty() }.joinToString("\n")
+                                    }
+                                    copy(links)
+                                }
                             }) {
                                 Text(s(R.string.sub_panel_copy_all))
                             }
                         }
                     }
-                    rows.forEach { row ->
+                    }
+                  }
+                  items(rows, key = { it.guid }) { row ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -718,7 +740,9 @@ private fun SubscriptionInfoDialog(
                                 }
                             }
                         }
-                    }
+                  }
+                  item {
+                    Column {
                     Spacer(Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -728,6 +752,8 @@ private fun SubscriptionInfoDialog(
                             Text(s(R.string.sub_usage_close))
                         }
                     }
+                    }
+                  }
                 }
             }
         }

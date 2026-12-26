@@ -2,6 +2,7 @@ package com.v2ray.ang.ui.mobile.main.component
 
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.entities.ProfileItem
@@ -106,13 +107,17 @@ fun ShareMethodDialog(
     more: Boolean,
     onDismiss: () -> Unit,
     onAction: (MainAction) -> Unit,
-    onRemove: (String, String) -> Unit,
+    onRemove: (String, String, Boolean) -> Unit,
 ) {
-    val menuActions = serverMenuActions(
-        isComplexProfile = profile.configType.isComplexType(),
-        includeManagementActions = more,
-        shareLocked = MmkvManager.isShareLockedProfile(profile),
-    )
+    // isShareLockedProfile can decode the owning subscription from
+    // MMKV; do it once per dialog, not per recomposition.
+    val menuActions = remember(guid, profile, more) {
+        serverMenuActions(
+            isComplexProfile = profile.configType.isComplexType(),
+            includeManagementActions = more,
+            shareLocked = MmkvManager.isShareLockedProfile(profile),
+        )
+    }
     SelectListDialog(
         options = menuActions,
         optionText = { stringResource(it.labelRes) },
@@ -124,12 +129,16 @@ fun ShareMethodDialog(
     )
 }
 
-internal fun ServerMenuAction.dispatch(guid: String, profile: ProfileItem, onAction: (MainAction) -> Unit, onRemove: (String, String) -> Unit) {
+internal fun ServerMenuAction.dispatch(guid: String, profile: ProfileItem, onAction: (MainAction) -> Unit, onRemove: (String, String, Boolean) -> Unit) {
     when (this) {
         ServerMenuAction.ShareQRCode -> onAction(MainAction.ShareQRCode(guid))
         ServerMenuAction.ShareClipboard -> onAction(MainAction.ShareClipboard(guid))
         ServerMenuAction.ShareFullContent -> onAction(MainAction.ShareFullContent(guid))
         ServerMenuAction.Edit -> onAction(MainAction.EditServer(guid, profile))
-        ServerMenuAction.Delete -> onRemove(guid, profile.remarks)
+        ServerMenuAction.Delete -> onRemove(
+            guid,
+            profile.remarks,
+            profile.systemProfile == true || profile.remarks in MmkvManager.SYSTEM_REMARKS,
+        )
     }
 }

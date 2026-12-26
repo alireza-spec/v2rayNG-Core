@@ -60,7 +60,6 @@ import com.v2ray.ang.R
 import com.v2ray.ang.dto.GroupMapItem
 import com.v2ray.ang.handler.FavouritesManager
 import com.v2ray.ang.handler.MmkvManager
-import com.v2ray.ang.dto.entities.ServersCache
 import com.v2ray.ang.vm.MainViewModel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withTimeoutOrNull
@@ -172,8 +171,8 @@ fun GroupTabBar(
                         enabled = !pinned,
                         modifier = Modifier.animateItem()
                     ) { isDragging ->
-                        val serverFlow = remember(group.id, mainViewModel) {
-                            mainViewModel.serversForGroup(group.id)
+                        val countFlow = remember(group.id, mainViewModel) {
+                            mainViewModel.serverCountForGroup(group.id)
                         }
                         val hapticFeedback = LocalHapticFeedback.current
                         val scale by animateFloatAsState(
@@ -184,7 +183,7 @@ fun GroupTabBar(
                             group = group,
                             selected = group.id == selectedGroupId,
                             isDragging = isDragging,
-                            serverFlow = serverFlow,
+                            countFlow = countFlow,
                             onClick = { onTabClick(group.id) },
                             modifier = Modifier
                                 .widthIn(min = equalShare)
@@ -205,7 +204,7 @@ fun GroupTabBar(
                                     if (pinned) {
                                         Modifier
                                     } else {
-                                        Modifier.longHoldObserver { menuGroup = group }
+                                        Modifier.longHoldObserver(group.id) { menuGroup = group }
                                     }
                                 )
                                 .then(
@@ -356,13 +355,13 @@ private fun GroupTabItem(
     group: GroupMapItem,
     selected: Boolean,
     isDragging: Boolean,
-    serverFlow: StateFlow<List<ServersCache>>,
+    countFlow: StateFlow<Int>,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val servers by serverFlow.collectAsStateWithLifecycle()
+    val serverCount by countFlow.collectAsStateWithLifecycle()
     // The default group (empty id) never showed a count.
-    val count = if (group.id.isEmpty()) 0 else servers.size
+    val count = if (group.id.isEmpty()) 0 else serverCount
     val colors = MaterialTheme.colorScheme
 
     // One selectable node: name, count and selected state are announced together.
@@ -416,8 +415,10 @@ private fun GroupTabItem(
  * Observes in the initial pass without consuming, so the long-press drag
  * reorder handle keeps working; moving beyond touch slop cancels the hold.
  */
-private fun Modifier.longHoldObserver(onLongHold: () -> Unit): Modifier =
-    pointerInput(Unit) {
+private fun Modifier.longHoldObserver(key: Any, onLongHold: () -> Unit): Modifier =
+    // Keyed: pointerInput(Unit) kept the first tab's callback, so a
+    // recycled/renamed tab could open the menu for a stale group.
+    pointerInput(key) {
         val slop = viewConfiguration.touchSlop
         awaitPointerEventScope {
             while (true) {

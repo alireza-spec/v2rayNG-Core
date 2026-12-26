@@ -116,6 +116,12 @@ internal data class ServerRowUiModel(
     // (allocations + regex) on every recomposition while scrolling.
     val flagCode: String? = null,
     val displayRemarks: String = remarks,
+    // Precomputed at build time (background load): deriving these in
+    // composition re-ran a regex and an MMKV subscription decode +
+    // JSON parse for every row on every recomposition while scrolling.
+    val isSystem: Boolean = false,
+    val isEmergency: Boolean = false,
+    val health: ConfigHealthManager.Record? = null,
 )
 
 internal data class ServerGroupUiState(
@@ -144,9 +150,13 @@ internal data class ServerGroupUiState(
 internal fun buildServerRowUiModel(
     server: ServersCache,
     subscriptionRemarks: String,
+    isEmergencySubscription: Boolean = false,
+    healthEnabled: Boolean = true,
 ): ServerRowUiModel {
     val profile = server.profile
     val (flagCode, displayRemarks) = extractFlag(profile.remarks)
+    val isSystem = profile.systemProfile == true ||
+        profile.remarks in MmkvManager.SYSTEM_REMARKS
     return ServerRowUiModel(
         guid = server.guid,
         profile = profile,
@@ -158,6 +168,14 @@ internal fun buildServerRowUiModel(
         subscriptionBadge = subscriptionRemarks.firstOrNull()?.uppercase().orEmpty(),
         flagCode = flagCode,
         displayRemarks = displayRemarks,
+        isSystem = isSystem,
+        isEmergency = !isSystem &&
+            (isEmergencySubscription || MmkvManager.hasEmergencyBracket(profile.remarks)),
+        // Same rule the row used in composition: system rows never
+        // show a health badge. Read here, once per load, off the
+        // main thread instead of per row composition.
+        health = if (isSystem || !healthEnabled) null
+        else ConfigHealthManager.recordFor(profile),
     )
 }
 
@@ -195,7 +213,7 @@ fun GroupPagerPage(
     onEditServer: (String, ProfileItem) -> Unit,
     onShareServer: (String, ProfileItem) -> Unit,
     onMoreServer: (String, ProfileItem) -> Unit,
-    onRemoveServer: (String, String) -> Unit,
+    onRemoveServer: (String, String, Boolean) -> Unit,
     favouriteGuids: Set<String> = emptySet(),
     onToggleFavourite: (String) -> Unit = {},
     selectionMode: Boolean = false,
@@ -229,13 +247,28 @@ fun GroupPagerPage(
         )
     }
 
+    // Stable callbacks: fresh lambdas here made the header and the
+    // whole server list recompose on every group-state change (each
+    // ping-result flush), even when nothing they show had changed.
+    val onRefreshUsage = remember(groupId, mainViewModel) {
+        { mainViewModel.refreshSubscriptionUsage(groupId) }
+    }
+    val onLocateHandled = remember(groupLocateTarget, mainViewModel) {
+        { groupLocateTarget?.let { mainViewModel.onAction(MainAction.LocateHandled(it)) } }
+    }
+    val onMoveServer = remember(groupId, mainViewModel) {
+        { from: String, to: String ->
+            mainViewModel.onAction(MainAction.MoveServer(groupId, from, to))
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         SubscriptionUsageHeader(
             groupId = groupId,
             subscription = groupState.subscription,
-            rows = groupState.rows,
+            groupStateFlow = groupStateFlow,
             refreshing = groupState.usageRefreshing,
-            onRefresh = { mainViewModel.refreshSubscriptionUsage(groupId) },
+            onRefresh = onRefreshUsage,
         )
         Box(modifier = Modifier.weight(1f)) {
             ServerListPage(
@@ -245,15 +278,13 @@ fun GroupPagerPage(
         canReorder = canReorder,
         doubleColumnDisplay = doubleColumnDisplay,
         actions = actions,
-        onLocateHandled = { groupLocateTarget?.let { mainViewModel.onAction(MainAction.LocateHandled(it)) } },
+        onLocateHandled = onLocateHandled,
                 favouriteGuids = favouriteGuids,
                 selectionMode = selectionMode,
                 selectedGuids = selectedGuids,
                 onToggleSelect = onToggleSelect,
                 onLongPressSelect = onLongPressSelect,
-                onMoveServer = { from, to ->
-                    mainViewModel.onAction(MainAction.MoveServer(groupId, from, to))
-                },
+                onMoveServer = onMoveServer,
                 contentPadding = contentPadding
             )
         }
@@ -266,7 +297,7 @@ private class ServerRowActions(
     val edit: (String, ProfileItem) -> Unit,
     val share: (String, ProfileItem) -> Unit,
     val more: (String, ProfileItem) -> Unit,
-    val remove: (String, String) -> Unit,
+    val remove: (String, String, Boolean) -> Unit,
     val toggleFavourite: (String) -> Unit = {},
 )
 
@@ -528,9 +559,8 @@ private fun ServerListItem(
     onToggleSelect: (String) -> Unit = {},
     onLongPressSelect: (String) -> Unit = {},
 ) {
-    val isSystem = row.profile.systemProfile == true ||
-        row.profile.remarks in MmkvManager.SYSTEM_REMARKS
-    val isEmergency = !isSystem && MmkvManager.isEmergencyProfile(row.profile)
+    val isSystem = row.isSystem
+    val isEmergency = row.isEmergency
     val context = LocalContext.current
     // System lane rows never show a fake -1ms; real proof ping lives in
     // the lane status, not in a stored test delay.
@@ -668,7 +698,7 @@ private fun ServerListItem(
                             actions.toggleFavourite(row.guid)
                         }
                         IconButton(
-                            onClick = { actions.remove(row.guid, row.remarks) },
+                            onClick = { actions.remove(row.guid, row.remarks, row.isSystem) },
                             Modifier.size(36.dp)
                         ) {
                             Icon(
@@ -695,7 +725,7 @@ private fun ServerListItem(
                     FavouriteStarButton(isFavourite) {
                         actions.toggleFavourite(row.guid)
                     }
-                    IconButton(onClick = { actions.remove(row.guid, row.remarks) }, Modifier.size(36.dp)) {
+                    IconButton(onClick = { actions.remove(row.guid, row.remarks, row.isSystem) }, Modifier.size(36.dp)) {
                         Icon(
                             painterResource(R.drawable.ic_delete_24dp),
                             stringResource(R.string.acc_delete),
@@ -731,7 +761,7 @@ private fun ServerListItem(
                     FavouriteStarButton(isFavourite) {
                         actions.toggleFavourite(row.guid)
                     }
-                    IconButton(onClick = { actions.remove(row.guid, row.remarks) }, Modifier.size(36.dp)) {
+                    IconButton(onClick = { actions.remove(row.guid, row.remarks, row.isSystem) }, Modifier.size(36.dp)) {
                         Icon(
                             painterResource(R.drawable.ic_delete_24dp),
                             stringResource(R.string.acc_delete),
@@ -781,9 +811,8 @@ private fun ServerListItem(
                 )
             }
             // Config health: only when a real measurement exists.
-            val health = remember(row.guid, row.testDelayMillis) {
-                if (isSystem) null else ConfigHealthManager.recordFor(row.profile)
-            }
+            // Precomputed in the row model; refreshed with ping results.
+            val health = row.health
             if (health != null) {
                 val statusText = stringResource(
                     when (health.status) {

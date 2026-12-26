@@ -21,7 +21,11 @@ data class ServerDeleteTarget(
                 }.orEmpty()
             },
             restore = {
-                ServerDeleteTarget(it[0], it[1], it.getOrNull(2) == "true")
+                if (it.size >= 2) {
+                    ServerDeleteTarget(it[0], it[1], it.getOrNull(2) == "true")
+                } else {
+                    null
+                }
             },
         )
     }

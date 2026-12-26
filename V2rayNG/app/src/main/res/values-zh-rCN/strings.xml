@@ -964,7 +964,7 @@
     <string name="silco_emergency_count">当前列表中的 Emergency 服务器：%1$d</string>
     <string name="silco_tools_section_connection">连接</string>
     <string name="silco_tools_section_network">网络</string>
-    <string name="silco_tools_section_text_qr">文本与 QR</string>
+    <string name="silco_tools_section_text_qr">文本与 Base64</string>
     <string name="silco_tools_section_config">配置</string>
     <string name="silco_tools_section_diagnostics">诊断</string>
     <string name="silco_tool_run">运行</string>
@@ -996,7 +996,16 @@
     <string name="silco_tool_text_input">文本</string>
     <string name="silco_tool_b64enc_desc">上方文本的标准 Base64 和 URL 安全 Base64。</string>
     <string name="silco_tool_b64dec_desc">解码标准或 URL 安全 Base64，支持带或不带填充。</string>
-    <string name="silco_tool_qr_desc">上方文本的 QR 码。</string>
+    <string name="silco_tool_qr_desc">把文本变成 QR 码，再下载为图片。</string>
+    <string name="silco_tools_section_qr">QR 码</string>
+    <string name="silco_tool_qr_input">QR 码文本</string>
+    <string name="silco_tool_qr_decode">QR 码转文本</string>
+    <string name="silco_tool_qr_decode_desc">从相册或文件中选择 QR 图片，提取其中的文本。</string>
+    <string name="silco_tool_qr_choose">选择图片</string>
+    <string name="silco_qr_decode_failed">该图片中未找到 QR 码。</string>
+    <string name="silco_tool_qr_download">下载 QR</string>
+    <string name="silco_qr_saved">QR 已保存到相册：%1$s</string>
+    <string name="silco_qr_save_failed">QR 保存失败。</string>
     <string name="silco_tool_vlessmod_desc">第一行为配置，后续各行为干净 IP/主机。仅更改主机；SNI、路径和备注保持不变。</string>
     <string name="silco_tool_vless_input">配置，之后每行一个 IP/主机</string>
     <string name="silco_tool_extract_desc">从任意文本（或 Base64 数据块）中查找配置并导入。</string>
@@ -1164,6 +1173,7 @@
     <string name="silco_psiphon_connecting_detail">Psiphon 连接中 - %1$s - %2$s - %3$s</string>
     <string name="silco_psiphon_reconnecting">Psiphon 连接中 - 正在重新连接</string>
     <string name="silco_psiphon_reconnecting_attempt">Psiphon 连接中 - 正在重新连接 - 第 %1$d/3 次尝试</string>
+    <string name="silco_warp_reconnecting_attempt">WARP 连接中 - 正在重新连接 - 第 %1$d/5 次尝试</string>
     <string name="silco_psiphon_proxy_connected_msg">Psiphon 已连接，耗时 %1$dms（仅代理）— %2$s (%3$s) — SOCKS %4$d / HTTP %5$d</string>
     <string name="silco_psiphon_proxy_connected_msg_nocode">Psiphon 已连接，耗时 %1$dms（仅代理）— %2$s — SOCKS %3$d / HTTP %4$d</string>
     <string name="silco_set_section_ports">端口与网络</string>

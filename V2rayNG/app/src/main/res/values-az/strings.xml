@@ -968,7 +968,7 @@
     <string name="silco_psi_inproxy">Mövcud olduqda inproxy (Conduit) funksiyasından istifadə edin</string>
     <string name="silco_psi_inproxy_desc">Nəqliyyat məhdudiyyətini aradan qaldırır, beləliklə Psiphon taktikaları Conduit könüllüləri vasitəsilə yönləndirilə bilər.</string>
     <string name="silco_psi_inproxy_ids">Şəxsi bölmə ID-ləri (yalnız inproxy)</string>
-    <string name="silco_tools_section_text_qr">Mətn və QR</string>
+    <string name="silco_tools_section_text_qr">Mətn və Base64</string>
     <string name="silco_tools_section_config">Konfiqurasiya</string>
     <string name="silco_tools_section_diagnostics">Diaqnostika</string>
     <string name="silco_tool_run">İşə sal</string>
@@ -1000,7 +1000,16 @@
     <string name="silco_tool_text_input">Mətn</string>
     <string name="silco_tool_b64enc_desc">Yuxarıdakı mətnin standart və URL-təhlükəsiz Base64 kodlaşdırması.</string>
     <string name="silco_tool_b64dec_desc">Standart və ya URL-təhlükəsiz Base64-ü, doldurma ilə və ya olmadan dekodlayır.</string>
-    <string name="silco_tool_qr_desc">Yuxarıdakı mətnin QR kodu.</string>
+    <string name="silco_tool_qr_desc">Mətni QR koda çevir, sonra şəkil kimi yüklə.</string>
+    <string name="silco_tools_section_qr">QR kod</string>
+    <string name="silco_tool_qr_input">QR kod üçün mətn</string>
+    <string name="silco_tool_qr_decode">QR koddan mətnə</string>
+    <string name="silco_tool_qr_decode_desc">Mətnini çıxarmaq üçün qalereyadan və ya fayllardan QR şəkli seç.</string>
+    <string name="silco_tool_qr_choose">Şəkil seç</string>
+    <string name="silco_qr_decode_failed">Bu şəkildə QR kod tapılmadı.</string>
+    <string name="silco_tool_qr_download">QR yüklə</string>
+    <string name="silco_qr_saved">QR qalereyada saxlandı: %1$s</string>
+    <string name="silco_qr_save_failed">QR saxlanmadı.</string>
     <string name="silco_tool_vlessmod_desc">Bir sətirdə konfiqurasiya, sonrakı sətirlərdə təmiz IP-lər/host adları. Yalnız host adı dəyişir; SNI, yol və qeyd qalır.</string>
     <string name="silco_tool_vless_input">Konfiqurasiya, sonra hər sətirdə bir IP/host adı</string>
     <string name="silco_tool_extract_desc">İstənilən mətnin (və ya Base64 blokunun) içindəki konfiqurasiyaları tapır və idxal edir.</string>

@@ -113,12 +113,25 @@ internal fun bulkTestWatchdogMs(count: Int, onlyTcp: Boolean, concurrency: Int):
 private fun applyTestDelayResultsToRows(
     rows: List<ServerRowUiModel>,
     updates: Map<String, Long>,
-): List<ServerRowUiModel> = rows.map { row ->
-    val delayMillis = updates[row.guid]
-    if (delayMillis == null || delayMillis == row.testDelayMillis) {
-        row
-    } else {
-        row.copy(testDelayMillis = delayMillis)
+): List<ServerRowUiModel> {
+    // Health is precomputed in the row model; a fresh ping result is
+    // when its record may have changed, so refresh it for updated
+    // rows only (the row used to re-read it in composition).
+    val healthEnabled = com.v2ray.ang.handler.ConfigHealthManager.enabled()
+    return rows.map { row ->
+        val delayMillis = updates[row.guid]
+        if (delayMillis == null || delayMillis == row.testDelayMillis) {
+            row
+        } else {
+            row.copy(
+                testDelayMillis = delayMillis,
+                health = if (healthEnabled && !row.isSystem) {
+                    com.v2ray.ang.handler.ConfigHealthManager.recordFor(row.profile)
+                } else {
+                    null
+                },
+            )
+        }
     }
 }
 
@@ -222,9 +235,12 @@ class MainViewModel(
 
     // ---------- Groups & cache ----------
     private val cacheMutex = Mutex()
-    private val groupDataCache = mutableMapOf<String, List<ServersCache>>()
+    // Concurrent: cached reads (select-all, system check) happen on
+    // the main thread while loads write from IO/Default.
+    private val groupDataCache = ConcurrentHashMap<String, List<ServersCache>>()
     private val groupUiFlows = ConcurrentHashMap<String, MutableStateFlow<ServerGroupUiState>>()
     private val groupServerFlows = ConcurrentHashMap<String, StateFlow<List<ServersCache>>>()
+    private val groupCountFlows = ConcurrentHashMap<String, StateFlow<Int>>()
     private val groupLoadMutexes = ConcurrentHashMap<String, Mutex>()
     private val serverOrderPersistenceJobs = mutableMapOf<String, Job>()
 
@@ -466,10 +482,7 @@ class MainViewModel(
             // after a process restart cleared that status.
             val lane = SilcoConnect.status.value
                 .takeIf { it.connected }?.lane
-                ?: SilcoConnect.laneForRemarks(
-                    MmkvManager.getSelectServer()
-                        ?.let { MmkvManager.decodeServerConfig(it)?.remarks }
-                )
+                ?: SilcoConnect.laneForRemarks(selectedRemarksCached())
             when (lane) {
                 SilcoConnect.Lane.PSIPHON ->
                     getString(R.string.silco_psiphon_connected_in, delay)
@@ -492,6 +505,22 @@ class MainViewModel(
         return "$status\n(${result.country ?: unknown}) ${result.ipAddress ?: unknown}"
     }
 
+    // formatStatus runs in composition; decoding the selected
+    // profile from MMKV there on every recomposition is waste when
+    // the selection has not changed.
+    @Volatile
+    private var cachedSelectedRemarks: Pair<String?, String?>? = null
+
+    private fun selectedRemarksCached(): String? {
+        val guid = MmkvManager.getSelectServer()
+        cachedSelectedRemarks?.let { (cachedGuid, remarks) ->
+            if (cachedGuid == guid) return remarks
+        }
+        val remarks = guid?.let { MmkvManager.decodeServerConfig(it)?.remarks }
+        cachedSelectedRemarks = guid to remarks
+        return remarks
+    }
+
     // ---------- Public state accessors ----------
     fun serversForGroup(groupId: String): StateFlow<List<ServersCache>> =
         groupServerFlows.computeIfAbsent(groupId) {
@@ -504,6 +533,55 @@ class MainViewModel(
                     initialValue = groupState.value.servers,
                 )
         }
+
+    /**
+     * Server count for a group tab badge. Tabs used to collect the
+     * whole server list, so every ping-result flush recomposed every
+     * tab even though only the count is shown.
+     */
+    fun serverCountForGroup(groupId: String): StateFlow<Int> =
+        groupCountFlows.computeIfAbsent(groupId) {
+            val groupState = mutableServerGroupState(groupId)
+            groupState
+                .map { it.servers.size }
+                .stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000),
+                    initialValue = groupState.value.servers.size,
+                )
+        }
+
+    /**
+     * GUIDs of a group from the already-loaded cache, or null when
+     * the group was never loaded. Select-all used to decode the
+     * whole list from MMKV on the main thread.
+     */
+    internal fun cachedServerGuids(groupId: String): List<String>? =
+        groupDataCache[groupId]?.map { it.guid }
+
+    /**
+     * Whether any of [guids] is a locked system profile, answered
+     * from loaded caches where possible. The delete-selected dialog
+     * used to MMKV-decode every selected profile in composition.
+     */
+    internal fun hasSystemProfileAmong(guids: Collection<String>): Boolean {
+        if (guids.isEmpty()) return false
+        val wanted = guids.toHashSet()
+        for (servers in groupDataCache.values) {
+            for (server in servers) {
+                if (server.guid in wanted) {
+                    if (server.profile.systemProfile == true ||
+                        server.profile.remarks in MmkvManager.SYSTEM_REMARKS
+                    ) {
+                        return true
+                    }
+                    wanted.remove(server.guid)
+                    if (wanted.isEmpty()) return false
+                }
+            }
+        }
+        return wanted.any { MmkvManager.isSystemProfile(it) }
+    }
 
     internal fun serverGroupState(groupId: String): StateFlow<ServerGroupUiState> =
         mutableServerGroupState(groupId).asStateFlow()
@@ -663,13 +741,19 @@ class MainViewModel(
         val keyword = uiState.value.searchQuery.trim()
         val filteredServers = applyKeywordFilter(servers, keyword)
         val previous = mutableServerGroupState(groupId).value
+        val subscription = if (groupId.isEmpty() ||
+            FavouritesManager.isFavouritesGroup(groupId)
+        ) null else decodeSubscription(groupId)
         mutableServerGroupState(groupId).value = ServerGroupUiState(
             servers = filteredServers,
-            rows = buildServerRows(groupId, filteredServers),
+            rows = buildServerRows(
+                groupId,
+                filteredServers,
+                groupIsEmergencySubscription =
+                    subscription?.remarks == MmkvManager.EMERGENCY_SUBSCRIPTION_NAME,
+            ),
             isFiltered = keyword.isNotEmpty(),
-            subscription = if (groupId.isEmpty() ||
-                FavouritesManager.isFavouritesGroup(groupId)
-            ) null else decodeSubscription(groupId),
+            subscription = subscription,
             usageRefreshing = previous.usageRefreshing,
         )
     }
@@ -735,7 +819,11 @@ class MainViewModel(
         job.join()
     }
 
-    private fun buildServerRows(groupId: String, servers: List<ServersCache>): List<ServerRowUiModel> {
+    private fun buildServerRows(
+        groupId: String,
+        servers: List<ServersCache>,
+        groupIsEmergencySubscription: Boolean = false,
+    ): List<ServerRowUiModel> {
         val subscriptionRemarks = if (groupId.isEmpty() ||
             FavouritesManager.isFavouritesGroup(groupId)
         ) {
@@ -749,10 +837,17 @@ class MainViewModel(
         } else {
             emptyMap()
         }
+        val healthEnabled = com.v2ray.ang.handler.ConfigHealthManager.enabled()
         return servers.map { server ->
+            val remarks = subscriptionRemarks[server.profile.subscriptionId].orEmpty()
             buildServerRowUiModel(
                 server = server,
-                subscriptionRemarks = subscriptionRemarks[server.profile.subscriptionId].orEmpty()
+                subscriptionRemarks = remarks,
+                // In All/Favourites the owning subscription varies per
+                // row; in a single group it is the group's own.
+                isEmergencySubscription = groupIsEmergencySubscription ||
+                    remarks == MmkvManager.EMERGENCY_SUBSCRIPTION_NAME,
+                healthEnabled = healthEnabled,
             )
         }
     }
@@ -792,12 +887,16 @@ class MainViewModel(
                 if (forceRefresh) {
                     cacheMutex.withLock { groupDataCache.clear() }
                 }
-                val groups = getSubscriptions().map {
+                val subscriptionCaches = getSubscriptions()
+                val groups = subscriptionCaches.map {
                     GroupMapItem(
                         id = it.guid,
                         remarks = it.subscription.remarks,
                     )
                 }
+                val localGroupIds = subscriptionCaches
+                    .filter { it.subscription.isLocal }
+                    .mapTo(HashSet()) { it.guid }
                 // Any newly added subscription (manual, import, Emergency,
                 // restore) immediately becomes the selected tab, whichever
                 // screen added it: creation notifies DataChangeBus, which
@@ -834,6 +933,7 @@ class MainViewModel(
                 val validIds = groups.mapTo(HashSet()) { it.id }
                 groupUiFlows.keys.removeAll { it !in validIds }
                 groupServerFlows.keys.removeAll { it !in validIds }
+                groupCountFlows.keys.removeAll { it !in validIds }
                 groupLoadMutexes.keys.removeAll { it !in validIds }
 
                 _uiState.update {
@@ -843,6 +943,7 @@ class MainViewModel(
                         selectedGuid = getSelectServer(),
                         searchQuery = if (switchedToNewGroup) "" else it.searchQuery,
                         favouriteGuids = FavouritesManager.set(),
+                        localGroupIds = localGroupIds,
                     )
                 }
                 synchronized(newGroupLock) {

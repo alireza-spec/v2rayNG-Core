@@ -122,8 +122,19 @@ object NotificationManager {
      */
     fun ensureForeground() {
         val service = getService() ?: return
-        val notification = mBuilder?.build()
-        if (notification == null) showNotification(null) else service.startForeground(NOTIFICATION_ID, notification)
+        val builder = mBuilder
+        if (builder == null) {
+            showNotification(null)
+        } else {
+            // A builder surviving a lane switch still carries the
+            // previous profile's title; refresh it from the running
+            // profile so WARP never shows as Psiphon (or vice versa).
+            val runningName = CoreServiceManager.getRunningServerName()
+            builder.setContentTitle(
+                runningName.ifBlank { service.getString(R.string.app_name) }
+            )
+            service.startForeground(NOTIFICATION_ID, builder.build())
+        }
     }
 
     /**

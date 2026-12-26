@@ -926,7 +926,7 @@
 
     <string name="silco_tools_section_connection">Connection</string>
     <string name="silco_tools_section_network">Network</string>
-    <string name="silco_tools_section_text_qr">Text &amp; QR</string>
+    <string name="silco_tools_section_text_qr">Text &amp; Base64</string>
     <string name="silco_tools_section_config">Config</string>
     <string name="silco_tools_section_diagnostics">Diagnostics</string>
     <string name="silco_tool_run">Run</string>
@@ -958,7 +958,16 @@
     <string name="silco_tool_text_input">Text</string>
     <string name="silco_tool_b64enc_desc">Standard and URL-safe Base64 of the text above.</string>
     <string name="silco_tool_b64dec_desc">Decodes standard or URL-safe Base64, with or without padding.</string>
-    <string name="silco_tool_qr_desc">QR code of the text above.</string>
+    <string name="silco_tool_qr_desc">Turn text into a QR code, then download it as an image.</string>
+    <string name="silco_tools_section_qr">QR Code</string>
+    <string name="silco_tool_qr_input">Text for QR code</string>
+    <string name="silco_tool_qr_decode">QR code to text</string>
+    <string name="silco_tool_qr_decode_desc">Pick a QR image from gallery or files and extract its text.</string>
+    <string name="silco_tool_qr_choose">Choose image</string>
+    <string name="silco_qr_decode_failed">No QR code found in that image.</string>
+    <string name="silco_tool_qr_download">Download QR</string>
+    <string name="silco_qr_saved">QR saved to gallery: %1$s</string>
+    <string name="silco_qr_save_failed">QR could not be saved.</string>
     <string name="silco_tool_vlessmod_desc">Config on one line, clean IPs/hosts on the following lines. Only the host changes; SNI, path and remark stay.</string>
     <string name="silco_tool_vless_input">Config, then one IP/host per line</string>
     <string name="silco_tool_extract_desc">Finds configs inside any text (or a Base64 blob) and imports them.</string>

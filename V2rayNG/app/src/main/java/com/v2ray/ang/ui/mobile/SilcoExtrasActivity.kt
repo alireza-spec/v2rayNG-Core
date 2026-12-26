@@ -1,12 +1,17 @@
 package com.v2ray.ang.ui.mobile
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.Uri
 import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Bundle
+import android.os.Build
 import android.os.Environment
+import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -199,10 +204,12 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         var extractInput by rememberSaveable { mutableStateOf("") }
         var downloadInput by rememberSaveable { mutableStateOf("") }
         var qrBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+        var qrInput by rememberSaveable { mutableStateOf("") }
 
         var connectionExpanded by rememberSaveable { mutableStateOf(false) }
         var networkExpanded by rememberSaveable { mutableStateOf(false) }
         var textExpanded by rememberSaveable { mutableStateOf(false) }
+        var qrExpanded by rememberSaveable { mutableStateOf(false) }
         var configExpanded by rememberSaveable { mutableStateOf(false) }
         var diagnosticsExpanded by rememberSaveable { mutableStateOf(false) }
 
@@ -260,6 +267,18 @@ class SilcoExtrasActivity : BaseComponentActivity() {
 
         fun cancelTool(id: String) {
             toolJobs[id]?.cancel()
+        }
+
+        // QR -> text: pick a QR image from gallery/files, decode it
+        // off the main thread, show the extracted text inline.
+        val qrImagePicker = rememberLauncherForActivityResult(
+            ActivityResultContracts.GetContent()
+        ) { uri: Uri? ->
+            if (uri != null) {
+                runTool("qrdec", R.string.silco_tool_qr_decode, 30_000) {
+                    decodeQrImage(uri)
+                }
+            }
         }
 
         Scaffold(
@@ -717,20 +736,20 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                                 )
                             }
 
-                            // ── Text & QR ────────────────────────────────
+                            // ── Text & Base64 ────────────────────────────
                             ToolGroup(
                                 title = stringResource(R.string.silco_tools_section_text_qr),
-                                iconRes = R.drawable.ic_qu_scan_24dp,
+                                iconRes = R.drawable.ic_lock_24dp,
                                 expanded = textExpanded,
-                                busy = listOf("b64enc", "b64dec", "qr").any { isBusy(it) },
+                                busy = listOf("b64enc", "b64dec").any { isBusy(it) },
                                 onExpandedChange = { textExpanded = it }
                             ) {
                                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                                     ToolInputField(
                                         value = textInput,
-                                        onValueChange = { textInput = it; qrBitmap = null },
+                                        onValueChange = { textInput = it },
                                         labelRes = R.string.silco_tool_text_input,
-                                        enabled = !isBusy("b64enc") && !isBusy("b64dec") && !isBusy("qr"),
+                                        enabled = !isBusy("b64enc") && !isBusy("b64dec"),
                                         singleLine = false, minLines = 2, maxLines = 6,
                                         keyboardType = KeyboardType.Text
                                     )
@@ -756,6 +775,7 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                                     buttonText = stringResource(R.string.silco_tool_run),
                                     busy = isBusy("b64dec"),
                                     result = results["b64dec"],
+                                    divider = false,
                                     onCopy = { status = getString(R.string.silco_tool_copied) },
                                     onRun = {
                                         runTool("b64dec", R.string.silco_tool_b64dec, 10_000) {
@@ -763,6 +783,16 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                                         }
                                     }
                                 )
+                            }
+
+                            // ── QR Code (separate from Base64) ───────────
+                            ToolGroup(
+                                title = stringResource(R.string.silco_tools_section_qr),
+                                iconRes = R.drawable.ic_qu_scan_24dp,
+                                expanded = qrExpanded,
+                                busy = listOf("qr", "qrdec", "qrsave").any { isBusy(it) },
+                                onExpandedChange = { qrExpanded = it }
+                            ) {
                                 ToolItem(
                                     title = stringResource(R.string.silco_tool_qr),
                                     iconRes = R.drawable.ic_qu_scan_24dp,
@@ -770,18 +800,27 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                                     buttonText = stringResource(R.string.silco_tool_run),
                                     busy = isBusy("qr"),
                                     result = results["qr"],
-                                    divider = false,
                                     onCopy = { status = getString(R.string.silco_tool_copied) },
                                     onRun = {
                                         runTool("qr", R.string.silco_tool_qr, 15_000) {
-                                            makeQr(textInput) { qrBitmap = it }
+                                            makeQr(qrInput) { qrBitmap = it }
                                         }
+                                    },
+                                    inputContent = {
+                                        ToolInputField(
+                                            value = qrInput,
+                                            onValueChange = { qrInput = it; qrBitmap = null },
+                                            labelRes = R.string.silco_tool_qr_input,
+                                            enabled = !isBusy("qr"),
+                                            singleLine = false, minLines = 2, maxLines = 6,
+                                            keyboardType = KeyboardType.Text
+                                        )
                                     },
                                     extraContent = {
                                         qrBitmap?.let { bitmap ->
-                                            Box(
+                                            Column(
                                                 Modifier.fillMaxWidth().padding(top = 10.dp),
-                                                contentAlignment = Alignment.Center
+                                                horizontalAlignment = Alignment.CenterHorizontally
                                             ) {
                                                 Image(
                                                     bitmap.asImageBitmap(),
@@ -791,9 +830,55 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                                                         .background(Color.White)
                                                         .padding(8.dp)
                                                 )
+                                                Spacer(Modifier.height(10.dp))
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        runTool(
+                                                            "qrsave",
+                                                            R.string.silco_tool_qr_download,
+                                                            30_000
+                                                        ) { saveQrBitmap(bitmap) }
+                                                    },
+                                                    enabled = !isBusy("qrsave")
+                                                ) {
+                                                    if (isBusy("qrsave")) {
+                                                        CircularProgressIndicator(
+                                                            Modifier.size(16.dp),
+                                                            strokeWidth = 2.dp
+                                                        )
+                                                        Spacer(Modifier.width(8.dp))
+                                                    } else {
+                                                        Icon(
+                                                            painterResource(R.drawable.ic_cloud_download_24dp),
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                        Spacer(Modifier.width(6.dp))
+                                                    }
+                                                    Text(stringResource(R.string.silco_tool_qr_download))
+                                                }
+                                                results["qrsave"]?.let { saved ->
+                                                    Text(
+                                                        saved,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.padding(top = 6.dp)
+                                                    )
+                                                }
                                             }
                                         }
                                     }
+                                )
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_qr_decode),
+                                    iconRes = R.drawable.ic_image_24dp,
+                                    desc = stringResource(R.string.silco_tool_qr_decode_desc),
+                                    buttonText = stringResource(R.string.silco_tool_qr_choose),
+                                    busy = isBusy("qrdec"),
+                                    result = results["qrdec"],
+                                    divider = false,
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = { qrImagePicker.launch("image/*") }
                                 )
                             }
 
@@ -1738,6 +1823,70 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         onBitmap(bitmap)
         return if (bitmap != null) getString(R.string.silco_qr_created)
         else getString(R.string.silco_qr_failed)
+    }
+
+    /** QR image -> text, using the same decoder as config import. */
+    private fun decodeQrImage(uri: Uri): String {
+        val text = runCatching {
+            QRCodeDecoder.syncDecodeQRCode(contentResolver, uri)
+        }.getOrNull()
+        return text?.takeIf { it.isNotEmpty() }
+            ?: getString(R.string.silco_qr_decode_failed)
+    }
+
+    /**
+     * Saves the generated QR as a PNG the user can find again: gallery
+     * (Pictures/SilcoNG) on Android 10+, app Pictures folder below that.
+     * Honest result either way; a partial MediaStore row is removed.
+     */
+    private fun saveQrBitmap(bitmap: android.graphics.Bitmap): String {
+        val name = "silco-qr-" + System.currentTimeMillis() + ".png"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(
+                    MediaStore.Images.Media.RELATIVE_PATH,
+                    Environment.DIRECTORY_PICTURES + "/SilcoNG"
+                )
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
+            ) ?: return getString(R.string.silco_qr_save_failed)
+            val written = runCatching {
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                } ?: false
+            }.getOrDefault(false)
+            if (!written) {
+                runCatching { contentResolver.delete(uri, null, null) }
+                return getString(R.string.silco_qr_save_failed)
+            }
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            runCatching { contentResolver.update(uri, values, null, null) }
+            return getString(
+                R.string.silco_qr_saved,
+                Environment.DIRECTORY_PICTURES + "/SilcoNG/" + name
+            )
+        }
+        val dir = getExternalFilesDir(Environment.DIRECTORY_PICTURES)
+            ?: File(filesDir, Environment.DIRECTORY_PICTURES)
+        if (!dir.exists() && !dir.mkdirs()) {
+            return getString(R.string.silco_qr_save_failed)
+        }
+        val file = File(dir, name)
+        val written = runCatching {
+            file.outputStream().use { out ->
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+            }
+        }.getOrDefault(false)
+        if (!written) {
+            file.delete()
+            return getString(R.string.silco_qr_save_failed)
+        }
+        return getString(R.string.silco_qr_saved, file.absolutePath)
     }
 
     // ── Config tools ─────────────────────────────────────────────────────

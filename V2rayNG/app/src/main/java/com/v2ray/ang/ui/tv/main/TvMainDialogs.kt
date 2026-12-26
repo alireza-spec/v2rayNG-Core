@@ -94,7 +94,7 @@ internal fun TvMainDialogs(
                             onRestoreFocus(target.origin)
                         }
                     }
-                }) { _, name -> deleteTarget = TvDeleteTarget(name, target.origin, target.neighbor) }
+                }) { _, name, _ -> deleteTarget = TvDeleteTarget(name, target.origin, target.neighbor) }
             },
             {
                 shareTarget = null

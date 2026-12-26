@@ -970,7 +970,7 @@
     <string name="silco_emergency_count">Серверов Emergency в списке сейчас: %1$d</string>
     <string name="silco_tools_section_connection">Подключение</string>
     <string name="silco_tools_section_network">Сеть</string>
-    <string name="silco_tools_section_text_qr">Текст и QR</string>
+    <string name="silco_tools_section_text_qr">Текст и Base64</string>
     <string name="silco_tools_section_config">Конфигурация</string>
     <string name="silco_tools_section_diagnostics">Диагностика</string>
     <string name="silco_tool_run">Запустить</string>
@@ -1002,7 +1002,16 @@
     <string name="silco_tool_text_input">Текст</string>
     <string name="silco_tool_b64enc_desc">Стандартный и URL-безопасный Base64 текста выше.</string>
     <string name="silco_tool_b64dec_desc">Декодирует стандартный или URL-безопасный Base64 с заполнением или без.</string>
-    <string name="silco_tool_qr_desc">QR-код текста выше.</string>
+    <string name="silco_tool_qr_desc">Превратите текст в QR-код и скачайте его как изображение.</string>
+    <string name="silco_tools_section_qr">QR-код</string>
+    <string name="silco_tool_qr_input">Текст для QR-кода</string>
+    <string name="silco_tool_qr_decode">QR-код в текст</string>
+    <string name="silco_tool_qr_decode_desc">Выберите изображение QR из галереи или файлов, чтобы извлечь текст.</string>
+    <string name="silco_tool_qr_choose">Выбрать изображение</string>
+    <string name="silco_qr_decode_failed">В этом изображении QR-код не найден.</string>
+    <string name="silco_tool_qr_download">Скачать QR</string>
+    <string name="silco_qr_saved">QR сохранён в галерею: %1$s</string>
+    <string name="silco_qr_save_failed">Не удалось сохранить QR.</string>
     <string name="silco_tool_vlessmod_desc">Конфигурация в одной строке, чистые IP/хосты — в следующих строках. Меняется только хост; SNI, путь и примечание остаются.</string>
     <string name="silco_tool_vless_input">Конфигурация, затем по одному IP/хосту на строку</string>
     <string name="silco_tool_extract_desc">Находит конфигурации в любом тексте (или Base64-блоке) и импортирует их.</string>
@@ -1170,6 +1179,7 @@
     <string name="silco_psiphon_connecting_detail">Psiphon: подключение — %1$s — %2$s — %3$s</string>
     <string name="silco_psiphon_reconnecting">Psiphon: подключение — переподключение</string>
     <string name="silco_psiphon_reconnecting_attempt">Psiphon: подключение — переподключение — попытка %1$d/3</string>
+    <string name="silco_warp_reconnecting_attempt">WARP: подключение — переподключение — попытка %1$d/5</string>
     <string name="silco_psiphon_proxy_connected_msg">Psiphon подключён за %1$dms (только прокси) — %2$s (%3$s) — SOCKS %4$d / HTTP %5$d</string>
     <string name="silco_psiphon_proxy_connected_msg_nocode">Psiphon подключён за %1$dms (только прокси) — %2$s — SOCKS %3$d / HTTP %4$d</string>
     <string name="silco_set_section_ports">Порты и сеть</string>

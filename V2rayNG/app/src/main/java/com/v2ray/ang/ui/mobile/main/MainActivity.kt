@@ -219,13 +219,6 @@ open class MainActivity : HelperBaseComponentActivity() {
                 .putExtra(SilcoExtrasActivity.EXTRA_SECTION, SilcoExtrasActivity.SECTION_CDN)
             // Handled above; never opens a page.
             MainDestination.SilcoEmergency -> return
-            MainDestination.Promotion -> {
-                Utils.openUri(
-                    this,
-                    "${Base64Util.decode(AppConfig.APP_PROMOTION_URL)}?t=${System.currentTimeMillis()}"
-                )
-                return
-            }
         }
         settingsActivityLauncher.launch(intent)
     }

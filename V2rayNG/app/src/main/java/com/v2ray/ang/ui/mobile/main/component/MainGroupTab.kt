@@ -430,7 +430,7 @@ private fun Modifier.longHoldObserver(onLongHold: () -> Unit): Modifier =
                 var lastUptime = down.uptimeMillis
                 var pressed = true
                 while (pressed) {
-                    val remaining = 3000L - (lastUptime - down.uptimeMillis)
+                    val remaining = 1500L - (lastUptime - down.uptimeMillis)
                     val event = if (!fired && !moved && remaining > 0) {
                         withTimeoutOrNull(remaining) { awaitPointerEvent(PointerEventPass.Initial) }
                     } else {

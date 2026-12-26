@@ -22,7 +22,9 @@ import java.util.EnumMap
  * QR code decoder utility.
  */
 object QRCodeDecoder {
-    val HINTS: MutableMap<DecodeHintType, Any?> = EnumMap(DecodeHintType::class.java)
+    // Private: shared mutable hints must never be mutated by callers
+    // while camera/gallery decodes read them on other threads.
+    private val HINTS: MutableMap<DecodeHintType, Any?> = EnumMap(DecodeHintType::class.java)
 
     /** One instance per serial camera analyzer. ZXing can read the packed luminance plane directly. */
     internal class CameraFrameDecoder {
@@ -31,7 +33,11 @@ object QRCodeDecoder {
 
         fun decode(buffer: ByteBuffer, width: Int, height: Int, rowStride: Int): String? {
             if (width <= 0 || height <= 0 || rowStride < width || (height - 1L) * rowStride + width > buffer.remaining()) return null
-            if (pixels.size != width * height) pixels = ByteArray(width * height)
+            // Long math + cap: width*height as Int overflows on a bogus
+            // frame size and would allocate a wrong/tiny plane or OOM.
+            val total = width.toLong() * height
+            if (total > 16_777_216L) return null
+            if (pixels.size != total.toInt()) pixels = ByteArray(total.toInt())
             val plane = buffer.duplicate()
             if (rowStride == width) {
                 plane.get(pixels)
@@ -58,14 +64,20 @@ object QRCodeDecoder {
      * @return The generated QR code bitmap, or null if an error occurs.
      */
     fun createQRCode(text: String, size: Int = 800): Bitmap? {
+        if (size !in 1..4096) return null
         val pixels = encodePixels(text, size) ?: return null
-        return Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).apply {
-            setPixels(pixels, 0, size, 0, 0, size, size)
-        }
+        // createBitmap can throw/OOM on a low-RAM phone; a failed QR
+        // share must return null, never crash the caller.
+        return runCatching {
+            Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).apply {
+                setPixels(pixels, 0, size, 0, 0, size, size)
+            }
+        }.getOrNull()
     }
 
     /** Pure ZXing encode (no Android types): ARGB pixels, black on white. */
-    internal fun encodePixels(text: String, size: Int): IntArray? = runCatching {
+    internal fun encodePixels(text: String, size: Int): IntArray? =
+        if (size !in 1..4096) null else runCatching {
         val hints = mapOf(EncodeHintType.CHARACTER_SET to Charsets.UTF_8)
         val bitMatrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, hints)
         IntArray(size * size) { i ->
@@ -79,7 +91,9 @@ object QRCodeDecoder {
      * theme, photo or gallery image) extracts back to its text.
      */
     internal fun decodePixels(pixels: IntArray, width: Int, height: Int): String? {
-        if (width <= 0 || height <= 0 || pixels.size < width * height) return null
+        // Long math: width*height as Int can overflow negative and
+        // wave a short pixel array into RGBLuminanceSource.
+        if (width <= 0 || height <= 0 || pixels.size.toLong() < width.toLong() * height) return null
         val source = RGBLuminanceSource(width, height, pixels)
         val reader = QRCodeReader()
         val attempts = listOf(
@@ -93,29 +107,44 @@ object QRCodeDecoder {
                 return reader.decode(bitmap, HINTS).text
             } catch (_: ReaderException) {
                 reader.reset()
+            } catch (_: RuntimeException) {
+                // Corrupt dimensions/pixels from a gallery image must
+                // fail this attempt, not crash the import flow.
+                reader.reset()
             }
         }
         return null
     }
 
     /** Read only the dimensions first: decoding also needs an IntArray and a luminance plane. */
-    fun syncDecodeQRCode(resolver: ContentResolver, uri: Uri): String? {
-        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-        if (options.outWidth <= 0 || options.outHeight <= 0) return null
+    fun syncDecodeQRCode(resolver: ContentResolver, uri: Uri): String? =
+        // openInputStream throws SecurityException/FileNotFound when
+        // the picker's grant was revoked or the file vanished.
+        runCatching {
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+            if (options.outWidth <= 0 || options.outHeight <= 0) return@runCatching null
 
-        options.inJustDecodeBounds = false
-        options.inSampleSize = qrSampleSize(options.outWidth, options.outHeight)
-        val bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-        return syncDecodeQRCode(bitmap)
-    }
+            options.inJustDecodeBounds = false
+            options.inSampleSize = qrSampleSize(options.outWidth, options.outHeight)
+            val bitmap = resolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, options)
+            }
+            try {
+                syncDecodeQRCode(bitmap)
+            } finally {
+                // The decoded bitmap is ours alone; free its native
+                // memory now instead of waiting for GC on 4 GB phones.
+                bitmap?.recycle()
+            }
+        }.getOrNull()
 
     // Bound the bitmap and pixel buffers without shrinking tall phone screenshots unnecessarily.
     internal fun qrSampleSize(width: Int, height: Int): Int {
         var w = width.toLong()
         var h = height.toLong()
         var sample = 1
-        while (w * h > 2048L * 2048) {
+        while (sample < 64 && w * h > 2048L * 2048) {
             sample *= 2
             w = (w + 1) / 2
             h = (h + 1) / 2

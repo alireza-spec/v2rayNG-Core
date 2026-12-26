@@ -1163,6 +1163,7 @@
     <string name="silco_psiphon_connecting_detail">Psiphon conectando - %1$s - %2$s - %3$s</string>
     <string name="silco_psiphon_reconnecting">Psiphon conectando - reconectando</string>
     <string name="silco_psiphon_reconnecting_attempt">Psiphon conectando - reconectando - tentativa %1$d/3</string>
+    <string name="silco_warp_reconnecting_attempt">WARP conectando - reconectando - tentativa %1$d/5</string>
     <string name="silco_psiphon_proxy_connected_msg">Psiphon conectado em %1$dms (somente proxy) — %2$s (%3$s) — SOCKS %4$d / HTTP %5$d</string>
     <string name="silco_psiphon_proxy_connected_msg_nocode">Psiphon conectado em %1$dms (somente proxy) — %2$s — SOCKS %3$d / HTTP %4$d</string>
     <string name="silco_set_section_ports">Portas e rede</string>

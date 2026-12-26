@@ -131,9 +131,59 @@ object AetherCore {
      * A pinned protocol/transport/peer from the user is respected:
      * the plan is then exactly that one attempt.
      */
-    fun autoPlan(base: Settings): List<Settings> {
-        if (base.protocol != "auto") return listOf(base)
+    /**
+     * [rememberedPeer]/[rememberedProtocol] are the last gateway that
+     * carried proven traffic (persisted by the caller). Phone evidence
+     * 2026-12-26: a balanced scan probed 2100 candidates and took
+     * ~120s before the first gateway answered, while the winner then
+     * connected at once. So a remembered gateway is tried first as a
+     * pinned peer (no scan), and only its failure falls back to the
+     * normal auto-scan plan. A manual peer in [base] always wins over
+     * the remembered one, and a pinned protocol only reuses a gateway
+     * remembered for that same protocol.
+     */
+    fun autoPlan(
+        base: Settings,
+        rememberedPeer: String = "",
+        rememberedProtocol: String = "",
+        rememberedTransport: String = ""
+    ): List<Settings> {
+        val remembered = rememberedPeer.trim().takeIf { peer ->
+            base.peer.isBlank() && rememberedProtocol in PROTOCOLS &&
+                rememberedProtocol != "auto" &&
+                (base.protocol == "auto" || base.protocol == rememberedProtocol) &&
+                peer.split(",").map { it.trim() }.let { hops ->
+                    hops.size == if (rememberedProtocol in setOf("gool-classic", "mim")) 2 else 1 &&
+                        hops.all { validPeer(it) }
+                }
+        }
+        if (base.protocol != "auto") {
+            return if (remembered != null) {
+                // Remembered gateway first, then the same pinned
+                // protocol with a fresh scan if it is dead now.
+                listOf(
+                    base.copy(
+                        peer = remembered, ech = false,
+                        transport = rememberedTransport.takeIf { it in TRANSPORTS }
+                            ?: base.transport
+                    ),
+                    base
+                ).distinct()
+            } else listOf(base)
+        }
         val plan = mutableListOf<Settings>()
+        if (remembered != null) {
+            // ECH off on the fast path: the winner proved itself
+            // ECH-off, and ECH-on provisioning can die on filtered
+            // DNS before the gateway is even dialed.
+            plan += base.copy(
+                protocol = rememberedProtocol,
+                transport = rememberedTransport.takeIf { it in TRANSPORTS }
+                    ?: base.transport,
+                peer = remembered,
+                ech = false
+            )
+        }
         fun add(s: Settings) {
             val concrete = s.copy(protocol = s.protocol)
             if (concrete !in plan) plan += concrete

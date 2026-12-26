@@ -201,6 +201,14 @@ object PsiphonManager {
             }
             serviceMessenger = null
             if (bound) { runCatching { appContext?.unbindService(connection) }; bound = false }
+            // Always stop the service itself: if the messenger was
+            // already lost, MSG_STOP never arrives and its foreground
+            // notification ("SilcoNG / Psiphon") would outlive the
+            // Psiphon lane and show during WARP connecting
+            // (phone screenshot 2026-12-26).
+            appContext?.let { ctx ->
+                runCatching { ctx.stopService(Intent(ctx, PsiphonService::class.java)) }
+            }
             startedRegion = null; currentAttempt = null
             currentAttemptIndex = 0; currentAttemptTotal = 0
             _state.value = State.Idle

@@ -97,6 +97,7 @@ object SilcoLaneSettings {
     private const val K_AETHER_PEER = "silco_aether_peer"
     private const val K_AETHER_EXIT_LOC = "silco_aether_exit_loc"
     private const val K_AETHER_NAT64 = "silco_aether_nat64"
+    private const val K_AETHER_LAST_GATEWAY = "silco_aether_last_gateway"
     private const val K_WARP_MUX = "silco_warp_mux"
     private const val K_WARP_REMARK = "silco_warp_remark"
 
@@ -537,6 +538,36 @@ object SilcoLaneSettings {
         MmkvManager.encodeSettings(K_AETHER_EXIT_LOC, v.trim().uppercase())
     fun aetherNat64(): String = str(K_AETHER_NAT64, "auto")
     fun setAetherNat64(v: String) = MmkvManager.encodeSettings(K_AETHER_NAT64, v.trim())
+
+    /**
+     * Last Aether gateway that carried proven traffic, stored as
+     * "protocol|transport|peer". The next connect tries it first and
+     * skips the ~120s scan; a manual peer setting still wins (see
+     * [AetherCore.autoPlan]). Cleared when the remembered gateway
+     * fails, refreshed on every proven connect.
+     */
+    data class AetherGateway(val protocol: String, val transport: String, val peer: String)
+
+    fun aetherLastGateway(): AetherGateway? {
+        val parts = str(K_AETHER_LAST_GATEWAY).split("|")
+        if (parts.size != 3) return null
+        val (protocol, transport, peer) = parts
+        if (protocol !in AetherCore.PROTOCOLS || protocol == "auto") return null
+        if (transport !in AetherCore.TRANSPORTS) return null
+        val hops = peer.split(",").map { it.trim() }
+        val want = if (protocol in setOf("gool-classic", "mim")) 2 else 1
+        if (hops.size != want || hops.any { !AetherCore.validPeer(it) }) return null
+        return AetherGateway(protocol, transport, peer)
+    }
+
+    fun setAetherLastGateway(protocol: String, transport: String, peer: String) {
+        if (protocol == "auto" || peer.isBlank()) return
+        MmkvManager.encodeSettings(
+            K_AETHER_LAST_GATEWAY, "$protocol|$transport|${peer.trim()}"
+        )
+    }
+
+    fun clearAetherLastGateway() = MmkvManager.removeSettings(K_AETHER_LAST_GATEWAY)
 
     /**
      * The Aether settings for a connect, with the existing WARP

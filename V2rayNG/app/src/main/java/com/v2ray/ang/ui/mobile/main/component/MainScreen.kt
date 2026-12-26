@@ -24,6 +24,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,7 +65,6 @@ fun MainScreen(
     val groups = uiState.groups
     val isLoading by mainViewModel.isLoading.collectAsStateWithLifecycle()
     val isRunning = uiState.isRunning
-    val displayText = mainViewModel.formatStatus(uiState.status)
     val selectedGuid = uiState.selectedGuid
     val doubleColumnDisplay = uiState.doubleColumnDisplay
     val confirmRemove = uiState.confirmRemove
@@ -108,14 +108,20 @@ fun MainScreen(
         }
     }
     val connectMode by SilcoConnect.mode.collectAsStateWithLifecycle()
+    val displayText = remember(uiState.status, silcoStatus.connected, silcoStatus.lane) {
+        mainViewModel.formatStatus(uiState.status)
+    }
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { SilcoConnect.cleanupReadySubs() }
         onAction(MainAction.RefreshGroups)
         mainViewModel.refreshAllSubscriptionUsageOnEntry()
     }
     val context = LocalContext.current
-    val localGroups = groups.filter { group ->
-        MmkvManager.decodeSubscription(group.id)?.isLocal == true
+    // Local-group ids are computed by the ViewModel while loading
+    // groups; decoding every subscription from MMKV here ran on the
+    // main thread whenever the group list changed.
+    val localGroups = remember(groups, uiState.localGroupIds) {
+        groups.filter { group -> group.id in uiState.localGroupIds }
     }
     val wrappedOnAction: (MainAction) -> Unit = { action ->
         val isLocalImport = action is MainAction.ImportClipboard ||
@@ -142,14 +148,20 @@ fun MainScreen(
             else -> onAction(action)
         }
     }
-    val removeServer: (String, String) -> Unit = { guid, profileName ->
+    val latestConfirmRemove by rememberUpdatedState(confirmRemove)
+    val latestOnAction by rememberUpdatedState(onAction)
+    // Stable identity (latest values via rememberUpdatedState) so
+    // server rows can skip recomposition; isSystem comes from the
+    // row model instead of an MMKV decode on the delete tap.
+    val removeServer: (String, String, Boolean) -> Unit = remember {
+        { guid, profileName, isSystem ->
         // System profiles always confirm, whatever the general
         // confirm-remove preference says.
-        val isSystem = MmkvManager.isSystemProfile(guid)
-        if (confirmRemove || isSystem) {
+        if (latestConfirmRemove || isSystem) {
             showRemoveConfirm = ServerDeleteTarget(guid, profileName, isSystem)
         } else {
-            onAction(MainAction.RemoveServer(guid))
+            latestOnAction(MainAction.RemoveServer(guid))
+        }
         }
     }
 
@@ -168,6 +180,23 @@ fun MainScreen(
     }
 
     val latestGroups by rememberUpdatedState(groups)
+    // derivedStateOf: reading pagerState.currentPage directly in
+    // composition recomposed the whole main screen on pager scroll;
+    // this only invalidates when the settled tab actually changes.
+    val tabSelectedGroupId by remember(groups, uiState.selectedGroupId) {
+        derivedStateOf {
+            groups.getOrNull(pagerState.currentPage)?.id ?: uiState.selectedGroupId
+        }
+    }
+    // Stable selection callbacks: capturing selectedGuids directly
+    // gave every visible row a new lambda on each toggle, defeating
+    // row skipping.
+    val latestSelectedGuids by rememberUpdatedState(selectedGuids)
+    val onToggleSelectStable: (String) -> Unit = remember {
+        { guid ->
+            selectedGuids = VeloceLogic.toggleSelection(latestSelectedGuids, guid)
+        }
+    }
     // Height of the floating connection bar, so the server lists can scroll clear of it.
     var bottomBarHeightPx by remember { mutableIntStateOf(0) }
 
@@ -205,8 +234,7 @@ fun MainScreen(
         }
     )
 
-    if (shareTarget != null) {
-        val (guid, profile, more) = shareTarget!!
+    shareTarget?.let { (guid, profile, more) ->
         ShareMethodDialog(
             guid = guid,
             profile = profile,
@@ -332,7 +360,9 @@ fun MainScreen(
         )
     }
     if (showDeleteSelectedConfirm) {
-        val hasSystem = selectedGuids.any { MmkvManager.isSystemProfile(it) }
+        val hasSystem = remember(selectedGuids) {
+            mainViewModel.hasSystemProfileAmong(selectedGuids)
+        }
         DeleteConfirmDialog(
             message = stringResource(
                 R.string.silco_delete_selected_confirm, selectedGuids.size
@@ -359,7 +389,10 @@ fun MainScreen(
             MainDrawerContent(
                 drawerState = drawerState,
                 onNavigate = { route ->
-                    scope.launch { drawerState.close() }
+                    // Snap, don't animate: the close animation ran
+                    // against the new activity's first composition,
+                    // making every sidebar section feel heavy.
+                    scope.launch { drawerState.snapTo(DrawerValue.Closed) }
                     onNavigate(route)
                 }
             )
@@ -402,16 +435,24 @@ fun MainScreen(
                                 // Select every config in this group at
                                 // once; stay in selection mode so the
                                 // user can act on them right away.
-                                selectedGuids = when {
-                                    selectionGroupId.isEmpty() ->
-                                        MmkvManager.decodeAllServerList().toSet()
-                                    FavouritesManager.isFavouritesGroup(
-                                        selectionGroupId
-                                    ) -> FavouritesManager.set()
-                                    else -> MmkvManager.decodeServerList(
-                                        selectionGroupId
-                                    ).toSet()
-                                }
+                                // From the loaded cache: decoding
+                                // the whole list from MMKV here ran
+                                // on the main thread. The MMKV read
+                                // remains only for a group that was
+                                // never loaded.
+                                selectedGuids =
+                                    mainViewModel.cachedServerGuids(selectionGroupId)
+                                        ?.toSet()
+                                        ?: when {
+                                            selectionGroupId.isEmpty() ->
+                                                MmkvManager.decodeAllServerList().toSet()
+                                            FavouritesManager.isFavouritesGroup(
+                                                selectionGroupId
+                                            ) -> FavouritesManager.set()
+                                            else -> MmkvManager.decodeServerList(
+                                                selectionGroupId
+                                            ).toSet()
+                                        }
                             }
                             SelectionMenuAction.Cancel -> exitSelection()
                         }
@@ -446,6 +487,14 @@ fun MainScreen(
         ) { innerPadding ->
             val layoutDirection = LocalLayoutDirection.current
             val bottomBarHeight = with(LocalDensity.current) { bottomBarHeightPx.toDp() }
+            val listContentPadding = remember(bottomBarHeight) {
+                PaddingValues(
+                    start = 0.dp,
+                    top = 0.dp,
+                    end = 0.dp,
+                    bottom = bottomBarHeight + 8.dp
+                )
+            }
 
             Box(Modifier.fillMaxSize()) {
                 if (groups.isNotEmpty()) {
@@ -462,8 +511,7 @@ fun MainScreen(
                         if (groups.size > 1) {
                             GroupTabBar(
                                 groups = groups,
-                                selectedGroupId = groups.getOrNull(pagerState.currentPage)?.id
-                                    ?: uiState.selectedGroupId,
+                                selectedGroupId = tabSelectedGroupId,
                                 mainViewModel = mainViewModel,
                                 onTabClick = { groupId ->
                                     val targetIndex = groups.indexOfFirst { it.id == groupId }
@@ -520,23 +568,13 @@ fun MainScreen(
                                 selectionMode = selectionMode &&
                                     selectionGroupId == group.id,
                                 selectedGuids = selectedGuids,
-                                onToggleSelect = { guid ->
-                                    selectedGuids =
-                                        VeloceLogic.toggleSelection(
-                                            selectedGuids, guid
-                                        )
-                                },
+                                onToggleSelect = onToggleSelectStable,
                                 onLongPressSelect = { guid ->
                                     selectionGroupId = group.id
                                     selectionMode = true
                                     selectedGuids = setOf(guid)
                                 },
-                                contentPadding = PaddingValues(
-                                    start = 0.dp,
-                                    top = 0.dp,
-                                    end = 0.dp,
-                                    bottom = bottomBarHeight + 8.dp
-                                )
+                                contentPadding = listContentPadding
                             )
                         }
                     }

@@ -84,4 +84,26 @@ class SilcoEmergencyNamingTest {
         assertEquals(3, numbers["https://c.example/sub"])
         assertEquals(1, numbers["https://a.example/sub"])
     }
+
+    @Test
+    fun deadSubDecision() {
+        val now = 1_800_000_000L
+        // Exhausted 2GiB sub.
+        org.junit.jupiter.api.Assertions.assertTrue(
+            SilcoConnect.emergencySubDead(
+                "upload=100; download=2147483548; total=2147483648; expire=0", now))
+        // Expired.
+        org.junit.jupiter.api.Assertions.assertTrue(
+            SilcoConnect.emergencySubDead(
+                "upload=0; download=0; total=2147483648; expire=1700000000", now))
+        // Healthy: volume and time remain.
+        org.junit.jupiter.api.Assertions.assertFalse(
+            SilcoConnect.emergencySubDead(
+                "upload=100; download=200; total=2147483648; expire=1900000000", now))
+        // Unknown / no header / unlimited: never dead.
+        org.junit.jupiter.api.Assertions.assertFalse(SilcoConnect.emergencySubDead(null, now))
+        org.junit.jupiter.api.Assertions.assertFalse(SilcoConnect.emergencySubDead("", now))
+        org.junit.jupiter.api.Assertions.assertFalse(
+            SilcoConnect.emergencySubDead("upload=999; download=999; total=0; expire=0", now))
+    }
 }

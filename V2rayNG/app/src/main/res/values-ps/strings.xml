@@ -874,7 +874,7 @@
     <string name="silco_emergency_count">اوس په لېست کې بیړني سرورونه: %1$d</string>
     <string name="silco_tools_section_connection">وصل</string>
     <string name="silco_tools_section_network">شبکه</string>
-    <string name="silco_tools_section_text_qr">متن او QR</string>
+    <string name="silco_tools_section_text_qr">متن او Base64</string>
     <string name="silco_tools_section_config">کانفیګ</string>
     <string name="silco_tools_section_diagnostics">تشخیص</string>
     <string name="silco_tool_run">چلوئ</string>
@@ -906,7 +906,16 @@
     <string name="silco_tool_text_input">متن</string>
     <string name="silco_tool_b64enc_desc">د پورته متن معیاري او URL-خوندي Base64.</string>
     <string name="silco_tool_b64dec_desc">معیاري یا URL-خوندي Base64 ډیکوډ کوي، له ډکولو سره یا بې له هغه.</string>
-    <string name="silco_tool_qr_desc">د پورته متن QR کوډ.</string>
+    <string name="silco_tool_qr_desc">متن په QR کوډ بدل کړه او د انځور په توګه یې ډاونلوډ کړه.</string>
+    <string name="silco_tools_section_qr">QR کوډ</string>
+    <string name="silco_tool_qr_input">د QR کوډ متن</string>
+    <string name="silco_tool_qr_decode">QR کوډ متن ته</string>
+    <string name="silco_tool_qr_decode_desc">د متن ایستلو لپاره له ګالري یا فایلونو څخه QR انځور وټاکه.</string>
+    <string name="silco_tool_qr_choose">انځور وټاکه</string>
+    <string name="silco_qr_decode_failed">په دې انځور کې QR کوډ ونه موندل شو.</string>
+    <string name="silco_tool_qr_download">QR ډاونلوډ</string>
+    <string name="silco_qr_saved">QR په ګالري کې خوندي شو: %1$s</string>
+    <string name="silco_qr_save_failed">QR خوندي نه شو.</string>
     <string name="silco_tool_vlessmod_desc">کانفیګ په یوه کرښه، پاک IP/کوربه په راتلونکو کرښو کې. یوازې کوربه بدلېږي؛ SNI، لاره او یادونه پاتې کېږي.</string>
     <string name="silco_tool_vless_input">کانفیګ، بیا په هره کرښه کې یو IP/کوربه</string>
     <string name="silco_tool_extract_desc">په هر متن (یا Base64 ټوټه) کې کانفیګونه پیدا کوي او واردوي یې.</string>

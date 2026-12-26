@@ -966,7 +966,7 @@
     <string name="silco_emergency_count">তালিকায় এখন Emergency সার্ভার: %1$d</string>
     <string name="silco_tools_section_connection">কানেকশন</string>
     <string name="silco_tools_section_network">নেটওয়ার্ক</string>
-    <string name="silco_tools_section_text_qr">টেক্সট ও QR</string>
+    <string name="silco_tools_section_text_qr">টেক্সট ও Base64</string>
     <string name="silco_tools_section_config">কনফিগ</string>
     <string name="silco_tools_section_diagnostics">ডায়াগনস্টিকস</string>
     <string name="silco_tool_run">চালান</string>
@@ -998,7 +998,16 @@
     <string name="silco_tool_text_input">টেক্সট</string>
     <string name="silco_tool_b64enc_desc">উপরের টেক্সটের স্ট্যান্ডার্ড ও URL-safe Base64।</string>
     <string name="silco_tool_b64dec_desc">স্ট্যান্ডার্ড বা URL-safe Base64 ডিকোড করে, প্যাডিং থাকুক বা না থাকুক।</string>
-    <string name="silco_tool_qr_desc">উপরের টেক্সটের QR কোড।</string>
+    <string name="silco_tool_qr_desc">টেক্সটকে QR কোডে বদলে ছবি হিসেবে ডাউনলোড করুন।</string>
+    <string name="silco_tools_section_qr">QR কোড</string>
+    <string name="silco_tool_qr_input">QR কোডের টেক্সট</string>
+    <string name="silco_tool_qr_decode">QR কোড থেকে টেক্সট</string>
+    <string name="silco_tool_qr_decode_desc">টেক্সট বের করতে গ্যালারি বা ফাইল থেকে QR ছবি বেছে নিন।</string>
+    <string name="silco_tool_qr_choose">ছবি বেছে নিন</string>
+    <string name="silco_qr_decode_failed">এই ছবিতে QR কোড পাওয়া যায়নি।</string>
+    <string name="silco_tool_qr_download">QR ডাউনলোড</string>
+    <string name="silco_qr_saved">QR গ্যালারিতে সেভ হয়েছে: %1$s</string>
+    <string name="silco_qr_save_failed">QR সেভ করা যায়নি।</string>
     <string name="silco_tool_vlessmod_desc">এক লাইনে কনফিগ, পরের লাইনগুলোতে ক্লিন IP/হোস্ট। শুধু হোস্ট বদলায়; SNI, পাথ ও রিমার্ক থাকে।</string>
     <string name="silco_tool_vless_input">কনফিগ, তারপর লাইনপ্রতি একটি IP/হোস্ট</string>
     <string name="silco_tool_extract_desc">যেকোনো টেক্সটের (বা Base64 ব্লবের) ভিতরে কনফিগ খুঁজে ইমপোর্ট করে।</string>

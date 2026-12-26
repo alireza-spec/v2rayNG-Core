@@ -14,6 +14,9 @@ import com.v2ray.ang.extension.serializable
 import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.util.LogUtil
 import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 
 /**
  * Auto real-delay test after adding: a new subscription or new
@@ -144,6 +147,24 @@ object AutoRealDelay {
     private var runningRequestId: String? = null
     private val runningResults = mutableMapOf<String, Long>()
     private var receiverRegistered = false
+    // Result persistence + group sort run here, never on the main
+    // thread in onReceive: sorting a large group under the queue lock
+    // was an ANR path and blocked enqueue/cancel behind it. One
+    // thread keeps result writes ordered before the finish sort.
+    private val persistExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "auto-real-delay-persist").apply { isDaemon = true }
+    }
+    // One shared watchdog timer instead of a sleeping thread per
+    // batch (a 1,000-config batch parked a thread for ~85 minutes).
+    private val watchdogExecutor = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "auto-real-delay-watchdog").apply { isDaemon = true }
+    }
+    private var watchdogFuture: ScheduledFuture<*>? = null
+    // Batch cancelled via cancelAll whose service-side worker may
+    // still be stopping: hold the next start briefly so two workers
+    // never test at once; its finish/cancel broadcast releases early.
+    private var cancelledRequestId: String? = null
+    private var cancelledUntilMs = 0L
 
     fun init(context: Context) {
         appContext = context.applicationContext
@@ -185,9 +206,25 @@ object AutoRealDelay {
     fun cancelAll() {
         synchronized(lock) {
             queue.clear()
+            val cancelledId = runningRequestId
             running = null
             runningRequestId = null
             runningResults.clear()
+            watchdogFuture?.cancel(false)
+            watchdogFuture = null
+            if (cancelledId != null) {
+                cancelledRequestId = cancelledId
+                cancelledUntilMs = System.currentTimeMillis() + 5_000L
+                val ctx = appContext
+                watchdogExecutor.schedule({
+                    synchronized(lock) {
+                        if (cancelledRequestId == cancelledId) {
+                            cancelledRequestId = null
+                            if (ctx != null) startNextLocked(ctx)
+                        }
+                    }
+                }, 5_000L, TimeUnit.MILLISECONDS)
+            }
         }
     }
 
@@ -201,6 +238,14 @@ object AutoRealDelay {
                 if (!requestId.startsWith(REQUEST_PREFIX)) return
                 val what = intent?.getIntExtra("key", -1) ?: -1
                 synchronized(lock) {
+                    if (requestId == cancelledRequestId &&
+                        (what == AppConfig.MSG_MEASURE_CONFIG_FINISH ||
+                            what == AppConfig.MSG_MEASURE_CONFIG_CANCEL)
+                    ) {
+                        cancelledRequestId = null
+                        startNextLocked(ctx)
+                        return
+                    }
                     if (requestId != runningRequestId) return
                     if (what == AppConfig.MSG_MEASURE_CONFIG_SUCCESS) {
                         // Track + persist in THIS (main) process: the
@@ -211,9 +256,16 @@ object AutoRealDelay {
                         val result = intent?.serializable<RealPingResult>("content")
                         if (result != null) {
                             runningResults[result.guid] = result.delayMillis
-                            MmkvManager.encodeServerTestDelayMillis(
-                                result.guid, result.delayMillis
-                            )
+                            // MMKV write off the main thread (see
+                            // persistExecutor); the in-memory map
+                            // above is what the finish sort reads.
+                            persistExecutor.execute {
+                                runCatching {
+                                    MmkvManager.encodeServerTestDelayMillis(
+                                        result.guid, result.delayMillis
+                                    )
+                                }
+                            }
                         }
                         return
                     }
@@ -225,17 +277,27 @@ object AutoRealDelay {
                     running = null
                     runningRequestId = null
                     runningResults.clear()
+                    watchdogFuture?.cancel(false)
+                    watchdogFuture = null
                     if (what == AppConfig.MSG_MEASURE_CONFIG_FINISH &&
                         finished != null
                     ) {
-                        // Sort the added batch's group here, best
-                        // real ping first, dead/no-response last.
-                        if (FavouritesManager.isFavouritesGroup(finished.groupId)) {
-                            FavouritesManager.sortByTestResults()
-                        } else {
-                            AngConfigManager.sortByTestResultsForSub(
-                                finished.groupId, results
-                            )
+                        // Sort the added batch's group, best real
+                        // ping first, dead/no-response last -- on
+                        // the persist thread, not main under lock.
+                        // Queued after every result write above.
+                        persistExecutor.execute {
+                            runCatching {
+                                if (FavouritesManager.isFavouritesGroup(finished.groupId)) {
+                                    FavouritesManager.sortByTestResults()
+                                } else {
+                                    AngConfigManager.sortByTestResultsForSub(
+                                        finished.groupId, results
+                                    )
+                                }
+                            }.onFailure {
+                                LogUtil.e(AppConfig.TAG, "AutoRealDelay: sort failed", it)
+                            }
                         }
                     }
                     if (what == AppConfig.MSG_MEASURE_CONFIG_CANCEL) {
@@ -263,6 +325,12 @@ object AutoRealDelay {
 
     private fun startNextLocked(ctx: Context) {
         if (running != null) return
+        // A just-cancelled worker may still be stopping in the test
+        // service; its broadcast (or the 5s timer) releases this.
+        if (cancelledRequestId != null &&
+            System.currentTimeMillis() < cancelledUntilMs
+        ) return
+        cancelledRequestId = null
         val next = queue.removeFirstOrNull() ?: return
         running = next
         runningResults.clear()
@@ -273,30 +341,44 @@ object AutoRealDelay {
             "AutoRealDelay: testing ${next.guids.size} new configs " +
                 "in group ${next.groupId.ifEmpty { "default" }}"
         )
-        MessageHelper.sendMsg2TestService(
-            ctx,
-            TestServiceMessage(
-                key = AppConfig.MSG_MEASURE_CONFIG_START,
-                subscriptionId = next.groupId,
-                serverGuids = next.guids,
-                autoTest = true
-            ),
-            requestId
-        )
+        // Starting the test service can throw (background-start
+        // limits); that must not crash the save/import that queued
+        // this batch, nor leave `running` stuck until the watchdog.
+        val sent = runCatching {
+            MessageHelper.sendMsg2TestService(
+                ctx,
+                TestServiceMessage(
+                    key = AppConfig.MSG_MEASURE_CONFIG_START,
+                    subscriptionId = next.groupId,
+                    serverGuids = next.guids,
+                    autoTest = true
+                ),
+                requestId
+            )
+        }.onFailure {
+            LogUtil.e(AppConfig.TAG, "AutoRealDelay: test service start failed", it)
+        }.isSuccess
+        if (!sent) {
+            running = null
+            runningRequestId = null
+            runningResults.clear()
+            startNextLocked(ctx)
+            return
+        }
         // Watchdog: if the test process died without a finish/cancel
         // broadcast, unstick the queue instead of blocking forever.
         val watchdogMs = 30_000L + next.guids.size * 5_000L
-        Thread {
-            Thread.sleep(watchdogMs)
+        watchdogFuture = watchdogExecutor.schedule({
             synchronized(lock) {
                 if (runningRequestId == requestId) {
                     LogUtil.w(AppConfig.TAG, "AutoRealDelay: watchdog, next batch")
                     running = null
                     runningRequestId = null
                     runningResults.clear()
+                    watchdogFuture = null
                     startNextLocked(ctx)
                 }
             }
-        }.apply { isDaemon = true }.start()
+        }, watchdogMs, TimeUnit.MILLISECONDS)
     }
 }

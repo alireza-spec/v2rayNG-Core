@@ -3,11 +3,9 @@ package com.v2ray.ang.handler
 import android.content.Context
 import android.util.Log
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
 import com.tencent.mmkv.MMKV
 import com.tencent.mmkv.MMKVHandler
 import com.tencent.mmkv.MMKVLogLevel
@@ -31,9 +29,6 @@ import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.moveGuid
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.Utils
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 
 internal class ProfileStorageException(message: String) : IllegalStateException(message)
 
@@ -1304,6 +1299,27 @@ object MmkvManager {
 
     //region Compose helpers for Settings
 
+    // Persist-on-set state: the old snapshotFlow+LaunchedEffect per
+    // setting meant ~70 coroutines/collectors spun up on Settings open
+    // (visible lag on Helio G99/4GB). MMKV encode is a fast mmap write;
+    // doing it in the setter keeps identical persist+notify semantics
+    // (only on real change, never for the initial value).
+    private class MmkvState<T>(
+        initial: T,
+        private val persist: (T) -> Unit
+    ) : MutableState<T> {
+        private val backing = mutableStateOf(initial)
+        override var value: T
+            get() = backing.value
+            set(newValue) {
+                if (backing.value == newValue) return
+                backing.value = newValue
+                persist(newValue)
+            }
+        override fun component1(): T = value
+        override fun component2(): (T) -> Unit = { value = it }
+    }
+
     /**
      * MMKV-backed String state, auto-persists and notifies on change.
      */
@@ -1311,21 +1327,11 @@ object MmkvManager {
     fun rememberMmkvString(
         key: String,
         default: String = ""
-    ): MutableState<String> {
-        val state = remember(key) {
-            mutableStateOf(decodeSettingsString(key, default) ?: default)
+    ): MutableState<String> = remember(key) {
+        MmkvState(decodeSettingsString(key, default) ?: default) { value ->
+            encodeSettings(key, value)
+            SettingsChangeManager.notifySettingChanged(key)
         }
-
-        LaunchedEffect(key) {
-            snapshotFlow { state.value }
-                .drop(1)
-                .distinctUntilChanged()
-                .collectLatest { value ->
-                    encodeSettings(key, value)
-                    SettingsChangeManager.notifySettingChanged(key)
-                }
-        }
-        return state
     }
 
     /**
@@ -1335,21 +1341,11 @@ object MmkvManager {
     fun rememberMmkvBool(
         key: String,
         default: Boolean = false
-    ): MutableState<Boolean> {
-        val state = remember(key) {
-            mutableStateOf(decodeSettingsBool(key, default))
+    ): MutableState<Boolean> = remember(key) {
+        MmkvState(decodeSettingsBool(key, default)) { value ->
+            encodeSettings(key, value)
+            SettingsChangeManager.notifySettingChanged(key)
         }
-
-        LaunchedEffect(key) {
-            snapshotFlow { state.value }
-                .drop(1)
-                .distinctUntilChanged()
-                .collectLatest { value ->
-                    encodeSettings(key, value)
-                    SettingsChangeManager.notifySettingChanged(key)
-                }
-        }
-        return state
     }
 
     //endregion

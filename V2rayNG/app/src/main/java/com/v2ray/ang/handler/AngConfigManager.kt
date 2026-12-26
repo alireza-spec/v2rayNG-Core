@@ -217,11 +217,14 @@ object AngConfigManager {
                 if (usageInfo != null) break
             }
             val fresh = usageInfo ?: return false
-            val current = MmkvManager.decodeSubscription(it.guid) ?: it.subscription
+            // Deleted while the fetch was in flight: encoding here
+            // would resurrect the subscription (and steal the tab).
+            val current = MmkvManager.decodeSubscription(it.guid) ?: return false
             // A response with only title/links carries no usage: keep the
             // last real values and their real fetch time.
             if (!fresh.hasData && current.usageInfo?.hasData == true) return false
             current.usageInfo = fresh
+            if (MmkvManager.decodeSubscription(it.guid) == null) return false
             MmkvManager.encodeSubscription(it.guid, current)
             true
         } catch (e: Exception) {
@@ -291,6 +294,12 @@ object AngConfigManager {
         } catch (e: ProfileStorageException) {
             LogUtil.e(AppConfig.TAG, "Failed to store imported profiles", e)
             0 to 0
+        } catch (e: Exception) {
+            // Import parsers (base64/Clash/SIP008) on hostile or
+            // truncated text must fail the import, not crash the
+            // caller (Emergency sync / one-tap have no catch).
+            LogUtil.e(AppConfig.TAG, "Failed to import batch config", e)
+            0 to 0
         }
     }
 
@@ -335,6 +344,13 @@ object AngConfigManager {
                 return 0
             }
             val subItem = MmkvManager.decodeSubscription(subid)
+            // Compile the subscription filter once per batch, not
+            // once per config (10k configs = 10k regex compiles).
+            // An invalid pattern rejects configs exactly as before.
+            val filterPattern = subItem?.filter?.takeIf { it.isNotEmpty() }
+            val filterRegex = filterPattern?.let {
+                runCatching { Regex(it) }.getOrNull()
+            }
 
             // Parse all configs first (no I/O during parsing)
             val configs = mutableListOf<ProfileItem>()
@@ -347,7 +363,7 @@ object AngConfigManager {
                     if (it.startsWith(AppConfig.V2RAYNFMTS, ignoreCase = true)) {
                         v2raynLines.add(it)
                     } else {
-                        val config = parseConfig(it, subid, subItem)
+                        val config = parseConfig(it, subid, subItem, filterPattern, filterRegex)
                         if (config != null) {
                             configs.add(config)
                         }
@@ -511,7 +527,9 @@ object AngConfigManager {
     private fun parseConfig(
         str: String?,
         subid: String,
-        subItem: SubscriptionItem?
+        subItem: SubscriptionItem?,
+        filterPattern: String? = null,
+        filterRegex: Regex? = null
     ): ProfileItem? {
         try {
             if (str == null || TextUtils.isEmpty(str)) {
@@ -526,10 +544,11 @@ object AngConfigManager {
                 return null
             }
 
-            // Apply filter
-            if (subItem?.filter.isNotNullEmpty() && config.remarks.isNotNullEmpty()) {
-                val matched = Regex(pattern = subItem?.filter.orEmpty())
-                    .containsMatchIn(input = config.remarks)
+            // Apply filter (precompiled by the batch caller; an
+            // invalid pattern rejects, as the old per-config
+            // compile-and-throw did)
+            if (filterPattern != null && config.remarks.isNotNullEmpty()) {
+                val matched = filterRegex?.containsMatchIn(config.remarks) ?: false
                 if (!matched) return null
             }
 
@@ -644,17 +663,28 @@ object AngConfigManager {
                 return SubscriptionUpdateResult(failureCount = 1)
             }
 
+            // Deleted while the fetch was in flight: importing now
+            // would resurrect its server list, and encoding the
+            // stale snapshot below would resurrect the subscription
+            // itself (and steal the selected tab).
+            if (MmkvManager.decodeSubscription(it.guid) == null) {
+                return SubscriptionUpdateResult(failureCount = 1)
+            }
             val count = parseConfigViaSub(configText, it.guid, false)
             if (count > 0) {
-                it.subscription.lastUpdated = System.currentTimeMillis()
+                // Write onto the fresh record, not the pre-fetch
+                // snapshot, so edits made during the fetch survive.
+                val current = MmkvManager.decodeSubscription(it.guid)
+                    ?: return SubscriptionUpdateResult(failureCount = 1)
+                current.lastUpdated = System.currentTimeMillis()
                 // Keep the last good values if this response carried no headers;
                 // a header-less success must not erase known usage/expiry.
                 val capturedUsageInfo = usageInfo
                 if (capturedUsageInfo != null &&
-                    (capturedUsageInfo.hasData || it.subscription.usageInfo?.hasData != true)
-                ) it.subscription.usageInfo = capturedUsageInfo
-                MmkvManager.encodeSubscription(it.guid, it.subscription)
-                LogUtil.i(AppConfig.TAG, "Subscription updated: ${it.subscription.remarks}, $count configs")
+                    (capturedUsageInfo.hasData || current.usageInfo?.hasData != true)
+                ) current.usageInfo = capturedUsageInfo
+                MmkvManager.encodeSubscription(it.guid, current)
+                LogUtil.i(AppConfig.TAG, "Subscription updated: ${current.remarks}, $count configs")
                 return SubscriptionUpdateResult(
                     configCount = count,
                     successCount = 1
@@ -703,14 +733,24 @@ object AngConfigManager {
         subId: String,
         delayOverrides: Map<String, Long> = emptyMap()
     ) {
-        val serverList = MmkvManager.decodeServerList(subId)
-        if (serverList.isEmpty()) return
-        val sorted = sortGuidsByDelay(serverList) { guid ->
-            delayOverrides[guid]
-                ?: MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis
-                ?: 0L
-        }.toMutableList()
-        MmkvManager.encodeServerList(sorted, subId)
+        // Read-sort-encode is not atomic: a delete/reorder landing
+        // mid-sort must not be undone by encoding the stale list
+        // (deleted configs resurrecting). Re-check and re-sort the
+        // fresh list instead, bounded.
+        repeat(3) {
+            val serverList = MmkvManager.decodeServerList(subId)
+            if (serverList.isEmpty()) return
+            val sorted = sortGuidsByDelay(serverList) { guid ->
+                delayOverrides[guid]
+                    ?: MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis
+                    ?: 0L
+            }.toMutableList()
+            if (MmkvManager.decodeServerList(subId) == serverList) {
+                MmkvManager.encodeServerList(sorted, subId)
+                return
+            }
+        }
+        LogUtil.w(AppConfig.TAG, "Sort skipped: server list kept changing for $subId")
     }
 
     /**

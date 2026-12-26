@@ -19,6 +19,7 @@ import com.v2ray.ang.extension.toSpeedString
 import com.v2ray.ang.helper.NotificationHelper
 import com.v2ray.ang.ui.mobile.main.MainActivity
 import com.v2ray.ang.util.LogUtil
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,7 +35,13 @@ object NotificationManager {
     private const val NOTIFICATION_ICON_THRESHOLD = 3000
     private const val QUERY_INTERVAL_MS = 3000L
 
-    private var lastQueryTime = 0L
+    @Volatile private var lastQueryTime = 0L
+    // Builder/job/manager are touched from the service thread, the
+    // speed loop (IO) and disconnect paths: every access below is
+    // under this lock. NotificationCompat.Builder is not thread-safe;
+    // unsynchronized mutation raced show/cancel against speed updates
+    // and could resurrect a cancelled notification.
+    private val lock = Any()
     private var mBuilder: NotificationCompat.Builder? = null
     private var speedNotificationJob: Job? = null
     private var mNotificationManager: NotificationManager? = null
@@ -45,15 +52,39 @@ object NotificationManager {
      */
     fun startSpeedNotification() {
         if (!MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED, AppConfig.DEFAULT_SPEED_ENABLED)) return
-        if (speedNotificationJob != null || CoreServiceManager.isRunning() == false) return
-
-        var lastZeroSpeed = false
-
-        speedNotificationJob = CoroutineScope(Dispatchers.IO).launch {
-            while (isActive) {
-                lastZeroSpeed = updateSpeedNotificationOnce(lastZeroSpeed)
-                delay(QUERY_INTERVAL_MS)
+        synchronized(lock) {
+            // Check-and-set atomically: two starters must not spawn
+            // two speed loops fighting over the same builder.
+            if (speedNotificationJob?.isActive == true ||
+                CoreServiceManager.isRunning() == false
+            ) return
+            var lastZeroSpeed = false
+            lateinit var self: Job
+            self = CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    while (isActive) {
+                        // Service died without cancelNotification:
+                        // stop instead of querying stats forever.
+                        if (CoreServiceManager.isRunning() == false) break
+                        try {
+                            lastZeroSpeed = updateSpeedNotificationOnce(lastZeroSpeed)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            // A stats failure must neither crash the
+                            // app (uncaught in a bare scope) nor kill
+                            // the loop silently.
+                            LogUtil.e(AppConfig.TAG, "Speed notification update failed", e)
+                        }
+                        delay(QUERY_INTERVAL_MS)
+                    }
+                } finally {
+                    synchronized(lock) {
+                        if (speedNotificationJob === self) speedNotificationJob = null
+                    }
+                }
             }
+            speedNotificationJob = self
         }
     }
 
@@ -61,8 +92,8 @@ object NotificationManager {
      * Shows the notification.
      * @param currentConfig The current profile configuration.
      */
-    fun showNotification(currentConfig: ProfileItem?) {
-        val service = getService() ?: return
+    fun showNotification(currentConfig: ProfileItem?): Unit = synchronized(lock) {
+        val service = getService() ?: return@synchronized
 
         // Reset last query time to avoid querying stats too soon after showing the notification
         lastQueryTime = System.currentTimeMillis()
@@ -112,7 +143,10 @@ object NotificationManager {
 
         //mBuilder?.setDefaults(NotificationCompat.FLAG_ONLY_ALERT_ONCE)
 
-        service.startForeground(NOTIFICATION_ID, mBuilder?.build())
+        // startForeground can throw on FGS restrictions; that must
+        // not crash the service start path outright.
+        runCatching { service.startForeground(NOTIFICATION_ID, mBuilder?.build()) }
+            .onFailure { LogUtil.e(AppConfig.TAG, "startForeground failed", it) }
     }
 
     /**
@@ -120,8 +154,8 @@ object NotificationManager {
      * return early. A duplicate startForegroundService call still requires the service
      * to enter foreground state promptly, even when the core is already running.
      */
-    fun ensureForeground() {
-        val service = getService() ?: return
+    fun ensureForeground(): Unit = synchronized(lock) {
+        val service = getService() ?: return@synchronized
         val builder = mBuilder
         if (builder == null) {
             showNotification(null)
@@ -133,17 +167,21 @@ object NotificationManager {
             builder.setContentTitle(
                 runningName.ifBlank { service.getString(R.string.app_name) }
             )
-            service.startForeground(NOTIFICATION_ID, builder.build())
+            runCatching { service.startForeground(NOTIFICATION_ID, builder.build()) }
+                .onFailure { LogUtil.e(AppConfig.TAG, "ensureForeground failed", it) }
         }
     }
 
     /**
      * Cancels the notification.
      */
-    fun cancelNotification() {
-        val service = getService() ?: return
-        service.stopForeground(Service.STOP_FOREGROUND_REMOVE)
-
+    fun cancelNotification(): Unit = synchronized(lock) {
+        // Always tear down job/builder, even when the service is
+        // already gone: the old early return leaked a speed loop
+        // querying stats forever after a disconnect race.
+        getService()?.let { service ->
+            runCatching { service.stopForeground(Service.STOP_FOREGROUND_REMOVE) }
+        }
         mBuilder = null
         speedNotificationJob?.cancel()
         speedNotificationJob = null
@@ -153,7 +191,7 @@ object NotificationManager {
     /**
      * Stops the speed notification.
      */
-    fun stopSpeedNotification() {
+    fun stopSpeedNotification(): Unit = synchronized(lock) {
         speedNotificationJob?.let {
             it.cancel()
             speedNotificationJob = null
@@ -188,20 +226,24 @@ object NotificationManager {
      * @param proxyTraffic The proxy traffic.
      * @param directTraffic The direct traffic.
      */
-    private fun updateNotification(contentText: String?, proxyTraffic: Long, directTraffic: Long) {
-        if (mBuilder != null) {
+    private fun updateNotification(contentText: String?, proxyTraffic: Long, directTraffic: Long): Unit =
+        synchronized(lock) {
+            // Local snapshot under the lock: a concurrent cancel
+            // nulls mBuilder, and no notify may land after it.
+            val builder = mBuilder ?: return@synchronized
             if (proxyTraffic < NOTIFICATION_ICON_THRESHOLD && directTraffic < NOTIFICATION_ICON_THRESHOLD) {
-                mBuilder?.setSmallIcon(R.drawable.ic_stat_name)
+                builder.setSmallIcon(R.drawable.ic_stat_name)
             } else if (proxyTraffic > directTraffic) {
-                mBuilder?.setSmallIcon(R.drawable.ic_stat_proxy)
+                builder.setSmallIcon(R.drawable.ic_stat_proxy)
             } else {
-                mBuilder?.setSmallIcon(R.drawable.ic_stat_direct)
+                builder.setSmallIcon(R.drawable.ic_stat_direct)
             }
-            mBuilder?.setStyle(NotificationCompat.BigTextStyle().bigText(contentText))
-            mBuilder?.setContentText(contentText)
-            getNotificationManager()?.notify(NOTIFICATION_ID, mBuilder?.build())
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(contentText))
+            builder.setContentText(contentText)
+            runCatching {
+                getNotificationManager()?.notify(NOTIFICATION_ID, builder.build())
+            }
         }
-    }
 
     /**
      * Gets the notification manager.
@@ -210,7 +252,8 @@ object NotificationManager {
     private fun getNotificationManager(): NotificationManager? {
         if (mNotificationManager == null) {
             val service = getService() ?: return null
-            mNotificationManager = service.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            mNotificationManager = service.getSystemService(Context.NOTIFICATION_SERVICE)
+                as? NotificationManager
         }
         return mNotificationManager
     }

@@ -350,7 +350,7 @@ open class MainActivity : HelperBaseComponentActivity() {
                         SilcoConnect.Lane.PSIPHON ->
                             SilcoConnect.connectPsiphon(this@MainActivity) { requestServiceStart() }
                         SilcoConnect.Lane.WARP ->
-                            SilcoConnect.connectWarp(this@MainActivity) { requestServiceStart() }
+                            SilcoConnect.connectWarp(this@MainActivity, startVpn = { requestServiceStart() })
                         SilcoConnect.Lane.SMART -> connectSmart()
                         SilcoConnect.Lane.NONE -> Unit
                     }

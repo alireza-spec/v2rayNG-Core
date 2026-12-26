@@ -196,7 +196,7 @@ fun SettingsListItem(
     enabled: Boolean = true
 ) {
     var showDialog by remember { mutableStateOf(false) }
-    val options = entries.zip(values)
+    val options = remember(entries, values) { entries.zip(values) }
     val selectedOption = options.find { it.second == selectedValue } ?: options.firstOrNull()
     val summary = selectedOption?.first.orEmpty()
 

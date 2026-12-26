@@ -222,7 +222,7 @@ fun <T> SelectListDialog(
         title = title?.let { { Text(it) } },
         text = {
             LazyColumn {
-                items(options) { option ->
+                items(options, contentType = { "select-option" }) { option ->
                     val isSelected = option == selectedOption
                     Row(
                         modifier = Modifier

@@ -96,8 +96,8 @@ fun AppNotificationBridge() {
     }
 
     LaunchedEffect(currentData) {
-        if (currentData != null) {
-            delay(currentData!!.durationMs)
+        currentData?.let { data ->
+            delay(data.durationMs)
             currentData = null
             delay(InterNotificationDelayMs)
         }

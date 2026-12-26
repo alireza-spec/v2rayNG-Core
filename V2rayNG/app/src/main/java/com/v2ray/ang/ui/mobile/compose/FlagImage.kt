@@ -8,9 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -26,8 +24,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
@@ -46,29 +50,33 @@ private val flagBorderColor = Color.White.copy(alpha = 0.18f)
  * cells), still ~1:1 for the 20 dp-tall flags drawn from it.
  */
 private object FlagSpriteCache {
-    @Volatile
-    private var bitmap: ImageBitmap? = null
+    private val _bitmap = MutableStateFlow<ImageBitmap?>(null)
+    val bitmap: StateFlow<ImageBitmap?> = _bitmap.asStateFlow()
 
     @Volatile
-    private var failed = false
+    private var loadStarted = false
 
-    fun peek(): ImageBitmap? = bitmap
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** Blocking; call from a background dispatcher. Returns the shared bitmap. */
-    fun load(context: Context): ImageBitmap? {
-        bitmap?.let { return it }
-        if (failed) return null
-        return synchronized(this) {
-            bitmap?.let { return@synchronized it }
-            if (failed) return@synchronized null
-            val decoded = runCatching {
+    /**
+     * Starts the one shared decode. Every visible flag row used to
+     * launch its own effect + IO coroutine before the sprite landed,
+     * all queueing on the same lock; now rows just collect [bitmap].
+     */
+    fun ensureLoaded(context: Context) {
+        if (_bitmap.value != null || loadStarted) return
+        synchronized(this) {
+            if (_bitmap.value != null || loadStarted) return
+            loadStarted = true
+        }
+        val appContext = context.applicationContext
+        scope.launch {
+            _bitmap.value = runCatching {
                 val options = BitmapFactory.Options().apply { inSampleSize = 2 }
-                context.assets.open("flags_sprite.png").use {
+                appContext.assets.open("flags_sprite.png").use {
                     BitmapFactory.decodeStream(it, null, options)?.asImageBitmap()
                 }
             }.getOrNull()
-            if (decoded == null) failed = true else bitmap = decoded
-            decoded
         }
     }
 }
@@ -76,26 +84,22 @@ private object FlagSpriteCache {
 /** Crisp flag artwork from bundled sprite; Iran is Lion and Sun vector, never current emblem. */
 @Composable
 fun FlagImage(code: String, height: Dp = 18.dp, modifier: Modifier = Modifier) {
-    val cc = code.lowercase()
+    val cc = remember(code) { code.lowercase() }
     val entry = flagSpriteIndex[cc]
     val aspect = if (cc == "ir") 1.75f else entry?.second ?: 1.5f
     // Iran is drawn as vector and unknown codes as a plain rect: neither may
     // trigger a sprite decode.
     val needsSprite = cc != "ir" && entry != null
-    var sprite by remember { mutableStateOf(if (needsSprite) FlagSpriteCache.peek() else null) }
+    val sprite by FlagSpriteCache.bitmap.collectAsStateWithLifecycle()
     if (needsSprite && sprite == null) {
         val context = LocalContext.current
-        LaunchedEffect(Unit) {
-            sprite = withContext(Dispatchers.IO) {
-                FlagSpriteCache.load(context.applicationContext)
-            }
-        }
+        LaunchedEffect(Unit) { FlagSpriteCache.ensureLoaded(context) }
     }
     Canvas(modifier.size(height * aspect, height).clip(flagClipShape)) {
         if (cc == "ir") {
             drawIranLionSun(size.width, size.height)
-        } else if (entry != null && sprite?.also { } != null) {
-            val bmp = sprite!!
+        } else if (entry != null && sprite != null) {
+            val bmp = sprite ?: return@Canvas
             val cell = bmp.width / 16
             val idx = entry.first
             val fh = (cell / aspect).toInt().coerceAtMost(cell)

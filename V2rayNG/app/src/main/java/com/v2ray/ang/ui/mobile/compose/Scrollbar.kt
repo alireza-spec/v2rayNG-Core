@@ -52,7 +52,9 @@ private fun <T> rememberScrollbarAlpha(
     val lifecycleState = LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     LaunchedEffect(key, config.fadeOutDurationMs, config.fadeAnimDurationMs) {
         snapshotFlow(position).collectLatest {
-            alpha.snapTo(1f)
+            // Scroll emits per frame; snapping an already-visible
+            // thumb each time is wasted animation work.
+            if (alpha.value < 1f) alpha.snapTo(1f)
             delay(config.fadeOutDurationMs.toLong())
             alpha.animateTo(0f, tween(config.fadeAnimDurationMs))
         }
@@ -190,9 +192,36 @@ fun Modifier.verticalScrollbar(lazyGridState: LazyGridState, config: ScrollbarCo
         val layout = lazyGridState.layoutInfo
         val visible = layout.visibleItemsInfo
         if (alpha.value <= 0f || visible.isEmpty()) return@drawWithContent
-        val rows = visible.groupBy { it.row }
-        val averageRowHeight = rows.values.map { row -> row.maxOf { it.size.height } }.average().toFloat()
-        val columns = rows.values.first().size
+        // Allocation-free row stats: this runs in the draw phase on
+        // every scroll frame, where groupBy/map/average allocated a
+        // map and lists per frame.
+        var rowCount = 0
+        var rowHeightSum = 0
+        var columns = 0
+        var currentRow = Int.MIN_VALUE
+        var currentRowMax = 0
+        var currentRowItems = 0
+        for (item in visible) {
+            if (item.row != currentRow) {
+                if (currentRow != Int.MIN_VALUE) {
+                    rowCount++
+                    rowHeightSum += currentRowMax
+                    if (currentRowItems > columns) columns = currentRowItems
+                }
+                currentRow = item.row
+                currentRowMax = 0
+                currentRowItems = 0
+            }
+            if (item.size.height > currentRowMax) currentRowMax = item.size.height
+            currentRowItems++
+        }
+        if (currentRow != Int.MIN_VALUE) {
+            rowCount++
+            rowHeightSum += currentRowMax
+            if (currentRowItems > columns) columns = currentRowItems
+        }
+        if (rowCount == 0 || columns == 0) return@drawWithContent
+        val averageRowHeight = rowHeightSum.toFloat() / rowCount
         val totalRows = (layout.totalItemsCount + columns - 1) / columns
         val first = visible.first()
         val scrolled = first.row * averageRowHeight + layout.viewportStartOffset - first.offset.y

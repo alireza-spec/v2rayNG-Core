@@ -137,7 +137,7 @@ fun ServerSelectListDialog(
                 )
 
                 LazyColumn {
-                    items(filteredOptions) { option ->
+                    items(filteredOptions, contentType = { "server-option" }) { option ->
                         val isSelected = option == selectedOption
                         Row(
                             modifier = Modifier

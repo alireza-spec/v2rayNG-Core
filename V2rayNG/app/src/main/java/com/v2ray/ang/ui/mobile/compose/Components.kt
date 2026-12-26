@@ -174,7 +174,7 @@ fun AppListItem(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val model = remember(icon, packageName) {
+        val model = remember(icon, packageName, context) {
             if (icon != null) {
                 icon
             } else {

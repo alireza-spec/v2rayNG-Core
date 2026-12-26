@@ -2863,6 +2863,21 @@ object SilcoConnect {
         return plain.toIntOrNull()?.takeIf { it > 0 }
     }
 
+    /** Bracket numbers present in the Emergency group (whole-sub presence). */
+    internal fun emergencyPresentNumbers(remarks: List<String>): Set<Int> =
+        remarks.mapNotNull { emergencyBracketNumber(it) }.toSet()
+
+    /**
+     * Whole-sub presence rule (user order 2026-12-26): a sub counts as
+     * present if ANY of its configs remain (partial delete = present,
+     * never re-added, no duplicates). Only wholly missing subs import.
+     * Deleted everything = all missing = all import again, no limit.
+     */
+    internal fun emergencyMissingNumbers(
+        present: Set<Int>,
+        fetchedNumbers: List<Int>
+    ): List<Int> = fetchedNumbers.filter { it !in present }
+
     /**
      * Permanent sub numbers live in emergency-registry.txt in the sub repo
      * ("<number>\t<url>" per line). A link keeps its number forever; new
@@ -3040,15 +3055,31 @@ object SilcoConnect {
                 fetched.joinToString("") { it.second })
                 .toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
+        // Whole-sub presence: present bracket numbers are skipped
+        // entirely (partial delete still counts present, so deleted
+        // configs of a present sub never come back as duplicates).
+        // Only wholly missing subs import. This replaces the old
+        // unchanged-hash early return, which wrongly blocked
+        // re-adding subs the user had deleted entirely.
+        val presentNumbers = emergencyPresentNumbers(
+            MmkvManager.decodeServerList(guid).map {
+                MmkvManager.decodeServerConfig(it)?.remarks.orEmpty()
+            }
+        )
+        val fetchedNumbers = fetched.map { numbers[it.first] ?: 1 }
+        val missingNumbers = emergencyMissingNumbers(presentNumbers, fetchedNumbers)
         val existingCount = MmkvManager.decodeServerList(guid).size
-        if (existingCount > 0 &&
-            MmkvManager.decodeSettingsString("silco_emergency_source_hash") == sourceHash
-        ) {
+        if (missingNumbers.isEmpty() && fetched.isNotEmpty()) {
+            MmkvManager.encodeSettings("silco_emergency_source_hash", sourceHash)
             LogUtil.i(AppConfig.TAG,
-                "SilcoConnect: Emergency source unchanged, $existingCount configs kept, nothing added")
+                "SilcoConnect: Emergency all ${fetched.size} subs already present, " +
+                    "$existingCount configs kept, nothing added")
+            DataChangeBus.notify(DataChangeBus.Reason.SERVERS)
             return str(context, R.string.silco_emergency_ready, existingCount, links.size)
         }
-        for ((link, text) in fetched) {
+        LogUtil.i(AppConfig.TAG,
+            "SilcoConnect: Emergency present $presentNumbers, adding missing $missingNumbers")
+        for ((link, text) in fetched.filter { (numbers[it.first] ?: 1) in missingNumbers }) {
             val before = MmkvManager.decodeServerList(guid).toSet()
             total += AngConfigManager.importBatchConfig(text, guid, true).first
             renameEmergencyConfigs(guid, before, numbers[link] ?: 1)

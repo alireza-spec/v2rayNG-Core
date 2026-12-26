@@ -268,7 +268,7 @@ fun GroupPagerPage(
             subscription = groupState.subscription,
             groupStateFlow = groupStateFlow,
             refreshing = groupState.usageRefreshing,
-            onRefresh = onRefreshUsage,
+            onRefresh = onRefreshUsage ?: {},
         )
         Box(modifier = Modifier.weight(1f)) {
             ServerListPage(

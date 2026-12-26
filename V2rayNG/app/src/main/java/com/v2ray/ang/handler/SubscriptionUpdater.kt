@@ -51,6 +51,9 @@ object SubscriptionUpdater {
                     existingWorkPolicy = existingWorkPolicy
                 )
             }
+        // Emergency subs are health-checked every 24h (exhausted or
+        // expired subs pruned); scheduling is idempotent.
+        EmergencyHealthWorker.schedule(context)
         LogUtil.i(
             AppConfig.TAG,
             "SubscriptionUpdater: sync complete forceReschedule=$forceReschedule"

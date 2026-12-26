@@ -964,7 +964,7 @@
     <string name="silco_emergency_count">Số máy chủ Emergency trong danh sách hiện tại: %1$d</string>
     <string name="silco_tools_section_connection">Kết nối</string>
     <string name="silco_tools_section_network">Mạng</string>
-    <string name="silco_tools_section_text_qr">Văn bản &amp; QR</string>
+    <string name="silco_tools_section_text_qr">Văn bản &amp; Base64</string>
     <string name="silco_tools_section_config">Cấu hình</string>
     <string name="silco_tools_section_diagnostics">Chẩn đoán</string>
     <string name="silco_tool_run">Chạy</string>
@@ -996,7 +996,16 @@
     <string name="silco_tool_text_input">Văn bản</string>
     <string name="silco_tool_b64enc_desc">Base64 chuẩn và an toàn cho URL của văn bản ở trên.</string>
     <string name="silco_tool_b64dec_desc">Giải mã Base64 chuẩn hoặc an toàn cho URL, có hoặc không có phần đệm.</string>
-    <string name="silco_tool_qr_desc">Mã QR của văn bản ở trên.</string>
+    <string name="silco_tool_qr_desc">Biến văn bản thành mã QR rồi tải xuống dưới dạng ảnh.</string>
+    <string name="silco_tools_section_qr">Mã QR</string>
+    <string name="silco_tool_qr_input">Văn bản cho mã QR</string>
+    <string name="silco_tool_qr_decode">Mã QR thành văn bản</string>
+    <string name="silco_tool_qr_decode_desc">Chọn ảnh QR từ thư viện hoặc tệp để trích xuất văn bản.</string>
+    <string name="silco_tool_qr_choose">Chọn ảnh</string>
+    <string name="silco_qr_decode_failed">Không tìm thấy mã QR trong ảnh đó.</string>
+    <string name="silco_tool_qr_download">Tải QR</string>
+    <string name="silco_qr_saved">Đã lưu QR vào thư viện: %1$s</string>
+    <string name="silco_qr_save_failed">Không lưu được QR.</string>
     <string name="silco_tool_vlessmod_desc">Cấu hình trên một dòng, các IP/máy chủ sạch ở những dòng tiếp theo. Chỉ máy chủ thay đổi; SNI, đường dẫn và ghi chú giữ nguyên.</string>
     <string name="silco_tool_vless_input">Cấu hình, sau đó mỗi dòng một IP/máy chủ</string>
     <string name="silco_tool_extract_desc">Tìm cấu hình trong bất kỳ văn bản nào (hoặc chuỗi Base64) và nhập chúng.</string>
@@ -1164,6 +1173,7 @@
     <string name="silco_psiphon_connecting_detail">Psiphon đang kết nối - %1$s - %2$s - %3$s</string>
     <string name="silco_psiphon_reconnecting">Psiphon đang kết nối - đang kết nối lại</string>
     <string name="silco_psiphon_reconnecting_attempt">Psiphon đang kết nối - đang kết nối lại - lần thử %1$d/3</string>
+    <string name="silco_warp_reconnecting_attempt">WARP đang kết nối - đang kết nối lại - lần thử %1$d/5</string>
     <string name="silco_psiphon_proxy_connected_msg">Psiphon đã kết nối trong %1$dms (chỉ proxy) — %2$s (%3$s) — SOCKS %4$d / HTTP %5$d</string>
     <string name="silco_psiphon_proxy_connected_msg_nocode">Psiphon đã kết nối trong %1$dms (chỉ proxy) — %2$s — SOCKS %3$d / HTTP %4$d</string>
     <string name="silco_set_section_ports">Cổng &amp; mạng</string>

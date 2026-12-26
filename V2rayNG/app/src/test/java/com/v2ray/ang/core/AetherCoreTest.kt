@@ -144,6 +144,68 @@ class AetherCoreTest {
     }
 
     @Test
+    fun autoPlanTriesRememberedGatewayFirstThenScans() {
+        // Phone winner 2026-12-26: remembered MASQUE gateway first
+        // (no scan), ECH off, then the normal auto-scan plan.
+        val plan = AetherCore.autoPlan(
+            AetherCore.Settings(fragment = true, ech = true),
+            rememberedPeer = "162.159.199.253:443",
+            rememberedProtocol = "masque",
+            rememberedTransport = "h2"
+        )
+        assertEquals("masque", plan[0].protocol)
+        assertEquals("162.159.199.253:443", plan[0].peer)
+        assertFalse(plan[0].ech)
+        assertTrue(plan.drop(1).any { it.peer.isBlank() })
+        // Manual peer wins: remembered gateway is ignored.
+        val manual = AetherCore.autoPlan(
+            AetherCore.Settings(peer = "162.159.198.9:443"),
+            rememberedPeer = "162.159.199.253:443",
+            rememberedProtocol = "masque",
+            rememberedTransport = "h2"
+        )
+        assertTrue(manual.none { it.peer == "162.159.199.253:443" })
+        // Pinned protocol reuses only its own remembered gateway,
+        // then falls back to a scan in the same protocol.
+        val pinned = AetherCore.autoPlan(
+            AetherCore.Settings(protocol = "masque"),
+            rememberedPeer = "162.159.199.253:443",
+            rememberedProtocol = "masque",
+            rememberedTransport = "h2"
+        )
+        assertEquals(2, pinned.size)
+        assertEquals("162.159.199.253:443", pinned[0].peer)
+        assertEquals("", pinned[1].peer)
+        val pinnedOther = AetherCore.autoPlan(
+            AetherCore.Settings(protocol = "wg"),
+            rememberedPeer = "162.159.199.253:443",
+            rememberedProtocol = "masque",
+            rememberedTransport = "h2"
+        )
+        assertEquals(1, pinnedOther.size)
+        assertEquals("", pinnedOther[0].peer)
+        // Garbage remembered values never reach argv.
+        val garbage = AetherCore.autoPlan(
+            AetherCore.Settings(),
+            rememberedPeer = "not-an-ip:443",
+            rememberedProtocol = "masque",
+            rememberedTransport = "h2"
+        )
+        assertTrue(garbage.none { it.peer.isNotBlank() })
+    }
+
+    @Test
+    fun warpReconnectBackoffAndThreshold() {
+        assertEquals(2_000L, SilcoConnect.warpReconnectBackoffMs(1))
+        assertEquals(4_000L, SilcoConnect.warpReconnectBackoffMs(2))
+        assertEquals(32_000L, SilcoConnect.warpReconnectBackoffMs(5))
+        assertEquals(32_000L, SilcoConnect.warpReconnectBackoffMs(99))
+        // A few probe failures never tear WARP down.
+        assertEquals(5, SilcoConnect.warpProbeFailThreshold(3))
+        assertEquals(8, SilcoConnect.warpProbeFailThreshold(8))
+    }
+
+    @Test
     fun endpointScanParsing() {
         assertEquals(
             "162.159.198.2:443",

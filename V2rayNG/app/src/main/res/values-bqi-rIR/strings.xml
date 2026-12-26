@@ -966,7 +966,7 @@
     <string name="silco_emergency_count">سرور‌یا Emergency الان تو لیست: %1$d</string>
     <string name="silco_tools_section_connection">وصل</string>
     <string name="silco_tools_section_network">شبکه</string>
-    <string name="silco_tools_section_text_qr">متن و QR</string>
+    <string name="silco_tools_section_text_qr">متن و Base64</string>
     <string name="silco_tools_section_config">کانفیگ</string>
     <string name="silco_tools_section_diagnostics">عیب‌یابی</string>
     <string name="silco_tool_run">اجرا کن</string>
@@ -998,7 +998,16 @@
     <string name="silco_tool_text_input">متن</string>
     <string name="silco_tool_b64enc_desc">Base64 استاندارد و URL-safe متن بالا.</string>
     <string name="silco_tool_b64dec_desc">Base64 استاندارد یا URL-safe رو رمزگشایی ای‌کنه، با پدینگ یا بدون پدینگ.</string>
-    <string name="silco_tool_qr_desc">کد QR متن بالا.</string>
+    <string name="silco_tool_qr_desc">متنه به QR کد تبدیل کن و به‌صورت عکس دانلودش کن.</string>
+    <string name="silco_tools_section_qr">QR کد</string>
+    <string name="silco_tool_qr_input">متن سی QR کد</string>
+    <string name="silco_tool_qr_decode">QR کد به متن</string>
+    <string name="silco_tool_qr_decode_desc">یه عکس QR از گالری یا فایل‌ها انتخاب کن تا متنش دربیاد.</string>
+    <string name="silco_tool_qr_choose">انتخاب عکس</string>
+    <string name="silco_qr_decode_failed">تو ای عکس QR کدی پیدا نبی.</string>
+    <string name="silco_tool_qr_download">دانلود QR</string>
+    <string name="silco_qr_saved">QR تو گالری ذخیره بی: %1$s</string>
+    <string name="silco_qr_save_failed">QR ذخیره نبی.</string>
     <string name="silco_tool_vlessmod_desc">کانفیگ رو یه خط، IPیا/هاست‌یا تمیز رو خط‌یا بعدی. فقط هاست عوض ای‌وه؛ SNI، مسیر و توضیح سر جاشون ای‌مونن.</string>
     <string name="silco_tool_vless_input">کانفیگ، بعد هر خط یه IP/هاست</string>
     <string name="silco_tool_extract_desc">کانفیگ‌یا رو تو هر متنی (یا یه تودهٔ Base64) پیدا ای‌کنه و واردشون ای‌کنه.</string>

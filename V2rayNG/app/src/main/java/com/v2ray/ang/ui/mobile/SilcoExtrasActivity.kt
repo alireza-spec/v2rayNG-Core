@@ -802,8 +802,14 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                                     result = results["qr"],
                                     onCopy = { status = getString(R.string.silco_tool_copied) },
                                     onRun = {
+                                        // Capture the input: a timed-out
+                                        // encode finishing late must not
+                                        // overwrite a newer input's state.
+                                        val input = qrInput
                                         runTool("qr", R.string.silco_tool_qr, 15_000) {
-                                            makeQr(qrInput) { qrBitmap = it }
+                                            makeQr(input) { bmp ->
+                                                if (qrInput == input) qrBitmap = bmp
+                                            }
                                         }
                                     },
                                     inputContent = {
@@ -878,7 +884,16 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                                     result = results["qrdec"],
                                     divider = false,
                                     onCopy = { status = getString(R.string.silco_tool_copied) },
-                                    onRun = { qrImagePicker.launch("image/*") }
+                                    onRun = {
+                                        // No picker installed / launch
+                                        // refused must not crash the tap.
+                                        runCatching { qrImagePicker.launch("image/*") }
+                                            .onFailure {
+                                                status = getString(
+                                                    R.string.silco_qr_decode_failed
+                                                )
+                                            }
+                                    }
                                 )
                             }
 

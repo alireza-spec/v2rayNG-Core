@@ -9,8 +9,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
@@ -21,7 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringArrayResource
+import androidx.annotation.ArrayRes
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -87,7 +89,7 @@ fun SettingsScreen(
     onModeHelpClicked: () -> Unit,
     onSystemVpnSettingsClicked: () -> Unit
 ) {
-    val scrollState = rememberScrollState()
+    val listState = rememberLazyListState()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val systemVpnSettingsAvailable by viewModel.systemVpnSettingsAvailable.collectAsStateWithLifecycle()
     var uiSettingsExpanded by rememberSaveable { mutableStateOf(true) }
@@ -195,24 +197,24 @@ fun SettingsScreen(
 
     val languageEntries = Language.languageEntries
     val languageValues = Language.languageValues
-    val uiModeNightEntries = stringArrayResource(R.array.ui_mode_night).toList()
-    val uiModeNightValues = stringArrayResource(R.array.ui_mode_night_value).toList()
-    val bypassLanEntries = stringArrayResource(R.array.vpn_bypass_lan).toList()
-    val bypassLanValues = stringArrayResource(R.array.vpn_bypass_lan_value).toList()
-    val interfaceAddrEntries = stringArrayResource(R.array.vpn_interface_address).toList()
-    val interfaceAddrValues = stringArrayResource(R.array.vpn_interface_address_value).toList()
-    val hevLogEntries = stringArrayResource(R.array.hev_tunnel_loglevel).toList()
-    val hevLogValues = stringArrayResource(R.array.hev_tunnel_loglevel).toList()
-    val coreLogLevelEntries = stringArrayResource(R.array.core_loglevel).toList()
-    val coreLogLevelValues = stringArrayResource(R.array.core_loglevel).toList()
-    val outboundResolveEntries = stringArrayResource(R.array.outbound_domain_resolve_method).toList()
-    val outboundResolveValues = stringArrayResource(R.array.outbound_domain_resolve_method_value).toList()
-    val fragmentPacketsEntries = stringArrayResource(R.array.fragment_packets).toList()
-    val fragmentPacketsValues = stringArrayResource(R.array.fragment_packets).toList()
-    val observatoryLeastLoadMethodEntries = stringArrayResource(R.array.observatory_least_load_method).toList()
-    val observatoryLeastLoadMethodValues = stringArrayResource(R.array.observatory_least_load_method).toList()
-    val modeEntries = stringArrayResource(R.array.mode_entries).toList()
-    val modeValues = stringArrayResource(R.array.mode_value).toList()
+    val uiModeNightEntries = rememberStringArrayList(R.array.ui_mode_night)
+    val uiModeNightValues = rememberStringArrayList(R.array.ui_mode_night_value)
+    val bypassLanEntries = rememberStringArrayList(R.array.vpn_bypass_lan)
+    val bypassLanValues = rememberStringArrayList(R.array.vpn_bypass_lan_value)
+    val interfaceAddrEntries = rememberStringArrayList(R.array.vpn_interface_address)
+    val interfaceAddrValues = rememberStringArrayList(R.array.vpn_interface_address_value)
+    val hevLogEntries = rememberStringArrayList(R.array.hev_tunnel_loglevel)
+    val hevLogValues = rememberStringArrayList(R.array.hev_tunnel_loglevel)
+    val coreLogLevelEntries = rememberStringArrayList(R.array.core_loglevel)
+    val coreLogLevelValues = rememberStringArrayList(R.array.core_loglevel)
+    val outboundResolveEntries = rememberStringArrayList(R.array.outbound_domain_resolve_method)
+    val outboundResolveValues = rememberStringArrayList(R.array.outbound_domain_resolve_method_value)
+    val fragmentPacketsEntries = rememberStringArrayList(R.array.fragment_packets)
+    val fragmentPacketsValues = rememberStringArrayList(R.array.fragment_packets)
+    val observatoryLeastLoadMethodEntries = rememberStringArrayList(R.array.observatory_least_load_method)
+    val observatoryLeastLoadMethodValues = rememberStringArrayList(R.array.observatory_least_load_method)
+    val modeEntries = rememberStringArrayList(R.array.mode_entries)
+    val modeValues = rememberStringArrayList(R.array.mode_value)
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
@@ -224,13 +226,17 @@ fun SettingsScreen(
             )
         }
     ) { innerPadding ->
-        Column(
+        // LazyColumn: only on-screen sections compose/measure on open.
+        // A scrolling Column composed all ~100 rows of the six
+        // default-expanded sections in the first frame (Helio G99 lag).
+        LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScrollbar(scrollState)
-                .verticalScroll(scrollState)
+                .verticalScrollbar(listState)
         ) {
+            item { Column {
             CollapsiblePreferenceGroupHeader(
                 title = stringResource(R.string.title_ui_settings),
                 expanded = uiSettingsExpanded,
@@ -299,6 +305,8 @@ fun SettingsScreen(
                 )
             }
 
+            } }
+            item { Column {
             CollapsiblePreferenceGroupHeader(
                 title = stringResource(R.string.title_vpn_settings),
                 expanded = vpnSettingsExpanded,
@@ -396,6 +404,8 @@ fun SettingsScreen(
                 )
             }
 
+            } }
+            item { Column {
             CollapsiblePreferenceGroupHeader(
                 title = stringResource(R.string.title_core_settings),
                 expanded = coreSettingsExpanded,
@@ -572,6 +582,8 @@ fun SettingsScreen(
                 )
             }
 
+            } }
+            item { Column {
             CollapsiblePreferenceGroupHeader(
                 title = stringResource(R.string.title_fragment_settings),
                 expanded = fragmentSettingsExpanded,
@@ -612,6 +624,8 @@ fun SettingsScreen(
                 )
             }
 
+            } }
+            item { Column {
             CollapsiblePreferenceGroupHeader(
                 title = stringResource(R.string.title_observatory_settings),
                 expanded = observatorySettingsExpanded,
@@ -664,6 +678,8 @@ fun SettingsScreen(
                 )
             }
 
+            } }
+            item { Column {
             CollapsiblePreferenceGroupHeader(
                 title = stringResource(R.string.title_advanced),
                 expanded = advancedSettingsExpanded,
@@ -736,6 +752,8 @@ fun SettingsScreen(
             }
 
 
+            } }
+            item { Column {
             CollapsiblePreferenceGroupHeader(
                 title = stringResource(R.string.title_smart_settings),
                 expanded = smartSettingsExpanded,
@@ -783,6 +801,8 @@ fun SettingsScreen(
                 )
             }
 
+            } }
+            item { Column {
             CollapsiblePreferenceGroupHeader(
                 title = stringResource(R.string.title_mode_settings),
                 expanded = modeSettingsExpanded,
@@ -830,8 +850,11 @@ fun SettingsScreen(
                 )
             }
 
+            } }
+            item { Column {
             Spacer(modifier = Modifier.height(24.dp))
             NavigationBarsSpacer()
+            } }
         }
     }
     if (showLanQr) {
@@ -874,5 +897,21 @@ fun SettingsScreen(
                 }
             )
         }
+    }
+}
+
+/**
+ * String-array resource as a remembered list. The plain
+ * stringArrayResource(...).toList() form re-fetched and re-copied
+ * 18 arrays on every recomposition of the settings screen (every
+ * toggle), and the fresh list identities defeated item skipping.
+ * Keyed by locale so a language change re-reads them.
+ */
+@Composable
+private fun rememberStringArrayList(@ArrayRes resId: Int): List<String> {
+    val resources = LocalContext.current.resources
+    val locale = LocalConfiguration.current.locales[0]
+    return remember(resId, resources, locale) {
+        resources.getStringArray(resId).toList()
     }
 }

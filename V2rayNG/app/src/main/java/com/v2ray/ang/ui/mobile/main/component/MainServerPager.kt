@@ -254,7 +254,7 @@ fun GroupPagerPage(
         { mainViewModel.refreshSubscriptionUsage(groupId) }
     }
     val onLocateHandled = remember(groupLocateTarget, mainViewModel) {
-        { groupLocateTarget?.let { mainViewModel.onAction(MainAction.LocateHandled(it)) } }
+        { groupLocateTarget?.let { mainViewModel.onAction(MainAction.LocateHandled(it)) }; Unit }
     }
     val onMoveServer = remember(groupId, mainViewModel) {
         { from: String, to: String ->

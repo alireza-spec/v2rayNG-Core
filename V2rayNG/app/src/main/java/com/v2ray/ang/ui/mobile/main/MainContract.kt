@@ -32,7 +32,11 @@ data class MainUiState(
     val confirmRemove: Boolean = false,
     val doubleColumnDisplay: Boolean = false,
     val shareQRCodeBitmap: Bitmap? = null,
-    val favouriteGuids: Set<String> = emptySet()
+    val favouriteGuids: Set<String> = emptySet(),
+    // Groups backed by a local subscription, computed while loading
+    // groups off the main thread; the main screen used to decode
+    // every subscription from MMKV in composition to derive this.
+    val localGroupIds: Set<String> = emptySet()
 )
 
 /**

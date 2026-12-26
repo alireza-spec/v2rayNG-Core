@@ -465,14 +465,24 @@ open class MainActivity : HelperBaseComponentActivity() {
     private fun importConfigLocal(destinationId: String? = null) {
         launchFileChooser { uri ->
             if (uri == null) return@launchFileChooser
-            try {
-                contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
-                    mainViewModel.onAction(
-                        MainAction.ImportBatchConfig(reader.readText(), destinationId)
-                    )
+            // Reading a picked config file on the main thread froze
+            // the UI for large files; read on IO, import on main.
+            lifecycleScope.launch {
+                try {
+                    val text = withContext(Dispatchers.IO) {
+                        contentResolver.openInputStream(uri)?.bufferedReader()
+                            ?.use { reader -> reader.readText() }
+                    }
+                    if (text != null) {
+                        mainViewModel.onAction(
+                            MainAction.ImportBatchConfig(text, destinationId)
+                        )
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (e: Exception) {
+                    LogUtil.e(AppConfig.TAG, "Failed to read content from URI", e)
                 }
-            } catch (e: Exception) {
-                LogUtil.e(AppConfig.TAG, "Failed to read content from URI", e)
             }
         }
     }

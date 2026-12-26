@@ -1108,6 +1108,7 @@
     <string name="silco_psiphon_connecting_detail">Psiphon qoşulur - %1$s - %2$s - %3$s</string>
     <string name="silco_psiphon_reconnecting">Psiphon qoşulur - yenidən qoşulur</string>
     <string name="silco_psiphon_reconnecting_attempt">Psiphon qoşulur - yenidən qoşulur - cəhd %1$d/3</string>
+    <string name="silco_warp_reconnecting_attempt">WARP qoşulur - yenidən qoşulur - cəhd %1$d/5</string>
     <string name="silco_psiphon_proxy_connected_msg">Psiphon %1$dms ərzində qoşuldu (yalnız proxy) — %2$s (%3$s) — SOCKS %4$d / HTTP %5$d</string>
     <string name="silco_psiphon_proxy_connected_msg_nocode">Psiphon %1$dms ərzində qoşuldu (yalnız proxy) — %2$s — SOCKS %3$d / HTTP %4$d</string>
     <string name="silco_set_section_ports">Portlar və şəbəkə</string>

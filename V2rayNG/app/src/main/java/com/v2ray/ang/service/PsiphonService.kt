@@ -128,7 +128,7 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
         )
         val notification: Notification = Notification.Builder(this, "psiphon")
             .setContentTitle(getString(R.string.app_name))
-            .setContentText("Psiphon")
+            .setContentText(getString(R.string.silco_psiphon_title))
             .setSmallIcon(R.drawable.ic_stat_name)
             .build()
         startForeground(7919, notification)
@@ -136,6 +136,9 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
     }
 
     override fun onDestroy() {
+        // Never leave the Psiphon foreground notification behind for
+        // another lane (WARP/Smart/config) to be mislabelled by.
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         val cm = getSystemService(ConnectivityManager::class.java)
         networkCallback?.let { runCatching { cm.unregisterNetworkCallback(it) } }
         networkCallback = null

@@ -295,8 +295,13 @@ fun ProxyChainScreen(
                 )
             }
 
-            itemsIndexed(items = members, key = { index, _ -> memberKeys[index] }) { index, member ->
-                val memberKey = memberKeys[index]
+            itemsIndexed(
+                items = members,
+                // Guarded: restored saved state with desynced member
+                // keys crashed here with IndexOutOfBounds.
+                key = { index, _ -> memberKeys.getOrNull(index) ?: "member-$index" }
+            ) { index, member ->
+                val memberKey = memberKeys.getOrNull(index) ?: "member-$index"
                 ReorderableItem(reorderableState, key = memberKey) { isDragging ->
                     val elevation by animateDpAsState(if (isDragging) 4.dp else 0.dp)
                     Surface(

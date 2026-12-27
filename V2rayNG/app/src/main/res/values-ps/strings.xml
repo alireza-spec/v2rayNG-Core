@@ -870,6 +870,8 @@
     <string name="silco_logs_follow">تعقیب کړئ</string>
     <string name="silco_logs_pause">ودروئ</string>
     <string name="silco_logs_cleared">لاګونه پاک شول</string>
+    <string name="acc_export_log">د لاګ فایل صادرول</string>
+    <string name="silco_logs_exported">د لاګ فایل صادر شو</string>
     <string name="silco_logs_open">لاګونه پرانیزئ</string>
     <string name="silco_emergency_count">اوس په لېست کې بیړني سرورونه: %1$d</string>
     <string name="silco_tools_section_connection">وصل</string>
@@ -1236,4 +1238,28 @@
     <string name="routing_settings_outbound_tag">outboundTag</string>
     <string name="backup_location_webdav">WebDAV</string>
     <string name="server_lab_summary_mux_enabled">د لاس ورکولو ځنډ کموي، خو د سټرېمینګ، ډاونلوډ یا سرعت ازموینې لپاره ښايي تولید کم کړي</string>
+    <string name="silco_delete_current_subscription">اوسنی ګډون ړنګ کړئ</string>
+    <string name="silco_delete_all_subscriptions">ټول ګډونونه ړنګ کړئ</string>
+    <string name="silco_delete_current_subscription_confirm">اوسنی "%1$s" ګډون او ټول کانفیګونه یې ړنګ شي؟ نور ګډونونه نه بدلیږي.</string>
+    <string name="silco_delete_all_subscriptions_confirm">ټول %1$d ګډونونه او کانفیګونه ړنګ شي؟ ډیفالټ او کانفیګونه یې پاتې کیږي.</string>
+    <string name="silco_export_subscription">ګډون کلیپ بورډ ته صادرول</string>
+    <string name="silco_subscription_link_copied">د ګډون لینک کاپي شو</string>
+    <string name="silco_subscription_no_link">دا ګډون لینک نه لري</string>
+    <string name="silco_subscription_cannot_copy">دا ګډون کاپي کیدی نشي</string>
+    <string name="silco_chain">ځنځیر (Chain)</string>
+    <string name="silco_chain_alone">یوازې (Alone)</string>
+    <string name="silco_chain_summary">دا کانفیګ له ټاکل شوي کانفیګ وروسته نښلي؛ وتلو IP همدا کانفیګ دی. یوازې یعنې مستقیم.</string>
+    <string name="silco_spoof_sni">جعلي SNI (SNI سپوفینګ)</string>
+    <string name="silco_spoof_sni_summary">اختیاري. یوازې TLS: دا اجازه لرونکی نوم د اصلي SNI پر ځای لېږل کېږي؛ سند بیا هم په اصلي نوم تاییدېږي. تش = بند.</string>
+    <string name="silco_spoof_sni_fragment">د ClientHello ټوټه کول</string>
+    <string name="silco_spoof_sni_fragment_summary">TLS سلام وېشي چې SNI لوستل ګران شي. له جعلي SNI سره په ډیفالټ چالان دی.</string>
+    <string name="silco_chain_subs_settings">ځنځیر او ګډونونه</string>
+    <string name="silco_pref_chain_enabled">ځنځیر (Chain)</string>
+    <string name="silco_pref_chain_enabled_summary">بند: هر کانفیګ یوازې نښلي. خوندي شوي ځنځیر انتخابونه پاتې کېږي.</string>
+    <string name="silco_pref_chain_max_hops">د ځنځیر تر ټولو ډېر ګامونه</string>
+    <string name="silco_pref_emergency_health_enabled">بیړنی روغتیايي چیک</string>
+    <string name="silco_pref_emergency_health_summary">ختم شوي بیړني ګډونونه په دوره‌یي ډول لرې کوي او نوي ورزیاتوي. لاسي تازه کول تل کار کوي.</string>
+    <string name="silco_pref_emergency_health_interval">د بیړني چیک واټن</string>
+    <string name="silco_pref_emergency_health_interval_value">%1$d ساعته</string>
+    <string name="silco_pref_sub_import_parallelism">په یو وخت واردېدونکي ګډونونه</string>
 </resources>

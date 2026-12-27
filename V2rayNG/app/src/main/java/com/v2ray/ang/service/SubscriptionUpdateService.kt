@@ -1,5 +1,6 @@
 package com.v2ray.ang.service
 
+import com.v2ray.ang.core.SilcoConnect
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -127,7 +128,11 @@ class SubscriptionUpdateService : Service() {
         )
 
         if (forcedUpdate || MmkvManager.decodeSettingsBool(AppConfig.PREF_UPDATE_SUBSCRIPTION, false)) {
-            AngConfigManager.updateConfigViaSub(sub)
+            if (subItem.remarks == SilcoConnect.EMERGENCY_NAME) {
+                SilcoConnect.syncEmergency(this)
+            } else {
+                AngConfigManager.updateConfigViaSub(sub)
+            }
         }
 
         // Auto real-delay after adding/updating a subscription is

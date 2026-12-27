@@ -962,6 +962,8 @@
     <string name="silco_logs_follow">دنبال کن</string>
     <string name="silco_logs_pause">مکث</string>
     <string name="silco_logs_cleared">لاگ‌یا پاک وابیدن</string>
+    <string name="acc_export_log">درآوردن فایل گوزارش</string>
+    <string name="silco_logs_exported">فایل گوزارش دراورده وابی</string>
     <string name="silco_logs_open">لاگ‌یا رو باز کن</string>
     <string name="silco_emergency_count">سرور‌یا Emergency الان تو لیست: %1$d</string>
     <string name="silco_tools_section_connection">وصل</string>
@@ -1297,4 +1299,28 @@
     <string name="silco_export_selected_skipped">%1$d کانفیگ خروجی گرفته وابی، %2$d قفل‌شده رد وابی</string>
     <string name="silco_export_selected_all_skipped">هیچی خروجی گرفته نی: %1$d کانفیگ قفل‌شده رد وابی</string>
     <string name="sub_info_traffic">%1$s / %2$s</string>
+    <string name="silco_delete_current_subscription">پاک کردن ساب فعلی</string>
+    <string name="silco_delete_all_subscriptions">پاک کردن همه سابا</string>
+    <string name="silco_delete_current_subscription_confirm">ساب فعلی «%1$s» و همه کانفیگاش پاک بون؟ بقیه سابا دست‌نخورده می‌مونن.</string>
+    <string name="silco_delete_all_subscriptions_confirm">همه %1$d ساب و کانفیگاشون پاک بون؟ دیفالت و کانفیگاش می‌مونن.</string>
+    <string name="silco_export_subscription">صادر کردن ساب و کلیپ بورد</string>
+    <string name="silco_subscription_link_copied">لینک ساب کپی بی</string>
+    <string name="silco_subscription_no_link">ای ساب لینک نداره</string>
+    <string name="silco_subscription_cannot_copy">ای ساب کپی نبو</string>
+    <string name="silco_chain">زنجیره (Chain)</string>
+    <string name="silco_chain_alone">تنها (Alone)</string>
+    <string name="silco_chain_summary">این کانفیگ بعد از کانفیگ انتخابی وصل می‌شود؛ آی‌پی خروجی همین کانفیگ است. تنها یعنی مستقیم.</string>
+    <string name="silco_spoof_sni">SNI جعلی</string>
+    <string name="silco_spoof_sni_summary">اختیاری. فقط TLS: ای اسم مجاز به‌جا SNI واقعی فرستاده ایبو؛ گواهی هنوز وا اسم واقعی چک ایبو. خالی = خاموش.</string>
+    <string name="silco_spoof_sni_fragment">فرگمنت ClientHello</string>
+    <string name="silco_spoof_sni_fragment_summary">هلوی TLS ره تیکه اکنه تا SNI سخت‌تر خونده بو. وا SNI جعلی پیش‌فرض روشنه.</string>
+    <string name="silco_chain_subs_settings">زنجیر و ساب‌یا</string>
+    <string name="silco_pref_chain_enabled">زنجیر (Chain)</string>
+    <string name="silco_pref_chain_enabled_summary">خاموش: هر کانفیگی تنیا وصل ایبو. انتخابیای زنجیر ذخیره‌شده ایمونن.</string>
+    <string name="silco_pref_chain_max_hops">بیشترین هاپ زنجیر</string>
+    <string name="silco_pref_emergency_health_enabled">چک سلامت اضطراری</string>
+    <string name="silco_pref_emergency_health_summary">ساب‌یای تموم‌شده اضطراری‌نه دوره‌ای حذف و تازه اضافه ایکونه. آپدیت دستی همیشه کار ایکونه.</string>
+    <string name="silco_pref_emergency_health_interval">فاصله چک اضطراری</string>
+    <string name="silco_pref_emergency_health_interval_value">%1$d ساعت</string>
+    <string name="silco_pref_sub_import_parallelism">ساب‌یای هم‌زمان موقع ایمپورت</string>
 </resources>

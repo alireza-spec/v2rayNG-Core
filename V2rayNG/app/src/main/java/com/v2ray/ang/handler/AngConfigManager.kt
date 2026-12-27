@@ -32,7 +32,15 @@ import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.QRCodeDecoder
 import com.v2ray.ang.util.Utils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.Headers
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.URI
 
 object AngConfigManager {
@@ -41,6 +49,14 @@ object AngConfigManager {
         val profile: ProfileItem,
         val rawConfig: String? = null,
     )
+
+    // Subscription fetches run in parallel (Semaphore(4) in
+    // updateConfigViaSubs), but committing a fetched subscription
+    // (parse + store configs + encode the subscription record) is
+    // serialized: interleaved commits over the shared profile index
+    // are how imports used to resurrect/duplicate rows.
+    private val subscriptionCommitLock = Any()
+    private const val SUBSCRIPTION_FETCH_PARALLELISM = 4
 
     // Parser mapping for different config types (lazy initialized)
     private val configFmtParsers: Map<String, (String) -> ProfileItem?> by lazy {
@@ -94,25 +110,40 @@ object AngConfigManager {
      */
     fun shareNonCustomConfigsToClipboard(context: Context, serverList: List<String>): Int {
         try {
-            val sb = StringBuilder()
-            for (guid in serverList) {
-                if (MmkvManager.isShareLockedProfile(guid)) continue
-                val url = shareConfig(guid)
-                if (TextUtils.isEmpty(url)) {
-                    continue
-                }
-                sb.append(url)
-                sb.appendLine()
+            // Unsupported/custom types export as "" and are filtered
+            // out here: bulk export never carries garbage lines.
+            val links = joinExportableLinks(
+                serverList
+                    .filter { !MmkvManager.isShareLockedProfile(it) }
+                    .map { shareConfig(it) }
+            )
+            if (links.isNotEmpty()) {
+                Utils.setClipboard(context, links.joinToString("\n") + "\n")
             }
-            if (sb.count() > 0) {
-                Utils.setClipboard(context, sb.toString())
-            }
-            return sb.lines().count() - 1
+            return links.size
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to share non-custom configs to clipboard", e)
             return -1
         }
     }
+
+    /** Config types with a real share-link form. CUSTOM, POLICYGROUP,
+     *  PROXYCHAIN and CUSTOM_OUTBOUND have none and export as "". */
+    internal fun isExportableConfigType(type: EConfigType): Boolean = when (type) {
+        EConfigType.VMESS, EConfigType.SHADOWSOCKS, EConfigType.SOCKS,
+        EConfigType.VLESS, EConfigType.TROJAN, EConfigType.WIREGUARD,
+        EConfigType.HYSTERIA2, EConfigType.MASQUE, EConfigType.HTTP,
+        EConfigType.HYSTERIA -> true
+        else -> false
+    }
+
+    /** Scheme + body, or "" when the body is missing/blank. */
+    internal fun exportableShareLink(scheme: String, body: String?): String =
+        if (body.isNullOrBlank()) "" else scheme + body
+
+    /** Non-blank share links only, order kept. */
+    internal fun joinExportableLinks(links: List<String>): List<String> =
+        links.filter { it.isNotBlank() }
 
     /**
      * Shares the configuration as a QR code.
@@ -191,23 +222,33 @@ object AngConfigManager {
             }
             // Through the local proxy first (works while the VPN is up and
             // the panel is filtered), then direct. Body is discarded.
-            val attempts = listOf(
-                UrlContentRequest(
-                    url = url,
-                    userAgent = it.subscription.userAgent,
-                    requestHeaders = it.subscription.requestHeaders,
-                    timeout = 10000,
-                    httpPort = SettingsManager.getHttpPort(),
-                    proxyUsername = SettingsManager.getSocksUsername(),
-                    proxyPassword = SettingsManager.getSocksPassword(),
-                ),
-                UrlContentRequest(
-                    url = url,
-                    userAgent = it.subscription.userAgent,
-                    requestHeaders = it.subscription.requestHeaders,
-                    timeout = 10000,
-                ),
-            )
+            // When the core is not running nothing listens on the HTTP
+            // port, so the proxy attempt is skipped instead of burning
+            // its whole timeout before the direct attempt.
+            val httpPort = SettingsManager.getHttpPort()
+            val attempts = buildList {
+                if (isLocalProxyListening(httpPort)) {
+                    add(
+                        UrlContentRequest(
+                            url = url,
+                            userAgent = it.subscription.userAgent,
+                            requestHeaders = it.subscription.requestHeaders,
+                            timeout = 10000,
+                            httpPort = httpPort,
+                            proxyUsername = SettingsManager.getSocksUsername(),
+                            proxyPassword = SettingsManager.getSocksPassword(),
+                        )
+                    )
+                }
+                add(
+                    UrlContentRequest(
+                        url = url,
+                        userAgent = it.subscription.userAgent,
+                        requestHeaders = it.subscription.requestHeaders,
+                        timeout = 10000,
+                    )
+                )
+            }
             for (request in attempts) {
                 usageInfo = null
                 val body = runCatching {
@@ -238,7 +279,8 @@ object AngConfigManager {
         try {
             val config = MmkvManager.decodeServerConfig(guid) ?: return ""
 
-            return config.configType.protocolScheme + when (config.configType) {
+            if (!isExportableConfigType(config.configType)) return ""
+            val body = when (config.configType) {
                 EConfigType.VMESS -> VmessFmt.toUri(config)
                 EConfigType.SHADOWSOCKS -> ShadowsocksFmt.toUri(config)
                 EConfigType.SOCKS -> SocksFmt.toUri(config)
@@ -249,8 +291,9 @@ object AngConfigManager {
                 EConfigType.MASQUE -> MasqueFmt.toUri(config)
                 EConfigType.HTTP -> HttpFmt.toUri(config)
                 EConfigType.HYSTERIA -> HysteriaFmt.toUri(config)
-                else -> {}
+                else -> ""
             }
+            return exportableShareLink(config.configType.protocolScheme, body)
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to share config for GUID: $guid", e)
             return ""
@@ -282,15 +325,17 @@ object AngConfigManager {
                 }
             }
 
-            var countSub = parseBatchSubscription(server)
-            if (countSub <= 0) {
-                countSub = parseBatchSubscription(Base64Util.decode(server))
+            // Only the subscriptions this import actually added are
+            // fetched; an import never refetches every existing sub.
+            var addedSubs = parseBatchSubscription(server)
+            if (addedSubs.isEmpty()) {
+                addedSubs = parseBatchSubscription(Base64Util.decode(server))
             }
-            if (countSub > 0) {
-                updateConfigViaSubAll()
+            if (addedSubs.isNotEmpty()) {
+                updateConfigViaSubs(addedSubs)
             }
 
-            count to countSub
+            count to addedSubs.size
         } catch (e: ProfileStorageException) {
             LogUtil.e(AppConfig.TAG, "Failed to store imported profiles", e)
             0 to 0
@@ -309,25 +354,30 @@ object AngConfigManager {
      * @param servers The servers string.
      * @return The number of subscriptions parsed.
      */
-    private fun parseBatchSubscription(servers: String?): Int {
+    /** Candidate sub URLs that are not already stored, deduplicated. */
+    internal fun selectNewSubscriptionUrls(
+        candidates: List<String>,
+        existingUrls: Set<String>
+    ): List<String> = candidates.distinct().filter { it !in existingUrls }
+
+    /** Adds every new subscription link in [servers]; returns only the
+     *  subscriptions this call added (existing ones are untouched). */
+    private fun parseBatchSubscription(servers: String?): List<SubscriptionCache> {
         try {
             if (servers == null) {
-                return 0
+                return emptyList()
             }
-
-            var count = 0
-            servers.lines()
-                .distinct()
-                .forEach { str ->
-                    if (Utils.isValidSubUrl(str)) {
-                        count += importUrlAsSubscription(str)
-                    }
-                }
-            return count
+            val candidates = servers.lines()
+                .map { it.trim() }
+                .filter { Utils.isValidSubUrl(it) }
+            val existingUrls = MmkvManager.decodeSubscriptions()
+                .map { it.subscription.url }.toSet()
+            return selectNewSubscriptionUrls(candidates, existingUrls)
+                .mapNotNull { importUrlAsSubscription(it) }
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to parse batch subscription", e)
         }
-        return 0
+        return emptyList()
     }
 
     /**
@@ -567,15 +617,53 @@ object AngConfigManager {
      *
      * @return Detailed result of the subscription update operation.
      */
-    fun updateConfigViaSubAll(): SubscriptionUpdateResult {
+    fun updateConfigViaSubAll(): SubscriptionUpdateResult =
+        updateConfigViaSubs(MmkvManager.decodeSubscriptions())
+
+    /**
+     * Updates exactly [subscriptions]: fetches run in parallel under
+     * the Settings parallelism (default 4), each commit is serialized inside
+     * [updateConfigViaSub], and each subscription notifies on its own
+     * commit (storage layer), so finished subs show immediately
+     * instead of waiting for the slowest fetch. Import paths pass
+     * only their newly added subscriptions here.
+     */
+    fun updateConfigViaSubs(
+        subscriptions: List<SubscriptionCache>
+    ): SubscriptionUpdateResult {
+        val targets = subscriptions.distinctBy { it.guid }
+        if (targets.isEmpty()) return SubscriptionUpdateResult()
         return try {
-            val subscriptions = MmkvManager.decodeSubscriptions()
-            subscriptions.fold(SubscriptionUpdateResult()) { acc, subscription ->
-                acc + updateConfigViaSub(subscription)
+            val parallelism = MmkvManager.decodeSettingsString(
+                AppConfig.PREF_SUBSCRIPTION_IMPORT_PARALLELISM,
+                AppConfig.DEFAULT_SUBSCRIPTION_IMPORT_PARALLELISM
+            )?.toIntOrNull()?.coerceIn(1, 8) ?: SUBSCRIPTION_FETCH_PARALLELISM
+            val semaphore = Semaphore(parallelism)
+            runBlocking {
+                targets.map { subscription ->
+                    async(Dispatchers.IO) {
+                        semaphore.withPermit { updateConfigViaSub(subscription) }
+                    }
+                }.awaitAll()
+                    .fold(SubscriptionUpdateResult()) { acc, result -> acc + result }
             }
         } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "Failed to update config via all subscriptions", e)
-            SubscriptionUpdateResult()
+            LogUtil.e(AppConfig.TAG, "Failed to update subscriptions", e)
+            SubscriptionUpdateResult(failureCount = targets.size)
+        }
+    }
+
+    /** True when something (the running core) listens on the local
+     *  HTTP proxy port. Process-agnostic: the core may live in the
+     *  main or :daemon process while this runs in :tasks, where
+     *  CoreServiceManager.isRunning() cannot see it. */
+    private fun isLocalProxyListening(httpPort: Int): Boolean {
+        if (httpPort <= 0) return false
+        return try {
+            Socket().use { it.connect(InetSocketAddress(AppConfig.LOOPBACK, httpPort), 400) }
+            true
+        } catch (e: Exception) {
+            false
         }
     }
 
@@ -616,7 +704,9 @@ object AngConfigManager {
                     return SubscriptionUpdateResult(failureCount = 1)
                 }
             }
-            LogUtil.i(AppConfig.TAG, url)
+            // Never log the full subscription URL: it carries the
+            // panel token. Remarks identify the sub in logs.
+            LogUtil.i(AppConfig.TAG, "Updating subscription: ${it.subscription.remarks}")
             val userAgent = it.subscription.userAgent
             val requestHeaders = it.subscription.requestHeaders
             val proxyUsername = SettingsManager.getSocksUsername()
@@ -633,23 +723,28 @@ object AngConfigManager {
                 )
             }
 
-            var configText = try {
-                val httpPort = SettingsManager.getHttpPort()
-                HttpUtil.getUrlContentWithUserAgent(
-                    UrlContentRequest(
-                        url = url,
-                        userAgent = userAgent,
-                        requestHeaders = requestHeaders,
-                        timeout = 15000,
-                        httpPort = httpPort,
-                        proxyUsername = proxyUsername,
-                        proxyPassword = proxyPassword
-                    ),
-                    captureUsageInfo
-                )
-            } catch (e: Exception) {
-                LogUtil.e(AppConfig.ANG_PACKAGE, "Update subscription: proxy not ready or other error", e)
-                ""
+            // Proxy attempt only when the core is actually listening;
+            // otherwise it just burns 15s before the direct attempt.
+            var configText = ""
+            val httpPort = SettingsManager.getHttpPort()
+            if (isLocalProxyListening(httpPort)) {
+                configText = try {
+                    HttpUtil.getUrlContentWithUserAgent(
+                        UrlContentRequest(
+                            url = url,
+                            userAgent = userAgent,
+                            requestHeaders = requestHeaders,
+                            timeout = 15000,
+                            httpPort = httpPort,
+                            proxyUsername = proxyUsername,
+                            proxyPassword = proxyPassword
+                        ),
+                        captureUsageInfo
+                    )
+                } catch (e: Exception) {
+                    LogUtil.e(AppConfig.ANG_PACKAGE, "Update subscription: proxy not ready or other error", e)
+                    ""
+                }
             }
             if (configText.isEmpty()) {
                 configText = try {
@@ -670,35 +765,38 @@ object AngConfigManager {
                 return SubscriptionUpdateResult(failureCount = 1)
             }
 
-            // Deleted while the fetch was in flight: importing now
-            // would resurrect its server list, and encoding the
-            // stale snapshot below would resurrect the subscription
-            // itself (and steal the selected tab).
-            if (MmkvManager.decodeSubscription(it.guid) == null) {
-                return SubscriptionUpdateResult(failureCount = 1)
-            }
-            val count = parseConfigViaSub(configText, it.guid, false)
-            if (count > 0) {
-                // Write onto the fresh record, not the pre-fetch
-                // snapshot, so edits made during the fetch survive.
-                val current = MmkvManager.decodeSubscription(it.guid)
-                    ?: return SubscriptionUpdateResult(failureCount = 1)
-                current.lastUpdated = System.currentTimeMillis()
-                // Keep the last good values if this response carried no headers;
-                // a header-less success must not erase known usage/expiry.
-                val capturedUsageInfo = usageInfo
-                if (capturedUsageInfo != null &&
-                    (capturedUsageInfo.hasData || current.usageInfo?.hasData != true)
-                ) current.usageInfo = capturedUsageInfo
-                MmkvManager.encodeSubscription(it.guid, current)
-                LogUtil.i(AppConfig.TAG, "Subscription updated: ${current.remarks}, $count configs")
-                return SubscriptionUpdateResult(
-                    configCount = count,
-                    successCount = 1
-                )
-            } else {
-                // Got response but no valid configs parsed
-                return SubscriptionUpdateResult(failureCount = 1)
+            // Serialized commit: parallel fetches land one at a time.
+            return synchronized(subscriptionCommitLock) {
+                // Deleted while the fetch was in flight: importing now
+                // would resurrect its server list, and encoding the
+                // stale snapshot below would resurrect the subscription
+                // itself (and steal the selected tab).
+                if (MmkvManager.decodeSubscription(it.guid) == null) {
+                    return@synchronized SubscriptionUpdateResult(failureCount = 1)
+                }
+                val count = parseConfigViaSub(configText, it.guid, false)
+                if (count > 0) {
+                    // Write onto the fresh record, not the pre-fetch
+                    // snapshot, so edits made during the fetch survive.
+                    val current = MmkvManager.decodeSubscription(it.guid)
+                        ?: return@synchronized SubscriptionUpdateResult(failureCount = 1)
+                    current.lastUpdated = System.currentTimeMillis()
+                    // Keep the last good values if this response carried no headers;
+                    // a header-less success must not erase known usage/expiry.
+                    val capturedUsageInfo = usageInfo
+                    if (capturedUsageInfo != null &&
+                        (capturedUsageInfo.hasData || current.usageInfo?.hasData != true)
+                    ) current.usageInfo = capturedUsageInfo
+                    MmkvManager.encodeSubscription(it.guid, current)
+                    LogUtil.i(AppConfig.TAG, "Subscription updated: ${current.remarks}, $count configs")
+                    SubscriptionUpdateResult(
+                        configCount = count,
+                        successCount = 1
+                    )
+                } else {
+                    // Got response but no valid configs parsed
+                    SubscriptionUpdateResult(failureCount = 1)
+                }
             }
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to update config via subscription", e)
@@ -731,9 +829,14 @@ object AngConfigManager {
     internal fun sortGuidsByDelay(
         guids: List<String>,
         delayOf: (String) -> Long
-    ): List<String> = guids.sortedBy { guid ->
-        val delay = delayOf(guid)
-        if (delay <= 0L) Long.MAX_VALUE else delay
+    ): List<String> {
+        // Precompute each delay once: the comparator form re-read
+        // MMKV O(n log n) times on a large group.
+        val delays = guids.associateWith { guid ->
+            val delay = delayOf(guid)
+            if (delay <= 0L) Long.MAX_VALUE else delay
+        }
+        return guids.sortedBy { delays[it] ?: Long.MAX_VALUE }
     }
 
     fun sortByTestResultsForSub(
@@ -785,19 +888,18 @@ object AngConfigManager {
      * @param url The URL.
      * @return The number of subscriptions imported.
      */
-    private fun importUrlAsSubscription(url: String): Int {
+    private fun importUrlAsSubscription(url: String): SubscriptionCache? {
         val subscriptions = MmkvManager.decodeSubscriptions()
-        subscriptions.forEach {
-            if (it.subscription.url == url) {
-                return 0
-            }
+        if (subscriptions.any { it.subscription.url == url }) {
+            return null
         }
         val uri = URI(Utils.fixIllegalUrl(url))
         val subItem = SubscriptionItem()
         subItem.remarks = uri.fragment ?: "import sub"
         subItem.url = url
-        MmkvManager.encodeSubscription("", subItem)
-        return 1
+        val guid = Utils.getUuid()
+        MmkvManager.encodeSubscription(guid, subItem)
+        return SubscriptionCache(guid, subItem)
     }
 
     /** Generates a description for the profile.

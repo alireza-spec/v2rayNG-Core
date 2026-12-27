@@ -42,7 +42,12 @@ object SubscriptionUpdater {
                 ExistingPeriodicWorkPolicy.KEEP
             }
 
-        MmkvManager.decodeSubscriptions()
+        val allSubs = MmkvManager.decodeSubscriptions()
+        // Cancel periodic work for subs that became ineligible, otherwise
+        // disabled/URL-less subs keep waking the update service forever.
+        allSubs.filter { !it.subscription.autoUpdate || it.subscription.url.isEmpty() }
+            .forEach { cancelOne(context, it.guid) }
+        allSubs
             .filter { it.subscription.autoUpdate && it.subscription.url.isNotEmpty() }
             .forEach { sub ->
                 scheduleOne(
@@ -103,7 +108,8 @@ object SubscriptionUpdater {
         subId: String,
         existingWorkPolicy: ExistingPeriodicWorkPolicy
     ) {
-        val subItem = MmkvManager.decodeSubscription(subId) ?: return
+        val subItem = MmkvManager.decodeSubscription(subId)
+        if (subItem == null) { cancelOne(context, subId); return }
         val rw = RemoteWorkManager.getInstance(context)
         if (!subItem.autoUpdate) {
             cancelOne(context, subId)
@@ -112,7 +118,8 @@ object SubscriptionUpdater {
         }
 
         if (subItem.url.isEmpty()) {
-            LogUtil.i(AppConfig.TAG, "SubscriptionUpdater: url isEmpty for ${subItem.remarks}, skip")
+            cancelOne(context, subId)
+            LogUtil.i(AppConfig.TAG, "SubscriptionUpdater: url isEmpty for ${subItem.remarks}, cancelled")
             return
         }
 
@@ -179,6 +186,11 @@ object SubscriptionUpdater {
                 return Result.success()
             }
 
+            val subItem = MmkvManager.decodeSubscription(subId)
+            if (subItem == null || !subItem.autoUpdate || subItem.url.isEmpty()) {
+                cancelOne(applicationContext, subId)
+                return Result.success()
+            }
             updateLastUpdatedAndReschedule(applicationContext, subId)
 
             MessageHelper.sendMsg2SubscriptionService(

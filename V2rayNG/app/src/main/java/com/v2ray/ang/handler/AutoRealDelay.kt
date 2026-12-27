@@ -27,8 +27,11 @@ import java.util.concurrent.TimeUnit
  * Batches run one at a time through CoreTestService (the same real
  * delay engine as the manual test), deduplicated by GUID, and a
  * manual cancel drops the queue too. Results land in the stored
- * ping of each tested GUID; CoreTestService sorts that one group
- * afterwards when Auto sort after testing is on.
+ * ping of each tested GUID. Sorting follows the Auto sort setting:
+ * a finished auto batch sorts its group only when it is on, and
+ * when no auto batch is queued at all (auto test off, nothing
+ * really new, pings preserved) the group still sorts by its
+ * preserved delays when Auto sort is on.
  */
 object AutoRealDelay {
 
@@ -59,6 +62,37 @@ object AutoRealDelay {
             AppConfig.DEFAULT_AUTO_REAL_DELAY_AFTER_CONFIGS
         )
     }.getOrDefault(AppConfig.DEFAULT_AUTO_REAL_DELAY_AFTER_CONFIGS)
+
+    fun autoSortEnabled(): Boolean = runCatching {
+        MmkvManager.decodeSettingsBool(
+            AppConfig.PREF_AUTO_SORT_AFTER_TEST,
+            AppConfig.DEFAULT_AUTO_SORT_AFTER_TEST
+        )
+    }.getOrDefault(AppConfig.DEFAULT_AUTO_SORT_AFTER_TEST)
+
+    /** Sort decision: a finished auto batch sorts only when Auto
+     *  sort is on; with no batch queued the preserved-delay sort
+     *  runs under the same switch. */
+    internal fun shouldSortAfterAutoFinish(autoSortEnabled: Boolean): Boolean =
+        autoSortEnabled
+
+    internal fun shouldSortWithoutAutoBatch(
+        autoBatchQueuedForGroup: Boolean,
+        autoSortEnabled: Boolean
+    ): Boolean = !autoBatchQueuedForGroup && autoSortEnabled
+
+    /**
+     * Watchdog budget for one auto batch: the same bulk formula as
+     * the manual bulk test (waves of [concurrency] parallel probes,
+     * 15s per config, +20s grace), not a serial per-config sum that
+     * parked the queue for over an hour on a 1,000-config batch.
+     */
+    internal fun watchdogMs(count: Int, concurrency: Int): Long {
+        if (count <= 0) return 0L
+        val parallel = concurrency.coerceAtLeast(1)
+        val waves = (count + parallel - 1) / parallel
+        return waves * 15_000L + 20_000L
+    }
 
     /**
      * A config the auto test may run: never a system profile, never
@@ -141,6 +175,11 @@ object AutoRealDelay {
         requestId.startsWith(REQUEST_PREFIX)
 
     @Volatile private var appContext: Context? = null
+
+    /** Fired on the persist thread right after a group sort lands
+     *  (auto-batch finish or preserved-delay sort), so the UI can
+     *  reload that group and jump to its top. */
+    @Volatile var onGroupSorted: ((String) -> Unit)? = null
     private val lock = Any()
     private val queue = ArrayDeque<Batch>()
     private var running: Batch? = null
@@ -171,26 +210,36 @@ object AutoRealDelay {
     }
 
     /**
-     * Queues one isolated batch. No-op when the matching switch is
-     * off, the batch is empty, or every GUID is already queued or
-     * running. Never blocks the caller or the UI.
+     * Queues one isolated batch; returns true when a batch was
+     * queued. When nothing is queued (switch off, empty batch, no
+     * context) the group still sorts by its preserved delays if
+     * Auto sort is on. Never blocks the caller or the UI.
      */
-    fun enqueue(batch: Batch) {
-        if (batch.guids.isEmpty()) return
+    fun enqueue(batch: Batch): Boolean {
+        if (batch.guids.isEmpty()) {
+            sortGroupIfNoAutoBatch(batch.groupId)
+            return false
+        }
         if (!shouldAutoTest(batch.kind, subscriptionEnabled(), configsEnabled())) {
             LogUtil.i(
                 AppConfig.TAG,
                 "AutoRealDelay: ${batch.kind} auto test off, skipping ${batch.guids.size}"
             )
-            return
+            sortGroupIfNoAutoBatch(batch.groupId)
+            return false
         }
-        val ctx = appContext ?: return
+        val ctx = appContext ?: run {
+            sortGroupIfNoAutoBatch(batch.groupId)
+            return false
+        }
         synchronized(lock) {
             val queuedGuids = queue.flatMapTo(HashSet()) { it.guids }
             val deduped = dedupeBatch(
                 batch, queuedGuids, running?.guids?.toSet().orEmpty()
             )
-            if (deduped.guids.isEmpty()) return
+            // Every GUID already queued/running: that batch's finish
+            // sort (gated by Auto sort) covers this group.
+            if (deduped.guids.isEmpty()) return false
             queue.addLast(deduped)
             LogUtil.i(
                 AppConfig.TAG,
@@ -199,6 +248,49 @@ object AutoRealDelay {
             )
             ensureReceiverLocked(ctx)
             startNextLocked(ctx)
+            return true
+        }
+    }
+
+    /**
+     * No auto batch queued for [groupId] (auto test off, or nothing
+     * really new to test): sort the group by its preserved delays
+     * when Auto sort is on, so a refresh/import that only preserved
+     * pings still lands best-first. Runs on the persist thread,
+     * after any queued result writes; a queued/running batch for
+     * the group skips this (its finish sort decides).
+     */
+    fun sortGroupIfNoAutoBatch(groupId: String) {
+        if (!autoSortEnabled()) return
+        synchronized(lock) {
+            val queuedForGroup = running?.groupId == groupId ||
+                queue.any { it.groupId == groupId }
+            if (!shouldSortWithoutAutoBatch(queuedForGroup, autoSortEnabled = true)) {
+                return
+            }
+        }
+        persistExecutor.execute {
+            runCatching {
+                synchronized(lock) {
+                    val queuedForGroup = running?.groupId == groupId ||
+                        queue.any { it.groupId == groupId }
+                    if (!shouldSortWithoutAutoBatch(queuedForGroup, autoSortEnabled())) {
+                        return@execute
+                    }
+                }
+                sortGroup(groupId, emptyMap())
+                onGroupSorted?.invoke(groupId)
+            }.onFailure {
+                LogUtil.e(AppConfig.TAG, "AutoRealDelay: preserved-delay sort failed", it)
+            }
+        }
+    }
+
+    private fun sortGroup(groupId: String, delayOverrides: Map<String, Long>) {
+        if (FavouritesManager.isFavouritesGroup(groupId)) {
+            FavouritesManager.sortByTestResults()
+        } else {
+            AngConfigManager.sortByTestResultsForSub(groupId, delayOverrides)
         }
     }
 
@@ -280,21 +372,19 @@ object AutoRealDelay {
                     watchdogFuture?.cancel(false)
                     watchdogFuture = null
                     if (what == AppConfig.MSG_MEASURE_CONFIG_FINISH &&
-                        finished != null
+                        finished != null &&
+                        shouldSortAfterAutoFinish(autoSortEnabled())
                     ) {
                         // Sort the added batch's group, best real
                         // ping first, dead/no-response last -- on
                         // the persist thread, not main under lock.
                         // Queued after every result write above.
+                        // Gated by the Auto sort setting: off means
+                        // the finish never reorders the group.
                         persistExecutor.execute {
                             runCatching {
-                                if (FavouritesManager.isFavouritesGroup(finished.groupId)) {
-                                    FavouritesManager.sortByTestResults()
-                                } else {
-                                    AngConfigManager.sortByTestResultsForSub(
-                                        finished.groupId, results
-                                    )
-                                }
+                                sortGroup(finished.groupId, results)
+                                onGroupSorted?.invoke(finished.groupId)
                             }.onFailure {
                                 LogUtil.e(AppConfig.TAG, "AutoRealDelay: sort failed", it)
                             }
@@ -367,7 +457,12 @@ object AutoRealDelay {
         }
         // Watchdog: if the test process died without a finish/cancel
         // broadcast, unstick the queue instead of blocking forever.
-        val watchdogMs = 30_000L + next.guids.size * 5_000L
+        // Bulk formula with the real-ping concurrency the worker
+        // actually runs at (waves x 15s + 20s grace).
+        val watchdogBudgetMs = watchdogMs(
+            next.guids.size,
+            runCatching { SettingsManager.getRealPingConcurrency() }.getOrDefault(8)
+        )
         watchdogFuture = watchdogExecutor.schedule({
             synchronized(lock) {
                 if (runningRequestId == requestId) {
@@ -379,6 +474,6 @@ object AutoRealDelay {
                     startNextLocked(ctx)
                 }
             }
-        }, watchdogMs, TimeUnit.MILLISECONDS)
+        }, watchdogBudgetMs, TimeUnit.MILLISECONDS)
     }
 }

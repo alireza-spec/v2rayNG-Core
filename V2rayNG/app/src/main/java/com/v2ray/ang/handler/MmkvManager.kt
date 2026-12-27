@@ -335,14 +335,26 @@ object MmkvManager {
         // Auto real-delay after adding a single config (manual, file,
         // QR): only a genuinely new, testable profile with no
         // inherited ping. Edits and system profiles never queue.
-        if (isNewProfile && !preservedDelay && AutoRealDelay.isTestable(config)) {
-            AutoRealDelay.enqueue(
-                AutoRealDelay.Batch(
-                    groupId = getSubscriptionId(config.subscriptionId),
-                    guids = listOf(key),
-                    kind = AutoRealDelay.Kind.CONFIGS
+        // A new profile that queues no auto batch (preserved ping or
+        // not testable) still sorts its group by preserved delays
+        // when Auto sort is on; enqueue does the same when the auto
+        // test switch is off.
+        if (isNewProfile) {
+            val groupId = getSubscriptionId(config.subscriptionId)
+            if (!preservedDelay && AutoRealDelay.isTestable(config)) {
+                AutoRealDelay.enqueue(
+                    AutoRealDelay.Batch(
+                        groupId = groupId,
+                        guids = listOf(key),
+                        kind = AutoRealDelay.Kind.CONFIGS
+                    )
                 )
-            )
+            } else if (config.systemProfile != true &&
+                config.remarks !in SYSTEM_REMARKS
+            ) {
+                // System/lane profiles never reorder the group.
+                AutoRealDelay.sortGroupIfNoAutoBatch(groupId)
+            }
         }
         return key
     }
@@ -492,7 +504,17 @@ object MmkvManager {
             removeProfilePayloads(removablePayloads)
         }
         DataChangeBus.notify(DataChangeBus.Reason.SERVERS)
-        autoBatch?.let { AutoRealDelay.enqueue(it) }
+        // No auto batch (nothing really new: every ping preserved,
+        // or only untestable configs): sort the group by its
+        // preserved delays when Auto sort is on, instead of leaving
+        // the import/refresh order unsorted. Enqueue covers the
+        // auto-test-off case the same way.
+        val batch = autoBatch
+        if (batch != null) {
+            AutoRealDelay.enqueue(batch)
+        } else {
+            AutoRealDelay.sortGroupIfNoAutoBatch(getSubscriptionId(subscriptionId))
+        }
     }
 
     /**

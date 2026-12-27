@@ -25,9 +25,26 @@ object EmergencyHealthWorker {
 
     private const val WORK_NAME = "silco_emergency_health_24h"
 
-    /** Idempotent: safe to call on every app start / Emergency sync. */
-    fun schedule(context: Context) {
-        val request = PeriodicWorkRequestBuilder<Task>(24, TimeUnit.HOURS)
+    /**
+     * Idempotent: safe to call on every app start / Emergency sync.
+     * [replace] is for a Settings change (on/off or interval), so the
+     * new value applies now instead of keeping the old periodic work.
+     * Manual Emergency sync is never affected by this setting.
+     */
+    fun schedule(context: Context, replace: Boolean = false) {
+        val enabled = MmkvManager.decodeSettingsBool(
+            AppConfig.PREF_EMERGENCY_HEALTH_ENABLED,
+            AppConfig.DEFAULT_EMERGENCY_HEALTH_ENABLED
+        )
+        if (!enabled) {
+            RemoteWorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
+            return
+        }
+        val intervalHours = MmkvManager.decodeSettingsString(
+            AppConfig.PREF_EMERGENCY_HEALTH_INTERVAL_HOURS,
+            AppConfig.DEFAULT_EMERGENCY_HEALTH_INTERVAL_HOURS
+        )?.toLongOrNull()?.takeIf { it in setOf(6L, 12L, 24L, 48L) } ?: 24L
+        val request = PeriodicWorkRequestBuilder<Task>(intervalHours, TimeUnit.HOURS)
             .setConstraints(
                 Constraints.Builder()
                     .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -37,7 +54,8 @@ object EmergencyHealthWorker {
             .build()
         RemoteWorkManager.getInstance(context).enqueueUniquePeriodicWork(
             WORK_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
+            if (replace) ExistingPeriodicWorkPolicy.REPLACE
+            else ExistingPeriodicWorkPolicy.KEEP,
             request
         )
     }

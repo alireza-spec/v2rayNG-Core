@@ -192,7 +192,7 @@ object SettingsManager {
         val rulesetList = MmkvManager.decodeRoutingRulesets()
         if (rulesetList.isNullOrEmpty()) return null
 
-        return rulesetList[index]
+        return rulesetList.getOrNull(index)
     }
 
     /**
@@ -224,7 +224,7 @@ object SettingsManager {
         if (index < 0) return
 
         val rulesetList = MmkvManager.decodeRoutingRulesets()
-        if (rulesetList.isNullOrEmpty()) return
+        if (rulesetList.isNullOrEmpty() || index >= rulesetList.size) return
 
         rulesetList.removeAt(index)
         MmkvManager.encodeRoutingRulesets(rulesetList)
@@ -377,7 +377,7 @@ object SettingsManager {
      * @return The HTTP port.
      */
     fun getHttpPort(): Int {
-        return getSocksPort() + if (Utils.isXray()) 0 else 1
+        return (getSocksPort() + if (Utils.isXray()) 0 else 1).coerceAtMost(65535)
     }
 
     private fun IsDynamicSocksPort(): Boolean {

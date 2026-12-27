@@ -827,13 +827,18 @@ object CoreOutboundBuilder {
             streamSettings.realitySettings = null
             return
         }
+        // SNI spoofing (TLS only, see SilcoSniSpoof): fake name on
+        // the wire, certificate still verified against the real name.
+        val spoof = SilcoSniSpoof.effective(
+            profileItem, streamSettings.security, streamSettings.network, sni
+        )
         val tlsSetting = OutboundBean.StreamSettingsBean.TlsSettingsBean(
             allowInsecure = allowInsecure,
-            serverName = sni.nullIfBlank(),
+            serverName = spoof?.fakeSni ?: sni.nullIfBlank(),
             fingerprint = profileItem.fingerPrint.nullIfBlank(),
             alpn = profileItem.alpn?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }.takeIf { !it.isNullOrEmpty() },
             echConfigList = profileItem.echConfigList.nullIfBlank(),
-            verifyPeerCertByName = profileItem.verifyPeerCertByName.nullIfBlank(),
+            verifyPeerCertByName = profileItem.verifyPeerCertByName.nullIfBlank() ?: spoof?.verifyName,
             pinnedPeerCertSha256 = profileItem.pinnedCA256.nullIfBlank(),
             publicKey = profileItem.publicKey.nullIfBlank(),
             shortId = profileItem.shortId.nullIfBlank(),
@@ -855,7 +860,12 @@ object CoreOutboundBuilder {
         if (profileItem.finalMask.isNullOrEmpty() &&
             streamSettings.network != NetworkType.MASQUE.type
         ) {
-            updateOutboundFragment(streamSettings)
+            updateOutboundFragment(
+                streamSettings,
+                force = SilcoSniSpoof.wantsFragment(
+                    profileItem, streamSettings.security, streamSettings.network, sni
+                )
+            )
         }
     }
 
@@ -867,9 +877,14 @@ object CoreOutboundBuilder {
      * @param streamSettings The streamSettings object to be modified
      * @return true if fragment configuration was successful, false otherwise
      */
-    private fun updateOutboundFragment(streamSettings: OutboundBean.StreamSettingsBean): Boolean {
+    private fun updateOutboundFragment(
+        streamSettings: OutboundBean.StreamSettingsBean,
+        force: Boolean = false
+    ): Boolean {
         try {
-            if (MmkvManager.decodeSettingsBool(AppConfig.PREF_FRAGMENT_ENABLED, false) == false) {
+            if (!force &&
+                MmkvManager.decodeSettingsBool(AppConfig.PREF_FRAGMENT_ENABLED, false) == false
+            ) {
                 return true
             }
             if (streamSettings.security != AppConfig.TLS

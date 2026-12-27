@@ -9,6 +9,7 @@ import androidx.core.content.ContextCompat
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.entities.ProfileItem
+import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.handler.AngConfigManager
@@ -3036,14 +3037,40 @@ object SilcoConnect {
      * missing from the registry continue after the highest known number
      * in mother-file order.
      */
-    fun emergencyNumbers(links: List<String>, registryText: String?): Map<String, Int> {
+    private fun parseEmergencyRegistry(registryText: String?): Map<String, Int> {
         val registered = mutableMapOf<String, Int>()
         registryText?.lines()?.forEach { line ->
             val parts = line.trim().split(Regex("""\s+"""), limit = 2)
             val number = parts.getOrNull(0)?.toIntOrNull()
             val url = parts.getOrNull(1)?.trim()
-            if (number != null && !url.isNullOrBlank()) registered[url] = number
+            if (number != null && number > 0 && !url.isNullOrBlank()) {
+                registered[url] = number
+            }
         }
+        return registered
+    }
+
+    /**
+     * True only when the registry carries an exact, uniquely numbered
+     * entry for EVERY mother link. Anything less (fetch failed, stale
+     * CDN copy, a new sub not registered yet, two links sharing one
+     * number) means permanent numbers cannot be trusted this sync:
+     * importing would renumber/rename under invented numbers and
+     * pruning would delete healthy subs, so sync must abort whole.
+     */
+    internal fun emergencyRegistryCoversAll(
+        links: List<String>,
+        registryText: String?
+    ): Boolean {
+        if (links.isEmpty()) return true
+        if (registryText.isNullOrBlank()) return false
+        val registered = parseEmergencyRegistry(registryText)
+        val numbers = links.map { registered[it] ?: return false }
+        return numbers.distinct().size == numbers.size
+    }
+
+    fun emergencyNumbers(links: List<String>, registryText: String?): Map<String, Int> {
+        val registered = parseEmergencyRegistry(registryText)
         var next = (registered.values.maxOrNull() ?: 0) + 1
         return links.associateWith { link -> registered[link] ?: next++ }
     }
@@ -3087,11 +3114,17 @@ object SilcoConnect {
         val existing = MmkvManager.decodeSubscriptions()
             .firstOrNull { it.subscription.remarks == EMERGENCY_NAME }
         if (existing != null) {
-            // Preserve the stored record (usage, last-updated, user
-            // edits): rewriting a fresh item every sync wiped them.
-            // Only the auto-update guard is enforced, in place.
-            if (existing.subscription.autoUpdate) {
+            // Preserve the stored record (usage, last-updated): rewriting
+            // a fresh item every sync wiped them. Enforced in place:
+            // auto-update off, and NO mother link stored on the record
+            // at all — sync reads the internal constants, so no list,
+            // hold menu, edit screen, export or backup can ever show
+            // or copy it. Existing installs are migrated here.
+            if (existing.subscription.autoUpdate ||
+                existing.subscription.url.isNotEmpty()
+            ) {
                 existing.subscription.autoUpdate = false
+                existing.subscription.url = ""
                 MmkvManager.encodeSubscription(existing.guid, existing.subscription)
             }
             return@synchronized existing.guid
@@ -3101,7 +3134,9 @@ object SilcoConnect {
             guid,
             SubscriptionItem(
                 remarks = EMERGENCY_NAME,
-                url = EMERGENCY_URL,
+                // Never stored: the mother link lives only in the
+                // internal constants syncEmergency fetches.
+                url = "",
                 enabled = true,
                 // syncEmergency is the only updater: a generic auto-update
                 // would replace the renamed configs with the merged
@@ -3133,11 +3168,20 @@ object SilcoConnect {
      * The mother subscription contains many subscription links. Every link
      * is opened and all of its configs are collected under the single
      * "Silco Emergency" subscription (10 links x 10 configs = 100 configs).
-     * The mother URL stays visible in the app's subscription settings, and
+     * The mother URL is never stored on the record nor shown anywhere;
      * re-syncing re-reads the repo, so repo changes flow into the app.
      */
-    fun syncEmergency(context: Context): String =
+    /** Crash-proof entry: any failure (network, storage, parse,
+     *  deleted-mid-sync, even an Error) becomes a failure message
+     *  for a toast, never a crash dialog on the Update tap. */
+    fun syncEmergency(context: Context): String = try {
         synchronized(emergencyLock) { syncEmergencyLocked(context) }
+    } catch (error: Throwable) {
+        LogUtil.e(AppConfig.TAG, "SilcoConnect: Emergency sync failed", error)
+        runCatching { DataChangeBus.notify(DataChangeBus.Reason.SUBSCRIPTIONS) }
+        runCatching { str(context, R.string.silco_emergency_none) }
+            .getOrDefault("Emergency update failed")
+    }
 
     private fun syncEmergencyLocked(context: Context): String {
         LogUtil.i(AppConfig.TAG, "SilcoConnect: Emergency sync started")
@@ -3156,12 +3200,19 @@ object SilcoConnect {
         val links = urlRegex.findAll(mother).map { it.value.trimEnd('.', ',', ')') }
             .filter { it != EMERGENCY_URL }.distinct().take(100).toList()
         val registryText = fetchMotherText("emergency-registry.txt", EMERGENCY_REGISTRY_URL)
+        // Abort whole when the registry does not cover every mother
+        // link: a failed/stale registry would renumber links under
+        // invented numbers, so no import, no rename and no prune may
+        // run on it. Existing configs/pings stay exactly as they are;
+        // the next sync with a complete registry proceeds normally.
+        if (!emergencyRegistryCoversAll(links, registryText)) {
+            LogUtil.w(AppConfig.TAG,
+                "SilcoConnect: Emergency registry does not cover all " +
+                    "${links.size} mother links, sync aborted, nothing changed")
+            DataChangeBus.notify(DataChangeBus.Reason.SUBSCRIPTIONS)
+            return str(context, R.string.silco_emergency_mother_failed)
+        }
         val numbers = emergencyNumbers(links, registryText)
-        // Pruning removed numbers is only safe when the registry
-        // really covers every mother link; a failed/stale registry
-        // would renumber links 1..N and prune healthy new subs.
-        val registryCoversAll = registryText != null &&
-            links.all { link -> registryText.lines().any { it.trim().endsWith(link) } }
         var total = 0
         var first = true
         // Configs written directly in the mother file, if any.
@@ -3241,7 +3292,7 @@ object SilcoConnect {
                     "SilcoConnect: Emergency pruned ${deadGuids.size} configs of dead subscriptions")
             }
         }
-        if (registryCoversAll) {
+        run {
             val presentBefore = emergencyPresentNumbers(
                 MmkvManager.decodeServerList(guid).map {
                     MmkvManager.decodeServerConfig(it)?.remarks.orEmpty()
@@ -3291,6 +3342,10 @@ object SilcoConnect {
         LogUtil.i(AppConfig.TAG,
             "SilcoConnect: Emergency present $presentNumbers, adding missing $missingNumbers")
         for ((link, text) in fetched.filter { (numbers[it.first] ?: 1) in missingNumbers }) {
+            if (MmkvManager.decodeSubscription(guid) == null) {
+                LogUtil.w(AppConfig.TAG, "SilcoConnect: Emergency deleted mid-sync, aborting")
+                return str(context, R.string.silco_emergency_none)
+            }
             val before = MmkvManager.decodeServerList(guid).toSet()
             total += AngConfigManager.importBatchConfig(text, guid, true).first
             renameEmergencyConfigs(guid, before, numbers[link] ?: 1)
@@ -3414,37 +3469,44 @@ object SilcoConnect {
 
     private val urlRegex = Regex("""https?://[^\s"'<>]+""")
 
-    /** Detects subscription links in pasted text; one sub per link. */
+    /** Detects subscription links in pasted text; one sub per link.
+     *  Only the newly added subscriptions are fetched (in parallel,
+     *  commits serialized in AngConfigManager); existing subs are
+     *  never refetched by an import. */
     fun importSubscriptionLinks(text: String): Int {
         val links = urlRegex.findAll(text).map { it.value.trimEnd('.', ',', ')') }
             .distinct().toList()
-        var added = 0
         val existing = MmkvManager.decodeSubscriptions().map { it.subscription.url }.toSet()
+        val added = mutableListOf<SubscriptionCache>()
         for (link in links) {
             if (link in existing) continue
+            // Remarks carry the host only, never the full link.
             val name = try {
-                java.net.URI(link).host ?: link
-            } catch (e: Exception) { link }
-            MmkvManager.encodeSubscription(
-                Utils.getUuid(),
-                SubscriptionItem(remarks = name, url = link, enabled = true, autoUpdate = true)
+                java.net.URI(link).host ?: "import sub"
+            } catch (e: Exception) { "import sub" }
+            val item = SubscriptionItem(
+                remarks = name, url = link, enabled = true, autoUpdate = true
             )
-            added++
+            val guid = Utils.getUuid()
+            MmkvManager.encodeSubscription(guid, item)
+            added.add(SubscriptionCache(guid, item))
         }
-        LogUtil.i(AppConfig.TAG, "SilcoConnect: imported $added subscription links")
-        if (added > 0) AngConfigManager.updateConfigViaSubAll()
+        LogUtil.i(AppConfig.TAG, "SilcoConnect: imported ${added.size} subscription links")
+        if (added.isNotEmpty()) AngConfigManager.updateConfigViaSubs(added)
         DataChangeBus.notify(DataChangeBus.Reason.SUBSCRIPTIONS)
-        return added
+        return added.size
     }
 
     fun createSubscriptionProfile(name: String, url: String): Boolean {
         if (name.isBlank() || !url.startsWith("http")) return false
-        MmkvManager.encodeSubscription(
-            Utils.getUuid(),
-            SubscriptionItem(remarks = name.trim(), url = url.trim(), enabled = true, autoUpdate = true)
+        val item = SubscriptionItem(
+            remarks = name.trim(), url = url.trim(), enabled = true, autoUpdate = true
         )
+        val guid = Utils.getUuid()
+        MmkvManager.encodeSubscription(guid, item)
         LogUtil.i(AppConfig.TAG, "SilcoConnect: subscription profile created")
-        AngConfigManager.updateConfigViaSubAll()
+        // Fetch only this new subscription, not every existing one.
+        AngConfigManager.updateConfigViaSubs(listOf(SubscriptionCache(guid, item)))
         DataChangeBus.notify(DataChangeBus.Reason.SUBSCRIPTIONS)
         return true
     }

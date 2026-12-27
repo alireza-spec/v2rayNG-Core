@@ -82,7 +82,26 @@ object CoreConfigContextBuilder {
             }
 
             else -> {
-                val chainEntries = resolveProxyChainEntriesFromGroup(entry)
+                // Per-config Chain (editor field) wins over subscription
+                // neighbour chaining; Alone/missing target falls through.
+                // Chain off in Settings = every config connects Alone;
+                // the saved Chain choice is kept for when it is back on.
+                val chainEnabled = MmkvManager.decodeSettingsBool(
+                    AppConfig.PREF_CHAIN_ENABLED, AppConfig.DEFAULT_CHAIN_ENABLED
+                )
+                val chainEntries = if (!chainEnabled) {
+                    listOf(entry)
+                } else {
+                    val maxHops = MmkvManager.decodeSettingsString(
+                        AppConfig.PREF_CHAIN_MAX_HOPS, AppConfig.DEFAULT_CHAIN_MAX_HOPS
+                    )?.toIntOrNull() ?: SilcoChain.MAX_DEPTH
+                    val perConfig = SilcoChain.resolve(entry, maxHops) { guid, remarks ->
+                        guid?.let { g -> MmkvManager.decodeServerConfig(g)?.let { ProfileEntry(g, it) } }
+                            ?: SettingsManager.getProfileEntryViaRemarks(remarks)
+                    }
+                    if (perConfig.size > 1) perConfig
+                    else resolveProxyChainEntriesFromGroup(entry)
+                }
                 val type = if (chainEntries.size <= 1) CoreResolvedType.NORMAL else CoreResolvedType.PROXYCHAIN
                 Pair(chainEntries, type)
             }

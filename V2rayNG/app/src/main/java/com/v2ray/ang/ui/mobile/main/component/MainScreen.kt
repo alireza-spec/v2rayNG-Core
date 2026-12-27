@@ -78,6 +78,8 @@ fun MainScreen(
     var showDelAllConfirm by remember { mutableStateOf(false) }
     var showDelDuplicateConfirm by remember { mutableStateOf(false) }
     var showDelInvalidConfirm by remember { mutableStateOf(false) }
+    var deleteCurrentSubTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var showDeleteAllSubsConfirm by remember { mutableStateOf(false) }
     var showSubscriptionUpdateDialog by remember { mutableStateOf(false) }
     var showRemoveConfirm by rememberSaveable(stateSaver = ServerDeleteTarget.Saver) {
         mutableStateOf<ServerDeleteTarget?>(null)
@@ -234,6 +236,39 @@ fun MainScreen(
         }
     )
 
+
+    deleteCurrentSubTarget?.let { (groupId, name) ->
+        DeleteConfirmDialog(
+            message = stringResource(
+                R.string.silco_delete_current_subscription_confirm, name
+            ),
+            onConfirm = {
+                deleteCurrentSubTarget = null
+                // Only if the user is still on that exact tab.
+                if (tabSelectedGroupId == groupId) {
+                    onAction(MainAction.DeleteCurrentSubscription(groupId))
+                }
+            },
+            onDismiss = { deleteCurrentSubTarget = null }
+        )
+    }
+    if (showDeleteAllSubsConfirm) {
+        val count = groups.count {
+            it.id.isNotEmpty() &&
+                it.id != com.v2ray.ang.AppConfig.DEFAULT_SUBSCRIPTION_ID &&
+                !FavouritesManager.isFavouritesGroup(it.id)
+        }
+        DeleteConfirmDialog(
+            message = stringResource(
+                R.string.silco_delete_all_subscriptions_confirm, count
+            ),
+            onConfirm = {
+                showDeleteAllSubsConfirm = false
+                onAction(MainAction.DeleteAllSubscriptions)
+            },
+            onDismiss = { showDeleteAllSubsConfirm = false }
+        )
+    }
     shareTarget?.let { (guid, profile, more) ->
         ShareMethodDialog(
             guid = guid,
@@ -464,7 +499,20 @@ fun MainScreen(
                             MainMoreMenuAction.DeleteAll -> showDelAllConfirm = true
                             MainMoreMenuAction.DeleteDuplicate -> showDelDuplicateConfirm = true
                             MainMoreMenuAction.DeleteInvalid -> showDelInvalidConfirm = true
+                            MainMoreMenuAction.DeleteCurrentSubscription -> {
+                                val current = groups.firstOrNull { it.id == tabSelectedGroupId }
+                                if (current != null &&
+                                    current.id != com.v2ray.ang.AppConfig.DEFAULT_SUBSCRIPTION_ID &&
+                                    !FavouritesManager.isFavouritesGroup(current.id)
+                                ) {
+                                    deleteCurrentSubTarget = current.id to current.remarks
+                                }
+                            }
+                            MainMoreMenuAction.DeleteAllSubscriptions ->
+                                showDeleteAllSubsConfirm = true
                             MainMoreMenuAction.ExportAll -> onAction(MainAction.ExportAll)
+                            MainMoreMenuAction.ExportSubscription ->
+                                onAction(MainAction.ExportSubscription(tabSelectedGroupId))
                             MainMoreMenuAction.SelectConfigs -> {
                                 // Menu entry: checkboxes and the top ×
                                 // slide in, nothing is pre-checked; the

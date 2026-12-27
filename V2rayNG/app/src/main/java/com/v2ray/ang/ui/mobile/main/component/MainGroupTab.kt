@@ -241,10 +241,14 @@ fun GroupTabBar(
             title = { Text(group.remarks) },
             text = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = {
-                        menuGroup = null
-                        editGroup = group
-                    }) { Text(stringResource(R.string.action_edit)) }
+                    // Emergency is locked: no edit entry at all, so the
+                    // mother link can never surface from the hold menu.
+                    if (group.remarks != MmkvManager.EMERGENCY_SUBSCRIPTION_NAME) {
+                        TextButton(onClick = {
+                            menuGroup = null
+                            editGroup = group
+                        }) { Text(stringResource(R.string.action_edit)) }
+                    }
                     TextButton(onClick = {
                         menuGroup = null
                         deleteGroup = group
@@ -305,7 +309,9 @@ fun GroupTabBar(
 
     editGroup?.let { group ->
         val currentUrl = remember(group.id) {
-            MmkvManager.decodeSubscription(group.id)?.url.orEmpty()
+            val item = MmkvManager.decodeSubscription(group.id)
+            if (MmkvManager.isEmergencySubscription(item)) ""
+            else item?.url.orEmpty()
         }
         var name by remember(group.id) { mutableStateOf(group.remarks) }
         var link by remember(group.id) { mutableStateOf(currentUrl) }

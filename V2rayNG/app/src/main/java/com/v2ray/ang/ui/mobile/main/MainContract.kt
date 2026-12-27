@@ -52,9 +52,13 @@ sealed interface MainAction {
     data object RemoveAllServers : MainAction
     data object RemoveDuplicateServers : MainAction
     data object RemoveInvalidServers : MainAction
+    data class DeleteCurrentSubscription(val groupId: String) : MainAction
+    data object DeleteAllSubscriptions : MainAction
     data object SortByTestResults : MainAction
     data object UpdateSubscriptions : MainAction
     data object ExportAll : MainAction
+    /** Copy the link of exactly [groupId] (the tab at tap time). */
+    data class ExportSubscription(val groupId: String) : MainAction
 
     data class ImportQRcode(val destinationId: String? = null) : MainAction
     data class ImportClipboard(val destinationId: String? = null) : MainAction

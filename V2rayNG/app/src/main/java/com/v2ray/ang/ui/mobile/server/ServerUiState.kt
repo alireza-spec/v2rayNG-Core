@@ -82,7 +82,11 @@ class ServerUiState(
     echConfigList: String = "",
     verifyPeerCertByName: String = "",
     pinnedCA256: String = "",
-    isFetchingCert: Boolean = false
+    isFetchingCert: Boolean = false,
+    chainAfterGuid: String = "",
+    chainAfterRemarks: String = "",
+    spoofSni: String = "",
+    spoofSniFragment: Boolean = true
 ) {
     var configType by mutableStateOf(configType)
     var remarks by mutableStateOf(remarks)
@@ -145,6 +149,10 @@ class ServerUiState(
     var verifyPeerCertByName by mutableStateOf(verifyPeerCertByName)
     var pinnedCA256 by mutableStateOf(pinnedCA256)
     var isFetchingCert by mutableStateOf(isFetchingCert)
+    var chainAfterGuid by mutableStateOf(chainAfterGuid)
+    var chainAfterRemarks by mutableStateOf(chainAfterRemarks)
+    var spoofSni by mutableStateOf(spoofSni)
+    var spoofSniFragment by mutableStateOf(spoofSniFragment)
 
     var isRemarksError by mutableStateOf(false)
     var isAddressError by mutableStateOf(false)
@@ -231,7 +239,11 @@ class ServerUiState(
             mldsa65Verify = mldsa65Verify,
             echConfigList = echConfigList,
             verifyPeerCertByName = verifyPeerCertByName,
-            pinnedCA256 = pinnedCA256
+            pinnedCA256 = pinnedCA256,
+            chainAfterGuid = chainAfterGuid.nullIfBlank(),
+            chainAfterRemarks = chainAfterRemarks.nullIfBlank(),
+            spoofSni = if (streamSecurity == "tls") spoofSni.trim().lowercase().nullIfBlank() else null,
+            spoofSniFragment = if (streamSecurity == "tls" && spoofSni.isNotBlank()) spoofSniFragment else null
         )
     }
 
@@ -310,7 +322,11 @@ class ServerUiState(
                 mldsa65Verify = initialConfig.mldsa65Verify ?: "",
                 echConfigList = initialConfig.echConfigList ?: "",
                 verifyPeerCertByName = initialConfig.verifyPeerCertByName ?: "",
-                pinnedCA256 = initialConfig.pinnedCA256 ?: ""
+                pinnedCA256 = initialConfig.pinnedCA256 ?: "",
+                chainAfterGuid = initialConfig.chainAfterGuid ?: "",
+                chainAfterRemarks = initialConfig.chainAfterRemarks ?: "",
+                spoofSni = initialConfig.spoofSni ?: "",
+                spoofSniFragment = initialConfig.spoofSniFragment != false
             )
 
         fun from(

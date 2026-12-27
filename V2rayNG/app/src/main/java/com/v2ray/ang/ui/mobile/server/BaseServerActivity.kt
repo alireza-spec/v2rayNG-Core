@@ -19,6 +19,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +38,8 @@ import com.v2ray.ang.R
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.enums.NetworkType
+import com.v2ray.ang.core.SilcoChain
+import com.v2ray.ang.dto.entities.ProfileEntry
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.ui.mobile.base.BaseComponentActivity
 import com.v2ray.ang.ui.mobile.compose.AppTopBar
@@ -136,7 +139,46 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                 keyboardType = KeyboardType.Number,
                 isError = state.isPortError
             )
+            CommonChainField(state)
         }
+    }
+
+    /**
+     * Chain: Alone (default) or this config after another chosen config.
+     * Options load once, capped, system/complex/self excluded.
+     */
+    @Composable
+    protected fun CommonChainField(state: ServerUiState) {
+        val alone = stringResource(R.string.silco_chain_alone)
+        val options = remember(editGuid) {
+            val seen = mutableSetOf<String>()
+            MmkvManager.decodeAllServerList().asSequence()
+                .filter { it != editGuid }
+                .mapNotNull { guid -> MmkvManager.decodeServerConfig(guid)?.let { ProfileEntry(guid, it) } }
+                .filter { SilcoChain.isChainable(it) }
+                .take(300)
+                .map { entry ->
+                    var label = "${entry.profile.remarks} \u00b7 ${entry.profile.configType}"
+                    if (!seen.add(label)) label = "$label \u00b7 ${entry.guid.take(6)}"
+                    label to entry
+                }.toList()
+        }
+        val selectedLabel = options.firstOrNull { it.second.guid == state.chainAfterGuid }?.first
+            ?: options.firstOrNull {
+                state.chainAfterGuid.isBlank() && it.second.profile.remarks == state.chainAfterRemarks
+            }?.first
+            ?: alone
+        FormDropdownField(
+            label = stringResource(R.string.silco_chain),
+            value = selectedLabel,
+            options = listOf(alone) + options.map { it.first },
+            onValueChange = { picked ->
+                val entry = options.firstOrNull { it.first == picked }?.second
+                state.chainAfterGuid = entry?.guid.orEmpty()
+                state.chainAfterRemarks = entry?.profile?.remarks.orEmpty()
+            },
+            supportingText = stringResource(R.string.silco_chain_summary)
+        )
     }
 
     @Composable
@@ -381,6 +423,20 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                         title = stringResource(R.string.server_lab_allow_insecure),
                         checked = state.allowInsecure,
                         onCheckedChange = { state.allowInsecure = it }
+                    )
+                }
+                FormTextField(
+                    label = stringResource(R.string.silco_spoof_sni),
+                    value = state.spoofSni,
+                    onValueChange = { state.spoofSni = it },
+                    supportingText = stringResource(R.string.silco_spoof_sni_summary)
+                )
+                if (state.spoofSni.isNotBlank()) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.silco_spoof_sni_fragment),
+                        summary = stringResource(R.string.silco_spoof_sni_fragment_summary),
+                        checked = state.spoofSniFragment,
+                        onCheckedChange = { state.spoofSniFragment = it }
                     )
                 }
                 FormDropdownField(

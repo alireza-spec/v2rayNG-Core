@@ -237,6 +237,12 @@ object HttpUtil {
         }
     }
 
+    /** Whole-call budget: connect+read timeouts alone let a
+     *  slow-drip body (each read inside its timeout) hold a
+     *  subscription fetch/import forever. */
+    internal fun callTimeoutMs(timeout: Int): Long =
+        timeout.coerceAtLeast(1).toLong()
+
     private fun buildOkHttpClient(
         timeout: Int,
         httpPort: Int,
@@ -247,6 +253,7 @@ object HttpUtil {
         val builder = OkHttpClient.Builder()
             .connectTimeout(timeout.toLong(), TimeUnit.MILLISECONDS)
             .readTimeout(timeout.toLong(), TimeUnit.MILLISECONDS)
+            .callTimeout(callTimeoutMs(timeout), TimeUnit.MILLISECONDS)
             .followRedirects(followRedirects)
             .followSslRedirects(followRedirects)
 

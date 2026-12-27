@@ -64,13 +64,15 @@ object Utils {
      * @param context The context to use.
      * @param content The text to set to the clipboard.
      */
-    fun setClipboard(context: Context, content: String) {
-        try {
+    fun setClipboard(context: Context, content: String): Boolean {
+        return try {
             val cmb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val clipData = ClipData.newPlainText(null, content)
             cmb.setPrimaryClip(clipData)
+            true
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to set clipboard content", e)
+            false
         }
     }
 

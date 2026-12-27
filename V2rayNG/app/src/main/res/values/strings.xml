@@ -921,6 +921,8 @@
     <string name="silco_logs_follow">Follow</string>
     <string name="silco_logs_pause">Pause</string>
     <string name="silco_logs_cleared">Logs cleared</string>
+    <string name="acc_export_log">Export log file</string>
+    <string name="silco_logs_exported">Log file exported</string>
     <string name="silco_logs_open">Open logs</string>
     <string name="silco_emergency_count">Emergency servers in the list now: %1$d</string>
 
@@ -1304,4 +1306,28 @@
     <string name="silco_delete_selected_confirm">Delete %1$d selected configs?</string>
     <string name="silco_export_selected_skipped">Exported %1$d configs, %2$d locked skipped</string>
     <string name="silco_export_selected_all_skipped">Nothing exported: %1$d locked configs skipped</string>
+    <string name="silco_delete_current_subscription">Delete current Subscription</string>
+    <string name="silco_delete_all_subscriptions">Delete all Subscriptions</string>
+    <string name="silco_delete_current_subscription_confirm">Delete the current subscription "%1$s" and all its configs? Other subscriptions stay untouched.</string>
+    <string name="silco_delete_all_subscriptions_confirm">Delete all %1$d subscriptions and their configs? Default and its configs stay.</string>
+    <string name="silco_export_subscription">Export Subscription to clipboard</string>
+    <string name="silco_subscription_link_copied">Subscription link copied</string>
+    <string name="silco_subscription_no_link">This subscription has no link</string>
+    <string name="silco_subscription_cannot_copy">This subscription cannot be copied</string>
+    <string name="silco_chain">Chain</string>
+    <string name="silco_chain_alone">Alone</string>
+    <string name="silco_chain_summary">This config connects after the chosen config; exit IP is this config. Alone = direct.</string>
+    <string name="silco_spoof_sni">Fake SNI (SNI spoofing)</string>
+    <string name="silco_spoof_sni_summary">Optional. TLS only: this allowed name is sent instead of the real SNI; the certificate is still verified against the real name. Empty = off.</string>
+    <string name="silco_spoof_sni_fragment">Fragment ClientHello</string>
+    <string name="silco_spoof_sni_fragment_summary">Split the TLS hello so the SNI is harder to read. On by default with a fake SNI.</string>
+    <string name="silco_chain_subs_settings">Chain &amp; subscriptions</string>
+    <string name="silco_pref_chain_enabled">Chain</string>
+    <string name="silco_pref_chain_enabled_summary">Off: every config connects Alone. Saved Chain choices are kept.</string>
+    <string name="silco_pref_chain_max_hops">Maximum chain hops</string>
+    <string name="silco_pref_emergency_health_enabled">Emergency health check</string>
+    <string name="silco_pref_emergency_health_summary">Periodically removes finished Emergency subs and adds fresh ones. Manual Emergency update always works.</string>
+    <string name="silco_pref_emergency_health_interval">Emergency check interval</string>
+    <string name="silco_pref_emergency_health_interval_value">%1$d hours</string>
+    <string name="silco_pref_sub_import_parallelism">Subscriptions imported at once</string>
 </resources>

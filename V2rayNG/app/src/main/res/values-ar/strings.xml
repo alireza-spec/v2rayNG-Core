@@ -970,6 +970,8 @@
     <string name="silco_logs_follow">متابعة</string>
     <string name="silco_logs_pause">إيقاف مؤقت</string>
     <string name="silco_logs_cleared">تم مسح السجلات</string>
+    <string name="acc_export_log">تصدير ملف السجل</string>
+    <string name="silco_logs_exported">تم تصدير ملف السجل</string>
     <string name="silco_logs_open">فتح السجلات</string>
     <string name="silco_emergency_count">خوادم Emergency في القائمة الآن: %1$d</string>
     <string name="silco_tools_section_connection">الاتصال</string>
@@ -1305,4 +1307,28 @@
     <string name="silco_export_selected_skipped">صُدّرت %1$d تكوينات، وتُخطيت %2$d مقفلة</string>
     <string name="silco_export_selected_all_skipped">لم يُصدَّر شيء: تُخطيت %1$d تكوينات مقفلة</string>
     <string name="sub_info_traffic">%1$s / %2$s</string>
+    <string name="silco_delete_current_subscription">حذف الاشتراك الحالي</string>
+    <string name="silco_delete_all_subscriptions">حذف جميع الاشتراكات</string>
+    <string name="silco_delete_current_subscription_confirm">حذف الاشتراك الحالي "%1$s" وجميع إعداداته؟ تبقى الاشتراكات الأخرى دون تغيير.</string>
+    <string name="silco_delete_all_subscriptions_confirm">حذف جميع الاشتراكات (%1$d) وإعداداتها؟ يبقى الافتراضي وإعداداته.</string>
+    <string name="silco_export_subscription">تصدير الاشتراك إلى الحافظة</string>
+    <string name="silco_subscription_link_copied">تم نسخ رابط الاشتراك</string>
+    <string name="silco_subscription_no_link">هذا الاشتراك ليس له رابط</string>
+    <string name="silco_subscription_cannot_copy">لا يمكن نسخ هذا الاشتراك</string>
+    <string name="silco_chain">السلسلة (Chain)</string>
+    <string name="silco_chain_alone">وحده (Alone)</string>
+    <string name="silco_chain_summary">يتصل هذا التكوين بعد التكوين المختار؛ عنوان الخروج هو هذا التكوين. وحده يعني مباشر.</string>
+    <string name="silco_spoof_sni">SNI مزيف (انتحال SNI)</string>
+    <string name="silco_spoof_sni_summary">اختياري. TLS فقط: يُرسل هذا الاسم المسموح بدل SNI الحقيقي؛ تبقى الشهادة تُتحقق بالاسم الحقيقي. فارغ = إيقاف.</string>
+    <string name="silco_spoof_sni_fragment">تجزئة ClientHello</string>
+    <string name="silco_spoof_sni_fragment_summary">يقسم تحية TLS ليصعب قراءة SNI. يعمل افتراضيًا مع SNI المزيف.</string>
+    <string name="silco_chain_subs_settings">السلسلة والاشتراكات</string>
+    <string name="silco_pref_chain_enabled">السلسلة (Chain)</string>
+    <string name="silco_pref_chain_enabled_summary">إيقاف: كل إعداد يتصل وحده. تبقى اختيارات السلسلة المحفوظة.</string>
+    <string name="silco_pref_chain_max_hops">أقصى عدد قفزات السلسلة</string>
+    <string name="silco_pref_emergency_health_enabled">فحص صحة الطوارئ</string>
+    <string name="silco_pref_emergency_health_summary">يزيل دوريًا اشتراكات الطوارئ المنتهية ويضيف جديدة. التحديث اليدوي يعمل دائمًا.</string>
+    <string name="silco_pref_emergency_health_interval">فاصل فحص الطوارئ</string>
+    <string name="silco_pref_emergency_health_interval_value">%1$d ساعة</string>
+    <string name="silco_pref_sub_import_parallelism">الاشتراكات المستوردة معًا</string>
 </resources>

@@ -78,16 +78,17 @@ def main():
         if locale == "values":
             continue
         missing = [k for k in en if k not in strings]
+        extra = [k for k in strings if k not in en]
         empty = [k for k in en if k in strings and not strings[k].strip()]
         bad_ph = [k for k in en if k in strings
                   and placeholders(strings[k]) != placeholders(en[k])]
         same = [k for k in en if strings.get(k) == en[k]
                 and re.search(r"[A-Za-z]{3,}", en[k])]
         print(f"{locale}: keys={len(strings)} missing={len(missing)} "
-              f"empty={len(empty)} bad_placeholders={len(bad_ph)} "
-              f"same_as_en={len(same)}")
-        for label, keys in (("missing", missing), ("empty", empty),
-                            ("bad_placeholders", bad_ph)):
+              f"extra={len(extra)} empty={len(empty)} "
+              f"bad_placeholders={len(bad_ph)} same_as_en={len(same)}")
+        for label, keys in (("missing", missing), ("extra", extra),
+                            ("empty", empty), ("bad_placeholders", bad_ph)):
             if keys:
                 failures += len(keys)
                 print(f"  {label}: {keys[:20]}")

@@ -135,6 +135,36 @@ class SilcoEmergencyNamingTest {
     }
 
     @Test
+    fun registryMustCoverEveryMotherLink() {
+        val links = listOf("https://a.example/sub", "https://b.example/sub")
+        val full = "13\thttps://a.example/sub\n14\thttps://b.example/sub\n"
+        org.junit.jupiter.api.Assertions.assertTrue(
+            SilcoConnect.emergencyRegistryCoversAll(links, full))
+        // Failed fetch / stale registry missing the new sub: abort.
+        org.junit.jupiter.api.Assertions.assertFalse(
+            SilcoConnect.emergencyRegistryCoversAll(links, null))
+        org.junit.jupiter.api.Assertions.assertFalse(
+            SilcoConnect.emergencyRegistryCoversAll(links, ""))
+        org.junit.jupiter.api.Assertions.assertFalse(
+            SilcoConnect.emergencyRegistryCoversAll(
+                links, "13\thttps://a.example/sub\n"))
+        // Suffix lookalike is not coverage; exact link required.
+        org.junit.jupiter.api.Assertions.assertFalse(
+            SilcoConnect.emergencyRegistryCoversAll(
+                links,
+                "13\thttps://x.example/https://a.example/sub\n" +
+                    "14\thttps://b.example/sub\n"))
+        // Two links sharing one permanent number: not trustworthy.
+        org.junit.jupiter.api.Assertions.assertFalse(
+            SilcoConnect.emergencyRegistryCoversAll(
+                links,
+                "13\thttps://a.example/sub\n13\thttps://b.example/sub\n"))
+        // No mother links: nothing to cover, sync proceeds.
+        org.junit.jupiter.api.Assertions.assertTrue(
+            SilcoConnect.emergencyRegistryCoversAll(emptyList(), null))
+    }
+
+    @Test
     fun removedSubNumbersPruned() {
         // Mother renewed 13-22, group still holds old sub 12 only:
         // 12 is removed, 13-22 are all missing.

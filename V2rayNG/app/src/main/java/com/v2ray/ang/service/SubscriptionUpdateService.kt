@@ -21,6 +21,9 @@ import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -41,7 +44,12 @@ class SubscriptionUpdateService : Service() {
     // manage active batch workers so each batch is independent and cancellable
     private val activeWorkers = Collections.synchronizedList(mutableListOf<RealPingWorkerService>())
 
-    private val updateSemaphore = Semaphore(2)
+    // One update batch at a time; inside a batch, subscription
+    // fetches run in parallel under Semaphore(4) and each commit
+    // is serialized in AngConfigManager. Per-subscription
+    // notification/storage notify already fire per sub.
+    private val updateSemaphore = Semaphore(1)
+    private val fetchSemaphore = Semaphore(4)
 
     override fun onCreate() {
         super.onCreate()
@@ -96,10 +104,25 @@ class SubscriptionUpdateService : Service() {
         serviceScope.launch {
             updateSemaphore.withPermit {
                 try {
-                    message.subIds.forEach { subId ->
-                        updateSingle(subId, message.forcedUpdate)
+                    coroutineScope {
+                        message.subIds.distinct().map { subId ->
+                            async(Dispatchers.IO) {
+                                fetchSemaphore.withPermit {
+                                    // One sub failing never cancels
+                                    // the rest of the batch.
+                                    try {
+                                        updateSingle(subId, message.forcedUpdate)
+                                    } catch (e: Throwable) {
+                                        LogUtil.e(
+                                            AppConfig.TAG,
+                                            "SubscriptionUpdateService sub update failed", e
+                                        )
+                                    }
+                                }
+                            }
+                        }.awaitAll()
                     }
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     LogUtil.e(AppConfig.TAG, "SubscriptionUpdateService update failed", e)
                 } finally {
                     if (runningTasks.decrementAndGet() == 0 && activeWorkers.isEmpty()) {
@@ -114,7 +137,11 @@ class SubscriptionUpdateService : Service() {
 
     private suspend fun updateSingle(subId: String, forcedUpdate: Boolean) {
         val subItem = MmkvManager.decodeSubscription(subId) ?: return
-        if (!subItem.enabled || subItem.url.isEmpty()) {
+        // Emergency stores no URL (mother link never on the record);
+        // it still updates through syncEmergency below.
+        if (!subItem.enabled ||
+            (subItem.url.isEmpty() && subItem.remarks != SilcoConnect.EMERGENCY_NAME)
+        ) {
             return
         }
 

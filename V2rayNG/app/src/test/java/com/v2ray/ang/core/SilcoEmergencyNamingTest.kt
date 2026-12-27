@@ -106,4 +106,44 @@ class SilcoEmergencyNamingTest {
         org.junit.jupiter.api.Assertions.assertFalse(
             SilcoConnect.emergencySubDead("upload=999; download=999; total=0; expire=0", now))
     }
+
+    @Test
+    fun wholeSubPresenceRule() {
+        fun remarks(n: Int) = "Server (SilcoNG Emergency ${SilcoConnect.superscript(n)})"
+        // Had 1-10, mother now 1,2,3,5,6,7,8,9,10,11: only 11 missing.
+        val present = SilcoConnect.emergencyPresentNumbers((1..10).map { remarks(it) })
+        assertEquals(
+            listOf(11),
+            SilcoConnect.emergencyMissingNumbers(present, listOf(1,2,3,5,6,7,8,9,10,11)))
+        // Deleted everything: all 10 missing again, no limit.
+        assertEquals(
+            (1..10).toList(),
+            SilcoConnect.emergencyMissingNumbers(emptySet(), (1..10).toList()))
+        // Deleted 5 whole subs: only those 5 missing.
+        val half = SilcoConnect.emergencyPresentNumbers(listOf(1,2,3,4,5).map { remarks(it) })
+        assertEquals(
+            listOf(6,7,8,9,10),
+            SilcoConnect.emergencyMissingNumbers(half, (1..10).toList()))
+        // Partial delete: 2 of sub 3's configs remain -> sub 3 present,
+        // never re-added.
+        val partial = SilcoConnect.emergencyPresentNumbers(
+            listOf(remarks(3), remarks(3), remarks(4)))
+        assertEquals(setOf(3,4), partial)
+        assertEquals(
+            emptyList<Int>(),
+            SilcoConnect.emergencyMissingNumbers(partial, listOf(3,4)))
+    }
+
+    @Test
+    fun removedSubNumbersPruned() {
+        // Mother renewed 13-22, group still holds old sub 12 only:
+        // 12 is removed, 13-22 are all missing.
+        assertEquals(setOf(12),
+            SilcoConnect.emergencyRemovedNumbers(setOf(12), (13..22).toList()))
+        assertEquals((13..22).toList(),
+            SilcoConnect.emergencyMissingNumbers(setOf(12), (13..22).toList()))
+        // Current subs are never removed.
+        assertEquals(emptySet<Int>(),
+            SilcoConnect.emergencyRemovedNumbers(setOf(13, 22), (13..22).toList()))
+    }
 }

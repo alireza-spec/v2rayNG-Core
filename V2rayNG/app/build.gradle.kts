@@ -24,10 +24,10 @@ plugins {
 
 val stripGoClasses = Attribute.of("silcong.stripGoClasses", Boolean::class.javaObjectType)
 
-// Persistent SilcoNG signing identity (see SIGNING.md at the repo root).
-// Without these env vars AGP falls back to a freshly generated debug
-// keystore on every CI runner, so each release is signed with a different
-// certificate and Android refuses to install it over the previous version.
+// Persistent SilcoNG signing identity, release build type only (see
+// SIGNING.md at the repo root). Without these env vars the release APK is
+// left unsigned rather than signed with a throwaway key, and CI release
+// runs fail before building; the debug build type never uses this config.
 // CI supplies the keystore from GitHub secrets; the values never live in
 // the repo. A partial set is a hard error, never a silent fallback.
 val silcongSigningEnv = listOf(
@@ -62,8 +62,8 @@ android {
         applicationId = "app.silcong.vpn"
         minSdk = 24
         targetSdk = 37
-        versionCode = 13
-        versionName = "1.1.6"
+        versionCode = 14
+        versionName = "1.1.7"
 
         val abiFilterList = providers.gradleProperty("ABI_FILTERS").orNull?.split(';')
         splits {
@@ -101,23 +101,21 @@ android {
     buildTypes {
         debug {
             isMinifyEnabled = false
-            // CI publishes the playstore debug variant, so it must carry the
-            // persistent certificate too, not the runner's ephemeral debug
-            // key. Without the env vars (local dev, test.yml) AGP's default
-            // debug keystore is used and the APK is not publishable.
-            if (hasSilcongSigning) {
-                signingConfig = signingConfigs.getByName("silcong")
-            }
+            // Never production-signed: debug always uses AGP's default debug
+            // keystore, even when the release signing env vars are present,
+            // so a debug APK can never be mistaken for (or installed over)
+            // a published release. CI publishes the release variant.
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Same persistent identity as debug; without the env vars the
-            // release APK is left unsigned rather than signed with a
-            // throwaway key.
+            // The only build type carrying the persistent identity; without
+            // the env vars the release APK is left unsigned rather than
+            // signed with a throwaway key.
             if (hasSilcongSigning) {
                 signingConfig = signingConfigs.getByName("silcong")
             }
@@ -253,11 +251,13 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.tv.material)
-    implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.coil.compose)
 
+    // No @Preview in src/ today; preview tooling stays debug-only so it
+    // never ships in the release APK.
     debugImplementation(libs.androidx.compose.ui.tooling)
+    debugImplementation(libs.androidx.compose.ui.tooling.preview)
 
     // Data and Storage Libraries
     implementation(libs.mmkv.static)

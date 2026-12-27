@@ -152,4 +152,62 @@ class AutoRealDelayTest {
             )
         )
     }
+
+    @Test
+    fun watchdogUsesBulkFormulaWithConcurrency() {
+        // Waves of parallel probes x 15s + 20s grace (bulk formula).
+        assertEquals(0L, AutoRealDelay.watchdogMs(0, 8))
+        assertEquals(35_000L, AutoRealDelay.watchdogMs(1, 8))
+        assertEquals(35_000L, AutoRealDelay.watchdogMs(8, 8))
+        assertEquals(50_000L, AutoRealDelay.watchdogMs(9, 8))
+        assertEquals(125L * 15_000L + 20_000L, AutoRealDelay.watchdogMs(1000, 8))
+        // Concurrency 1 is honestly serial; 0 clamps to 1.
+        assertEquals(10L * 15_000L + 20_000L, AutoRealDelay.watchdogMs(10, 1))
+        assertEquals(10L * 15_000L + 20_000L, AutoRealDelay.watchdogMs(10, 0))
+    }
+
+    @Test
+    fun autoSortGatesFinishAndPreservedDelaySort() {
+        assertTrue(AutoRealDelay.shouldSortAfterAutoFinish(autoSortEnabled = true))
+        assertFalse(AutoRealDelay.shouldSortAfterAutoFinish(autoSortEnabled = false))
+        // No batch queued + auto-sort on: sort by preserved delays.
+        assertTrue(
+            AutoRealDelay.shouldSortWithoutAutoBatch(
+                autoBatchQueuedForGroup = false, autoSortEnabled = true))
+        assertFalse(
+            AutoRealDelay.shouldSortWithoutAutoBatch(
+                autoBatchQueuedForGroup = false, autoSortEnabled = false))
+        // Batch queued: its (gated) finish sort decides, not this one.
+        assertFalse(
+            AutoRealDelay.shouldSortWithoutAutoBatch(
+                autoBatchQueuedForGroup = true, autoSortEnabled = true))
+    }
+
+    @Test
+    fun autoSortBestPingFirstDeadLast() {
+        // Phone case: dead -1 on top, then 213, 147.
+        val delays = mapOf(
+            "dead" to -1L, "slow" to 213L, "fast" to 147L,
+            "untested" to 0L, "mid" to 180L, "dead2" to -1L
+        )
+        val sorted = AngConfigManager.sortGuidsByDelay(
+            listOf("dead", "slow", "fast", "untested", "mid", "dead2")
+        ) { delays[it] ?: 0L }
+        assertEquals(
+            listOf("fast", "mid", "slow", "dead", "untested", "dead2"),
+            sorted
+        )
+    }
+
+    @Test
+    fun sortGuidsByDelayPrecomputesEachDelayOnce() {
+        val calls = mutableMapOf<String, Int>()
+        val guids = (1..50).map { "g$it" }
+        val sorted = AngConfigManager.sortGuidsByDelay(guids) { guid ->
+            calls[guid] = (calls[guid] ?: 0) + 1
+            guid.removePrefix("g").toLong()
+        }
+        assertEquals(guids, sorted)
+        assertEquals(guids.associateWith { 1 }, calls)
+    }
 }

@@ -55,7 +55,13 @@ class SubEditViewModel(application: Application) : BaseViewModel(application) {
     }
 
     fun loadSubscription(subId: String): SubscriptionItem {
-        return MmkvManager.decodeSubscription(subId) ?: SubscriptionItem()
+        val item = MmkvManager.decodeSubscription(subId) ?: SubscriptionItem()
+        // Emergency edit shows no URL, ever (pre-migration records too);
+        // saveSubscription already refuses Emergency saves.
+        if (MmkvManager.isEmergencySubscription(item)) {
+            return item.copy(url = "", userAgent = "", requestHeaders = "")
+        }
+        return item
     }
 
     fun saveSubscription(editSubId: String, subItem: SubscriptionItem) {

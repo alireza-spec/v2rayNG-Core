@@ -237,14 +237,35 @@ class LogcatViewModel(application: Application) : BaseViewModel(application) {
         toast(R.string.silco_logs_cleared)
     }
 
+    /** Default file name for share/export, timestamped like the share file. */
+    fun logFileName(): String {
+        val timestamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
+        return "silcong_log_$timestamp.txt"
+    }
+
+    /** Export/download the visible logs as a .txt file at the user-picked [uri]. */
+    fun exportLogcatToUri(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val logText = logEntries.value.joinToString("\n") { it.text }
+            try {
+                val stream = app.contentResolver.openOutputStream(uri, "wt")
+                    ?: throw IllegalStateException("No output stream for export uri")
+                stream.use { it.write(logText.toByteArray(Charsets.UTF_8)) }
+                toast(R.string.silco_logs_exported)
+            } catch (e: Exception) {
+                LogUtil.e(AppConfig.TAG, "Failed to export log file", e)
+                toastError(R.string.toast_failure)
+            }
+        }
+    }
+
     fun shareLogcat(cacheDir: File) {
         viewModelScope.launch(Dispatchers.IO) {
             val logText = logEntries.value.joinToString("\n") { it.text }
             try {
                 val shareDir = File(cacheDir, "shared_logs").apply { mkdirs() }
                 shareDir.listFiles()?.forEach { it.delete() }
-                val timestamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
-                val logFile = File(shareDir, "silcong_log_$timestamp.txt")
+                val logFile = File(shareDir, logFileName())
                 logFile.writeText(logText, Charsets.UTF_8)
                 val uri = FileProvider.getUriForFile(app, "${app.packageName}.cache", logFile)
                 _viewModelEvent.send(LogcatViewModelEvent.ShareLogcat(uri, logFile.name))

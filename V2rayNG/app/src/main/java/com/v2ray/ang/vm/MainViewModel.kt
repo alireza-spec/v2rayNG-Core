@@ -35,6 +35,7 @@ import com.v2ray.ang.handler.AutoRealDelay
 import com.v2ray.ang.handler.DataChangeBus
 import com.v2ray.ang.handler.FavouritesManager
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.SettingsChangeManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.SubscriptionUpdater
 import com.v2ray.ang.helper.MessageHelper
@@ -132,6 +133,43 @@ private fun applyTestDelayResultsToRows(
                 },
             )
         }
+    }
+}
+
+/** Pure selection for the overflow delete-subscription options.
+ *  Default and the virtual Favourites group are never deleted. */
+internal object SubscriptionDeletion {
+    fun currentTarget(currentGroupId: String, existingIds: List<String>): String? =
+        currentGroupId.takeIf {
+            it.isNotEmpty() && it != AppConfig.DEFAULT_SUBSCRIPTION_ID &&
+                !FavouritesManager.isFavouritesGroup(it) && it in existingIds
+        }
+    fun allTargets(existingIds: List<String>): List<String> =
+        existingIds.filter {
+            it.isNotEmpty() && it != AppConfig.DEFAULT_SUBSCRIPTION_ID &&
+                !FavouritesManager.isFavouritesGroup(it)
+        }.distinct()
+}
+
+/** Pure decision for "Export Subscription to clipboard": only the
+ *  exact tab at tap time, only a real subscription with a link.
+ *  Default, Emergency and the virtual Favourites group are never
+ *  copied; a real/local group without a link warns instead. */
+internal object SubscriptionExport {
+    sealed interface Decision {
+        data class Copy(val link: String) : Decision
+        data object NoLink : Decision
+        data object Blocked : Decision
+    }
+
+    fun decide(groupId: String, item: SubscriptionItem?): Decision {
+        if (groupId.isEmpty() ||
+            groupId == AppConfig.DEFAULT_SUBSCRIPTION_ID ||
+            FavouritesManager.isFavouritesGroup(groupId) ||
+            MmkvManager.isEmergencySubscription(item)
+        ) return Decision.Blocked
+        val link = item?.takeUnless { it.isLocal }?.url?.trim().orEmpty()
+        return if (link.isEmpty()) Decision.NoLink else Decision.Copy(link)
     }
 }
 
@@ -270,6 +308,14 @@ class MainViewModel(
 
     // ---------- Service events ----------
     init {
+        // After an auto sort lands on the tab the user is looking
+        // at, jump to the very top so the best (green) pings are
+        // what they see, not the reds mid-list.
+        AutoRealDelay.onGroupSorted = { groupId ->
+            if (groupId == _uiState.value.selectedGroupId) {
+                scrollSortedGroupToTop(groupId)
+            }
+        }
         registerServiceReceiver()
         collectServiceEvents()
         collectDataChanges()
@@ -609,6 +655,7 @@ class MainViewModel(
                     ?.ifEmpty { null }
             )
             MainAction.ExportAll -> exportAllAsync()
+            is MainAction.ExportSubscription -> exportSubscriptionAsync(action.groupId)
             is MainAction.ExportSelected -> exportSelectedAsync(action.guids)
             is MainAction.DeleteSelected ->
                 deleteSelectedAsync(action.guids, action.confirmedSystemDelete)
@@ -618,6 +665,8 @@ class MainViewModel(
             MainAction.SyncEmergencyServers -> syncEmergencyServers()
             is MainAction.ReorderGroups -> reorderGroups(action.orderedGroupIds)
             is MainAction.DeleteSubscription -> deleteSubscription(action.groupId)
+            is MainAction.DeleteCurrentSubscription -> deleteCurrentSubscription(action.groupId)
+            MainAction.DeleteAllSubscriptions -> deleteAllSubscriptions()
             is MainAction.EditSubscription -> editSubscription(action)
             is MainAction.SelectServer -> updateSelectedGuid(action.guid)
             is MainAction.ToggleFavourite -> toggleFavourite(action.guid)
@@ -806,6 +855,9 @@ class MainViewModel(
                     cache.subscription.remarks == com.v2ray.ang.core.SilcoConnect.EMERGENCY_NAME
                 ) return@launch
                 AngConfigManager.refreshSubscriptionUsage(cache)
+            } catch (error: Throwable) {
+                // Header refresh (incl. Emergency, blank URL) never crashes.
+                LogUtil.e(AppConfig.TAG, "Subscription usage refresh failed", error)
             } finally {
                 flow.update {
                     it.copy(
@@ -965,7 +1017,11 @@ class MainViewModel(
 
                 val selectedIndex =
                     groups.indexOfFirst { it.id == selectedGroup }.coerceAtLeast(0)
-                val preloadOrder = radialPreloadOrder(groups, selectedIndex)
+                // Adjacent tabs only: preloading every group decoded
+                // thousands of configs per heavy sub into memory and
+                // built every row list up front. Far tabs load on
+                // selection (subscriptionIdChanged), off-main.
+                val preloadOrder = radialPreloadOrder(groups, selectedIndex).take(2)
                 preloadJob = viewModelScope.launch(preloadDispatcher) {
                     preloadOrder.forEach { groupId ->
                         ensureActive()
@@ -1170,6 +1226,38 @@ class MainViewModel(
         }
     }
 
+    private fun exportSubscriptionAsync(groupId: String) {
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                // Decode off the main thread; the group id was captured
+                // at tap time, so a later tab swipe cannot retarget it.
+                val item = if (groupId.isEmpty() ||
+                    groupId == AppConfig.DEFAULT_SUBSCRIPTION_ID ||
+                    FavouritesManager.isFavouritesGroup(groupId)
+                ) null else MmkvManager.decodeSubscription(groupId)
+                when (val decision = SubscriptionExport.decide(groupId, item)) {
+                    is SubscriptionExport.Decision.Copy -> {
+                        val copied = withContext(Dispatchers.Main) {
+                            Utils.setClipboard(app, decision.link)
+                        }
+                        if (copied) toastSuccess(R.string.silco_subscription_link_copied)
+                        else toastError(R.string.toast_failure)
+                    }
+                    SubscriptionExport.Decision.NoLink ->
+                        toastError(R.string.silco_subscription_no_link)
+                    SubscriptionExport.Decision.Blocked ->
+                        toastError(R.string.silco_subscription_cannot_copy)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                // Never log the link itself.
+                LogUtil.e(AppConfig.TAG, "Export subscription failed", e)
+                toastError(R.string.toast_failure)
+            }
+        }
+    }
+
     private fun exportAllAsync() {
         launchLoading {
             withContext(ioDispatcher) {
@@ -1290,9 +1378,13 @@ class MainViewModel(
                     cacheMutex.withLock { groupDataCache.clear() }
                     setupGroupTab(forceRefresh = true).join()
                     val selectedGroup = uiState.value.selectedGroupId
-                    val firstServer = loadGroup(selectedGroup).firstOrNull()?.guid
+                    val firstServer = mutableServerGroupState(selectedGroup)
+                        .value.rows.firstOrNull()?.guid
+                        ?: loadGroup(selectedGroup).firstOrNull()?.guid
                     if (firstServer != null) {
-                        val target = LocateTarget(selectedGroup, firstServer)
+                        val target = LocateTarget(
+                            selectedGroup, firstServer, System.nanoTime()
+                        )
                         _uiState.update { it.copy(locateTarget = target) }
                     }
                 } catch (cancelled: CancellationException) {
@@ -1374,6 +1466,40 @@ class MainViewModel(
         }
     }
 
+
+    private fun deleteCurrentSubscription(groupId: String) {
+        // Re-verify at confirm time: still the selected tab, still
+        // exists, never Default/Favourites.
+        if (groupId != uiState.value.selectedGroupId) return
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                val target = SubscriptionDeletion.currentTarget(
+                    groupId, MmkvManager.decodeSubsList()
+                ) ?: return@launch
+                SettingsManager.removeSubscriptionWithDefault(target)
+                SettingsChangeManager.makeSetupGroupTab()
+                setupGroupTab(forceRefresh = true)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) {
+                LogUtil.e(AppConfig.TAG, "Failed to delete current subscription", error)
+            }
+        }
+    }
+
+    private fun deleteAllSubscriptions() {
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                SubscriptionDeletion.allTargets(MmkvManager.decodeSubsList())
+                    .forEach { SettingsManager.removeSubscriptionWithDefault(it) }
+                SettingsChangeManager.makeSetupGroupTab()
+                setupGroupTab(forceRefresh = true)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) {
+                LogUtil.e(AppConfig.TAG, "Failed to delete all subscriptions", error)
+            }
+        }
+    }
+
     /** Saves name/link edits from the tab long-hold menu and refreshes the tabs. */
     private fun editSubscription(action: MainAction.EditSubscription) {
         if (action.groupId.isEmpty() || action.groupId == AppConfig.DEFAULT_SUBSCRIPTION_ID ||
@@ -1382,6 +1508,8 @@ class MainViewModel(
         viewModelScope.launch(ioDispatcher) {
             try {
                 val current = MmkvManager.decodeSubscription(action.groupId) ?: return@launch
+                // Emergency is locked: name/link edits never apply.
+                if (MmkvManager.isEmergencySubscription(current)) return@launch
                 current.remarks = action.remarks
                 current.url = action.url
                 MmkvManager.encodeSubscription(action.groupId, current)
@@ -1429,9 +1557,9 @@ class MainViewModel(
                 toast(message)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (error: Exception) {
+            } catch (error: Throwable) {
                 LogUtil.e(AppConfig.TAG, "Failed to sync Emergency servers", error)
-                toastError(R.string.silco_emergency_none)
+                runCatching { toastError(R.string.silco_emergency_none) }
             } finally {
                 setLoading(false)
             }
@@ -1479,12 +1607,25 @@ class MainViewModel(
     fun reloadAllGroups(groupIds: List<String>) {
         reloadJob?.cancel()
         reloadJob = viewModelScope.launch(preloadDispatcher) {
+            // Heavy subs: reload only the visible tab and its pager
+            // neighbours now; far groups just lose their cache and
+            // reload fresh when selected. Reloading every group
+            // decoded thousands of configs after every test/sort.
+            val groups = uiState.value.groups.map { it.id }
             val selected = uiState.value.selectedGroupId
-            val order = buildList {
+            val selectedIndex = groups.indexOf(selected)
+            val near = buildList {
                 if (selected in groupIds) add(selected)
-                addAll(groupIds.filter { it != selected })
+                listOf(selectedIndex - 1, selectedIndex + 1)
+                    .mapNotNull { groups.getOrNull(it) }
+                    .filter { it in groupIds && it != selected }
+                    .forEach { add(it) }
             }
-            order.forEachIndexed { index, groupId ->
+            cacheMutex.withLock {
+                groupIds.filter { it !in near }
+                    .forEach { groupDataCache.remove(it) }
+            }
+            near.forEachIndexed { index, groupId ->
                 ensureActive()
                 if (index > 0) delay(32)
                 updateGroupUi(groupId, loadGroup(groupId, forceRefresh = true))
@@ -1499,12 +1640,13 @@ class MainViewModel(
         filterJob?.cancel()
         filterJob = viewModelScope.launch(defaultDispatcher) {
             delay(300)
-            val snapshot = cacheMutex.withLock { groupDataCache.toMap() }
+            // Current tab only; far groups apply the filter when
+            // they load on selection. Filtering every cached heavy
+            // group per keystroke was pure waste.
+            val selected = uiState.value.selectedGroupId
+            val servers = cacheMutex.withLock { groupDataCache[selected] }
             ensureActive()
-            snapshot.forEach { (groupId, servers) ->
-                ensureActive()
-                updateGroupUi(groupId, servers)
-            }
+            if (servers != null) updateGroupUi(selected, servers)
         }
     }
 
@@ -1708,13 +1850,37 @@ class MainViewModel(
     }
 
     private fun onTestsFinished(requestId: String, cancelled: Boolean = false) {
-        if (testRequests.completeBulk(requestId) == null) return
+        val request = testRequests.completeBulk(requestId) ?: return
         // The service may have saved results that the UI hasn't flushed yet.
         if (cancelled) cancelPendingTestResults()
         resetTestStatus()
         viewModelScope.launch(ioDispatcher) {
             cacheMutex.withLock { groupDataCache.clear() }
             reloadAllGroups(_uiState.value.groups.map { it.id })
+        }
+        // Manual test + Auto sort on: the group just reordered
+        // best-first; jump to its top like an auto sort does.
+        if (!cancelled && AutoRealDelay.autoSortEnabled() &&
+            request.groupId == _uiState.value.selectedGroupId
+        ) {
+            scrollSortedGroupToTop(request.groupId)
+        }
+    }
+
+    /** Reload [groupId] in its new sorted order and scroll its
+     *  list straight to the first config (instant scrollToItem,
+     *  no animation, so no jank on weak phones). */
+    private fun scrollSortedGroupToTop(groupId: String) {
+        viewModelScope.launch(ioDispatcher) {
+            runCatching {
+                updateGroupUi(groupId, loadGroup(groupId, forceRefresh = true))
+                val first = mutableServerGroupState(groupId)
+                    .value.rows.firstOrNull()?.guid ?: return@runCatching
+                val target = LocateTarget(groupId, first, System.nanoTime())
+                _uiState.update { it.copy(locateTarget = target) }
+            }.onFailure {
+                LogUtil.e(AppConfig.TAG, "Scroll to sorted top failed", it)
+            }
         }
     }
 
@@ -1760,6 +1926,7 @@ class MainViewModel(
     }
 
     override fun onCleared() {
+        AutoRealDelay.onGroupSorted = null
         emergencySyncJob?.cancel()
         setupGroupJob?.cancel()
         preloadJob?.cancel()

@@ -844,6 +844,8 @@
     <string name="silco_logs_follow">İzlə</string>
     <string name="silco_logs_pause">Fasilə</string>
     <string name="silco_logs_cleared">Jurnallar təmizləndi</string>
+    <string name="acc_export_log">Jurnal faylını ixrac et</string>
+    <string name="silco_logs_exported">Jurnal faylı ixrac edildi</string>
     <string name="silco_logs_open">Jurnalları aç</string>
     <string name="silco_emergency_count">Hazırda siyahıda Emergency serverləri: %1$d</string>
     <string name="silco_tools_section_connection">Bağlantı</string>
@@ -1298,4 +1300,28 @@
     <string name="silco_psi_mode_cdn_fronting">CDN fronting</string>
     <string name="silco_psi_mode_auto_desc">Avtomatik aşağıdakı transport hazır ayarından və inproxy parametrlərindən istifadə edir; Vəhşi rejim bütün ailələri növbə ilə sınayır.</string>
     <string name="silco_psi_mode_normal_desc">Adi rejim yalnız birbaşa transportları sabitləyir (SSH, OSSH, TLS-OSSH, QUIC-OSSH, Shadowsocks-OSSH) — meek yoxdur, Conduit yoxdur. Vəhşi rejim bu ailə daxilində güclənir.</string>
+    <string name="silco_delete_current_subscription">Cari abunəliyi sil</string>
+    <string name="silco_delete_all_subscriptions">Bütün abunəlikləri sil</string>
+    <string name="silco_delete_current_subscription_confirm">Cari "%1$s" abunəliyi və bütün konfiqləri silinsin? Digər abunəliklərə toxunulmur.</string>
+    <string name="silco_delete_all_subscriptions_confirm">Bütün %1$d abunəlik və konfiqləri silinsin? Standart və konfiqləri qalır.</string>
+    <string name="silco_export_subscription">Abunəliyi mübadilə buferinə ixrac et</string>
+    <string name="silco_subscription_link_copied">Abunəlik linki kopyalandı</string>
+    <string name="silco_subscription_no_link">Bu abunəliyin linki yoxdur</string>
+    <string name="silco_subscription_cannot_copy">Bu abunəliyi kopyalamaq olmaz</string>
+    <string name="silco_chain">Zəncir (Chain)</string>
+    <string name="silco_chain_alone">Tək (Alone)</string>
+    <string name="silco_chain_summary">Bu konfiqurasiya seçilmiş konfiqurasiyadan sonra qoşulur; çıxış IP-si bu konfiqurasiyadır. Tək birbaşa deməkdir.</string>
+    <string name="silco_spoof_sni">Saxta SNI (SNI spoofing)</string>
+    <string name="silco_spoof_sni_summary">İstəyə bağlı. Yalnız TLS: real SNI əvəzinə bu icazəli ad göndərilir; sertifikat yenə real adla yoxlanılır. Boş = söndürülüb.</string>
+    <string name="silco_spoof_sni_fragment">ClientHello fraqmenti</string>
+    <string name="silco_spoof_sni_fragment_summary">TLS salamını bölür ki, SNI oxunması çətinləşsin. Saxta SNI ilə standart açıqdır.</string>
+    <string name="silco_chain_subs_settings">Zəncir və abunəliklər</string>
+    <string name="silco_pref_chain_enabled">Zəncir (Chain)</string>
+    <string name="silco_pref_chain_enabled_summary">Söndürülüb: hər konfiq tək qoşulur. Saxlanmış zəncir seçimləri qalır.</string>
+    <string name="silco_pref_chain_max_hops">Maksimum zəncir addımı</string>
+    <string name="silco_pref_emergency_health_enabled">Təcili sağlamlıq yoxlaması</string>
+    <string name="silco_pref_emergency_health_summary">Bitmiş təcili abunəlikləri vaxtaşırı silir və yenilərini əlavə edir. Əl ilə yeniləmə həmişə işləyir.</string>
+    <string name="silco_pref_emergency_health_interval">Təcili yoxlama aralığı</string>
+    <string name="silco_pref_emergency_health_interval_value">%1$d saat</string>
+    <string name="silco_pref_sub_import_parallelism">Eyni vaxtda idxal olunan abunəliklər</string>
 </resources>

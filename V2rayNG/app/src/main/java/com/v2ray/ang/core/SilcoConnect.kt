@@ -2949,6 +2949,13 @@ object SilcoConnect {
         "https://cdn.jsdelivr.net/gh/alireza-spec/V2rayAGsub@main/sources.txt"
     const val EMERGENCY_REGISTRY_URL =
         "https://cdn.jsdelivr.net/gh/alireza-spec/V2rayAGsub@main/emergency-registry.txt"
+    // Raw GitHub is primary: jsDelivr caches @main for hours, so a
+    // renewed mother (old subs removed, new numbers added) kept
+    // serving the dead old links and the new subs never arrived
+    // (phone 2026-12-27: only old sub 12 remained). jsDelivr stays
+    // as fallback, cache-busted.
+    private const val EMERGENCY_RAW_BASE =
+        "https://raw.githubusercontent.com/alireza-spec/V2rayAGsub/main/"
 
     /** Superscript digits for the Emergency sub number: 1 -> ¹, 100 -> ¹⁰⁰. */
     fun superscript(number: Int): String {
@@ -3013,6 +3020,14 @@ object SilcoConnect {
         present: Set<Int>,
         fetchedNumbers: List<Int>
     ): List<Int> = fetchedNumbers.filter { it !in present }
+
+    /** Bracket numbers in the group that the current mother no
+     *  longer carries (sub replaced/removed in the repo): their
+     *  configs are pruned so only current subs remain. */
+    internal fun emergencyRemovedNumbers(
+        present: Set<Int>,
+        currentNumbers: Collection<Int>
+    ): Set<Int> = present - currentNumbers.toSet()
 
     /**
      * Permanent sub numbers live in emergency-registry.txt in the sub repo
@@ -3129,7 +3144,8 @@ object SilcoConnect {
         val guid = ensureEmergencySubscription()
         // Mother file lists the subscription links; sub.txt is the merged
         // fallback the repo workflow rebuilds every 6 hours.
-        val mother = fetchText(EMERGENCY_SOURCES_URL) ?: fetchText(EMERGENCY_URL)
+        val mother = fetchMotherText("sources.txt", EMERGENCY_SOURCES_URL)
+            ?: fetchText(EMERGENCY_URL)
             ?: run {
                 LogUtil.w(AppConfig.TAG, "SilcoConnect: Emergency mother subscription fetch failed")
                 DataChangeBus.notify(DataChangeBus.Reason.SUBSCRIPTIONS)
@@ -3139,7 +3155,13 @@ object SilcoConnect {
         // into thousands of fetches held in memory (real count: 10).
         val links = urlRegex.findAll(mother).map { it.value.trimEnd('.', ',', ')') }
             .filter { it != EMERGENCY_URL }.distinct().take(100).toList()
-        val numbers = emergencyNumbers(links, fetchText(EMERGENCY_REGISTRY_URL))
+        val registryText = fetchMotherText("emergency-registry.txt", EMERGENCY_REGISTRY_URL)
+        val numbers = emergencyNumbers(links, registryText)
+        // Pruning removed numbers is only safe when the registry
+        // really covers every mother link; a failed/stale registry
+        // would renumber links 1..N and prune healthy new subs.
+        val registryCoversAll = registryText != null &&
+            links.all { link -> registryText.lines().any { it.trim().endsWith(link) } }
         var total = 0
         var first = true
         // Configs written directly in the mother file, if any.
@@ -3219,6 +3241,26 @@ object SilcoConnect {
                     "SilcoConnect: Emergency pruned ${deadGuids.size} configs of dead subscriptions")
             }
         }
+        if (registryCoversAll) {
+            val presentBefore = emergencyPresentNumbers(
+                MmkvManager.decodeServerList(guid).map {
+                    MmkvManager.decodeServerConfig(it)?.remarks.orEmpty()
+                }
+            )
+            val removedNumbers = emergencyRemovedNumbers(presentBefore, numbers.values)
+            if (removedNumbers.isNotEmpty()) {
+                val removedGuids = MmkvManager.decodeServerList(guid).filter { serverGuid ->
+                    val remarks = MmkvManager.decodeServerConfig(serverGuid)?.remarks.orEmpty()
+                    emergencyBracketNumber(remarks) in removedNumbers
+                }
+                if (removedGuids.isNotEmpty()) {
+                    MmkvManager.removeServers(removedGuids, guid)
+                    LogUtil.i(AppConfig.TAG,
+                        "SilcoConnect: Emergency pruned ${removedGuids.size} configs " +
+                            "of removed subs $removedNumbers")
+                }
+            }
+        }
         val sourceHash = java.security.MessageDigest.getInstance("SHA-256")
             .digest((mother + deadNumbers.sorted().joinToString(",") +
                 fetched.joinToString("") { it.second })
@@ -3295,10 +3337,19 @@ object SilcoConnect {
 
     private fun fetchText(url: String): String? = try {
         warpClient.newCall(
-            Request.Builder().url(url).header("User-Agent", "SilcoNG").build()
+            Request.Builder().url(url).header("User-Agent", "SilcoNG")
+                .header("Cache-Control", "no-cache").build()
         ).execute().use { res -> if (res.isSuccessful) readBodyCapped(res) else null }
     } catch (e: Exception) {
         null
+    }
+
+    /** Mother/registry fetch: raw GitHub first (no CDN cache),
+     *  jsDelivr cache-busted as fallback. */
+    private fun fetchMotherText(file: String, cdnUrl: String): String? {
+        val bust = System.currentTimeMillis()
+        return fetchText("$EMERGENCY_RAW_BASE$file?t=$bust")
+            ?: fetchText("$cdnUrl?t=$bust")
     }
 
     /** Removes the retired SilcoNG ready subscriptions; Emergency replaces them. */

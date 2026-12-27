@@ -6,6 +6,7 @@ import com.v2ray.ang.R
 import com.v2ray.ang.dto.SubscriptionUpdateMessage
 import com.v2ray.ang.dto.SubscriptionUpdateResult
 import com.v2ray.ang.dto.entities.SubscriptionCache
+import com.v2ray.ang.core.SilcoConnect
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsChangeManager
@@ -33,13 +34,17 @@ class SubscriptionUpdateViewModel(application: Application) : BaseViewModel(appl
                 val result = withContext(Dispatchers.IO) {
                     if (subId != null) {
                         val subCache = MmkvManager.decodeSubscriptions().find { it.guid == subId }
-                        if (subCache != null) {
-                            AngConfigManager.updateConfigViaSub(subCache)
-                        } else {
-                            SubscriptionUpdateResult()
+                        when {
+                            subCache == null -> SubscriptionUpdateResult()
+                            subCache.subscription.remarks == SilcoConnect.EMERGENCY_NAME ->
+                                updateEmergency()
+                            else -> AngConfigManager.updateConfigViaSub(subCache)
                         }
                     } else {
-                        AngConfigManager.updateConfigViaSubAll()
+                        val emergency = if (MmkvManager.decodeSubscriptions()
+                                .any { it.subscription.remarks == SilcoConnect.EMERGENCY_NAME }
+                        ) updateEmergency() else SubscriptionUpdateResult()
+                        emergency + AngConfigManager.updateConfigViaSubAll()
                     }
                 }
 
@@ -80,6 +85,17 @@ class SubscriptionUpdateViewModel(application: Application) : BaseViewModel(appl
                 onLoadingStateChanged?.invoke(false)
             }
         }
+    }
+
+    /** Emergency update = the real Emergency sync: prune removed
+     *  sub numbers, add only wholly missing subs, pings preserved. */
+    private fun updateEmergency(): SubscriptionUpdateResult {
+        SilcoConnect.syncEmergency(app)
+        val guid = MmkvManager.decodeSubscriptions()
+            .firstOrNull { it.subscription.remarks == SilcoConnect.EMERGENCY_NAME }?.guid
+        val count = guid?.let { MmkvManager.decodeServerList(it).size } ?: 0
+        return if (count > 0) SubscriptionUpdateResult(configCount = count, successCount = 1)
+        else SubscriptionUpdateResult(failureCount = 1)
     }
 
     fun updateSubscriptionsMore(

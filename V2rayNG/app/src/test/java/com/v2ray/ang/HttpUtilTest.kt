@@ -7,6 +7,13 @@ import org.junit.jupiter.api.Test
 class HttpUtilTest {
 
     @Test
+    fun callTimeoutBoundsWholeCall() {
+        assertEquals(15000L, HttpUtil.callTimeoutMs(15000))
+        assertEquals(10000L, HttpUtil.callTimeoutMs(10000))
+        assertEquals(1L, HttpUtil.callTimeoutMs(0))
+    }
+
+    @Test
     fun testIdnToASCII() {
         // Regular URL remains unchanged
         val regularUrl = "https://example.com/path"

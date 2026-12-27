@@ -65,6 +65,10 @@ private val toolbarControls = listOf(SubscriptionControl.Back, SubscriptionContr
 private val linkedControls = listOf(SubscriptionControl.Group, SubscriptionControl.Refresh, SubscriptionControl.Share,
     SubscriptionControl.Edit, SubscriptionControl.Delete, SubscriptionControl.Enable)
 private val localControls = linkedControls - setOf(SubscriptionControl.Refresh, SubscriptionControl.Share, SubscriptionControl.Enable)
+// Emergency stores no URL and is locked: refresh/delete/enable only,
+// never share or edit, so the mother link cannot surface on TV either.
+private val emergencyControls = listOf(SubscriptionControl.Group, SubscriptionControl.Refresh,
+    SubscriptionControl.Delete, SubscriptionControl.Enable)
 
 private enum class SubscriptionShare(@StringRes val label: Int) {
     QRCode(R.string.share_subscription_qrcode), Clipboard(R.string.share_subscription_clipboard)
@@ -85,7 +89,11 @@ internal fun TvSubscriptionList(
     val targets = rememberDpadFocusTargets(ids) { linkedControls.associateWith { FocusRequester() } }
     val rowTargets = remember(groups, targets) {
         groups.associate { (id, group) ->
-            val controls = if (group.url.isBlank()) localControls else linkedControls
+            val controls = when {
+                com.v2ray.ang.handler.MmkvManager.isEmergencySubscription(group) -> emergencyControls
+                group.url.isBlank() -> localControls
+                else -> linkedControls
+            }
             id to controls.associateWith(targets.getValue(id)::getValue)
         }
     }
@@ -126,6 +134,12 @@ internal fun TvSubscriptionList(
         dialog = control
     }
     fun edit(control: SubscriptionControl, id: String? = null) {
+        // Emergency group row never opens the editor.
+        if (id != null && groups.any {
+                it.guid == id &&
+                    com.v2ray.ang.handler.MmkvManager.isEmergencySubscription(it.subscription)
+            }
+        ) return
         editorNeighbor = id?.let { focusAfterRemoval(ids, it) }
         rememberOrigin(control, id)
         onOpenEditor(id)

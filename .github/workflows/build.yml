@@ -120,8 +120,8 @@ jobs:
         IS_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '') }}
       run: |
         # One persistent keystore for every release (SIGNING.md): without it
-        # AGP generates a fresh debug key on this runner and the APK cannot
-        # install over the previous version. Secret values are never echoed.
+        # the release APK is left unsigned and cannot install over the
+        # previous version. Secret values are never echoed.
         missing=""
         for name in SILCONG_KEYSTORE_BASE64 SILCONG_KEYSTORE_PASSWORD SILCONG_KEY_ALIAS SILCONG_KEY_PASSWORD; do
           if [ -z "${!name}" ]; then missing="$missing $name"; fi
@@ -137,7 +137,7 @@ jobs:
             echo "::error::Refusing to publish a release without the persistent signing key. Missing GitHub secrets:$missing (see SIGNING.md)"
             exit 1
           fi
-          echo "::warning::Signing secrets missing ($missing ); this non-release build uses an ephemeral debug key and must not be published or installed over a release."
+          echo "::warning::Signing secrets missing ($missing ); this non-release build is unsigned and must not be published or installed over a release."
           exit 0
         fi
         keystore="$RUNNER_TEMP/silcong-release.jks"
@@ -233,7 +233,7 @@ jobs:
         import os; os.replace('app/libs/libv2ray-patched.aar','app/libs/libv2ray.aar')
         print('go.Seq loader patched to NativeLibLoader')
         PYEOF2
-        ./gradlew :app:assemblePlaystoreDebug -PNDK_VERSION="$NDK_VERSION"
+        ./gradlew :app:assemblePlaystoreRelease -PNDK_VERSION="$NDK_VERSION"
 
     - name: Verify native libraries inside APKs
       run: |
@@ -241,7 +241,7 @@ jobs:
         # for the wrong ABI, which is exactly how a phone ends up with
         # UnsatisfiedLinkError on connect. Universal APK needs all ABIs.
         fail=0
-        for apk in ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/debug/*.apk; do
+        for apk in ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/release/*.apk; do
           echo "== $apk"
           listing=$(unzip -l "$apk" | awk '{print $4}')
           case "$apk" in
@@ -277,7 +277,7 @@ jobs:
         apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
         test -x "$apksigner" || { echo "::error::apksigner not found under $ANDROID_HOME/build-tools"; exit 1; }
         expected=""
-        for apk in ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/debug/*.apk; do
+        for apk in ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/release/*.apk; do
           fingerprint=$("$apksigner" verify --print-certs "$apk" \
             | grep -i -m1 'certificate SHA-256 digest' \
             | sed 's/.*digest:[[:space:]]*//' | tr -d ': ' | tr 'A-F' 'a-f')
@@ -304,7 +304,18 @@ jobs:
       if: ${{ success() }}
       with:
         name: SilcoNG-APKs
-        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/debug/*.apk
+        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/release/*.apk
+
+    # R8 mapping for this exact build: without it, release stack traces
+    # (SourceFile/LineNumberTable are kept) cannot be deobfuscated.
+    # Artifact only, never a release asset.
+    - name: Upload R8 mapping
+      uses: actions/upload-artifact@v7
+      if: ${{ success() }}
+      with:
+        name: SilcoNG-mapping
+        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/mapping/playstoreRelease/mapping.txt
+        if-no-files-found: error
 
     - name: Publish SilcoNG release
       if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
@@ -321,4 +332,4 @@ jobs:
 
           SilcoNG بر پایه v2rayNG ساخته 2dust است و تحت مجوز GPL-3.0 منتشر می‌شود.
         files: |
-          ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/debug/*.apk
+          ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/release/*.apk

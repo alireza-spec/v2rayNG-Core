@@ -142,8 +142,11 @@ jobs:
 
           ./gradlew test --stacktrace
 
-      - name: Build debug APKs
-        run: ./gradlew :app:assemblePlaystoreDebug :app:assembleFdroidDebug --stacktrace
+      # FdroidRelease also exercises R8/shrinkResources and the fdroid
+      # shortcuts resources; unsigned here (no signing secrets in test CI),
+      # which assemble allows. Debug variants alone never run R8.
+      - name: Build debug APKs and F-Droid release
+        run: ./gradlew :app:assemblePlaystoreDebug :app:assembleFdroidDebug :app:assembleFdroidRelease --stacktrace
 
       - name: Upload test results
         if: always()

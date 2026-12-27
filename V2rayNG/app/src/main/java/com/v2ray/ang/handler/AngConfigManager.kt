@@ -587,6 +587,13 @@ object AngConfigManager {
      */
     fun updateConfigViaSub(it: SubscriptionCache): SubscriptionUpdateResult {
         try {
+            // Emergency is updated only by SilcoConnect.syncEmergency
+            // (mother links, permanent numbers, whole-sub rule); the
+            // generic path would fetch the merged sub.txt and replace
+            // the renamed configs with raw names / stale CDN content.
+            if (it.subscription.remarks == "Silco Emergency") {
+                return SubscriptionUpdateResult(skipCount = 1)
+            }
             // Check if disabled
             if (!it.subscription.enabled || it.subscription.isLocal) {
                 return SubscriptionUpdateResult(skipCount = 1)

@@ -960,6 +960,8 @@
     <string name="silco_logs_follow">Theo dõi</string>
     <string name="silco_logs_pause">Tạm dừng</string>
     <string name="silco_logs_cleared">Đã xóa nhật ký</string>
+    <string name="acc_export_log">Xuất tệp nhật ký</string>
+    <string name="silco_logs_exported">Đã xuất tệp nhật ký</string>
     <string name="silco_logs_open">Mở nhật ký</string>
     <string name="silco_emergency_count">Số máy chủ Emergency trong danh sách hiện tại: %1$d</string>
     <string name="silco_tools_section_connection">Kết nối</string>
@@ -1295,4 +1297,28 @@
     <string name="silco_export_selected_skipped">Đã xuất %1$d cấu hình, bỏ qua %2$d mục bị khóa</string>
     <string name="silco_export_selected_all_skipped">Không xuất gì: đã bỏ qua %1$d cấu hình bị khóa</string>
     <string name="sub_info_traffic">%1$s / %2$s</string>
+    <string name="silco_delete_current_subscription">Xóa đăng ký hiện tại</string>
+    <string name="silco_delete_all_subscriptions">Xóa tất cả đăng ký</string>
+    <string name="silco_delete_current_subscription_confirm">Xóa đăng ký hiện tại "%1$s" và mọi cấu hình của nó? Các đăng ký khác giữ nguyên.</string>
+    <string name="silco_delete_all_subscriptions_confirm">Xóa tất cả %1$d đăng ký và cấu hình? Mặc định và cấu hình của nó được giữ lại.</string>
+    <string name="silco_export_subscription">Xuất đăng ký vào bảng tạm</string>
+    <string name="silco_subscription_link_copied">Đã sao chép liên kết đăng ký</string>
+    <string name="silco_subscription_no_link">Đăng ký này không có liên kết</string>
+    <string name="silco_subscription_cannot_copy">Không thể sao chép đăng ký này</string>
+    <string name="silco_chain">Chuỗi (Chain)</string>
+    <string name="silco_chain_alone">Một mình (Alone)</string>
+    <string name="silco_chain_summary">Cấu hình này kết nối sau cấu hình đã chọn; IP đầu ra là cấu hình này. Một mình là trực tiếp.</string>
+    <string name="silco_spoof_sni">SNI giả (giả mạo SNI)</string>
+    <string name="silco_spoof_sni_summary">Tùy chọn. Chỉ TLS: tên được phép này được gửi thay SNI thật; chứng chỉ vẫn xác minh theo tên thật. Trống = tắt.</string>
+    <string name="silco_spoof_sni_fragment">Phân mảnh ClientHello</string>
+    <string name="silco_spoof_sni_fragment_summary">Chia nhỏ hello TLS để khó đọc SNI. Bật mặc định với SNI giả.</string>
+    <string name="silco_chain_subs_settings">Chuỗi &amp; đăng ký</string>
+    <string name="silco_pref_chain_enabled">Chuỗi (Chain)</string>
+    <string name="silco_pref_chain_enabled_summary">Tắt: mỗi cấu hình kết nối một mình. Lựa chọn chuỗi đã lưu được giữ.</string>
+    <string name="silco_pref_chain_max_hops">Số bước chuỗi tối đa</string>
+    <string name="silco_pref_emergency_health_enabled">Kiểm tra Emergency</string>
+    <string name="silco_pref_emergency_health_summary">Định kỳ xóa đăng ký Emergency đã hết và thêm mới. Cập nhật thủ công luôn hoạt động.</string>
+    <string name="silco_pref_emergency_health_interval">Khoảng kiểm tra Emergency</string>
+    <string name="silco_pref_emergency_health_interval_value">%1$d giờ</string>
+    <string name="silco_pref_sub_import_parallelism">Đăng ký nhập cùng lúc</string>
 </resources>

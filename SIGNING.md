@@ -65,15 +65,18 @@ keep it that way.
   the workflow **fails before building** if any of the four secrets is
   missing. It will never publish an ephemerally signed release again.
 - **Non-release CI / local builds / `test.yml`** with none of the env vars
-  set: the debug variant falls back to AGP's default debug keystore
-  (ephemeral on CI) with a workflow warning. Such APKs are for testing
-  only — they will not install over a published release. The `release`
-  build type is left unsigned instead of using a throwaway key.
+  set: a workflow warning is printed and the `release` build type is left
+  unsigned instead of using a throwaway key. The `debug` build type always
+  uses AGP's default debug keystore (ephemeral on CI), whether or not the
+  env vars are set. Debug APKs are for testing only — they will not install
+  over a published release.
 - **Partial configuration** (some but not all of the four values) is a
   hard error in both the workflow and `V2rayNG/app/build.gradle.kts`,
   naming the missing variables, so a typo cannot silently downgrade
   signing.
 
-Both the `debug` and `release` build types use the persistent
-`silcong` signing config when the env vars are present, because CI
-currently publishes the playstore debug variant.
+Only the `release` build type uses the persistent `silcong` signing
+config when the env vars are present; CI publishes the playstore release
+variant (`assemblePlaystoreRelease`). The `debug` build type is never
+production-signed, so a debug APK can never be mistaken for — or installed
+over — a published release.

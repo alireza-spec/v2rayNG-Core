@@ -959,6 +959,8 @@
     <string name="silco_logs_follow">Acompanhar</string>
     <string name="silco_logs_pause">Pausar</string>
     <string name="silco_logs_cleared">Registos limpos</string>
+    <string name="acc_export_log">Exportar ficheiro de registo</string>
+    <string name="silco_logs_exported">Ficheiro de registo exportado</string>
     <string name="silco_logs_open">Abrir registos</string>
     <string name="silco_emergency_count">Servidores Emergency na lista agora: %1$d</string>
     <string name="silco_tools_section_connection">Ligação</string>
@@ -1300,4 +1302,28 @@
     <string name="server_lab_mux_xudp_max_reuse_times">Máx. de reutilizações XUDP</string>
     <string name="server_lab_mux_xudp_proxy_udp443">Tratamento de UDP/443 no túnel mux</string>
     <string name="server_lab_summary_mux_enabled">Reduz a latência do handshake, mas pode reduzir a taxa de transferência em streaming, transferências ou testes de velocidade</string>
+    <string name="silco_delete_current_subscription">Eliminar subscrição atual</string>
+    <string name="silco_delete_all_subscriptions">Eliminar todas as subscrições</string>
+    <string name="silco_delete_current_subscription_confirm">Eliminar a subscrição atual "%1$s" e todas as suas configurações? As outras subscrições ficam intactas.</string>
+    <string name="silco_delete_all_subscriptions_confirm">Eliminar todas as %1$d subscrições e configurações? A predefinida e as suas configurações ficam.</string>
+    <string name="silco_export_subscription">Exportar subscrição para a área de transferência</string>
+    <string name="silco_subscription_link_copied">Ligação da subscrição copiada</string>
+    <string name="silco_subscription_no_link">Esta subscrição não tem ligação</string>
+    <string name="silco_subscription_cannot_copy">Esta subscrição não pode ser copiada</string>
+    <string name="silco_chain">Cadeia (Chain)</string>
+    <string name="silco_chain_alone">Sozinho (Alone)</string>
+    <string name="silco_chain_summary">Esta configuração liga após a escolhida; o IP de saída é esta configuração. Sozinho é direto.</string>
+    <string name="silco_spoof_sni">SNI falso (spoofing de SNI)</string>
+    <string name="silco_spoof_sni_summary">Opcional. Só TLS: este nome permitido é enviado em vez do SNI real; o certificado continua verificado pelo nome real. Vazio = desligado.</string>
+    <string name="silco_spoof_sni_fragment">Fragmentar ClientHello</string>
+    <string name="silco_spoof_sni_fragment_summary">Divide o hello TLS para dificultar a leitura do SNI. Ligado por omissão com SNI falso.</string>
+    <string name="silco_chain_subs_settings">Cadeia e subscrições</string>
+    <string name="silco_pref_chain_enabled">Cadeia (Chain)</string>
+    <string name="silco_pref_chain_enabled_summary">Desligado: cada configuração liga sozinha. As escolhas guardadas mantêm-se.</string>
+    <string name="silco_pref_chain_max_hops">Máximo de saltos da cadeia</string>
+    <string name="silco_pref_emergency_health_enabled">Verificação de emergência</string>
+    <string name="silco_pref_emergency_health_summary">Remove periodicamente subscrições de emergência terminadas e adiciona novas. A atualização manual funciona sempre.</string>
+    <string name="silco_pref_emergency_health_interval">Intervalo da verificação</string>
+    <string name="silco_pref_emergency_health_interval_value">%1$d horas</string>
+    <string name="silco_pref_sub_import_parallelism">Subscrições importadas de uma vez</string>
 </resources>

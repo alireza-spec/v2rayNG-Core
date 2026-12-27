@@ -108,6 +108,16 @@ object AppConfig {
     const val PREF_AUTO_SWITCH_MAX = "pref_auto_switch_max"
     const val PREF_CONFIG_HEALTH_ENABLED = "pref_config_health_enabled"
     const val PREF_REAL_SPEED_TEST_ENABLED = "pref_real_speed_test_enabled"
+    const val PREF_CHAIN_ENABLED = "pref_chain_enabled"
+    const val DEFAULT_CHAIN_ENABLED = true
+    const val PREF_CHAIN_MAX_HOPS = "pref_chain_max_hops"
+    const val DEFAULT_CHAIN_MAX_HOPS = "4"
+    const val PREF_EMERGENCY_HEALTH_ENABLED = "pref_emergency_health_enabled"
+    const val DEFAULT_EMERGENCY_HEALTH_ENABLED = true
+    const val PREF_EMERGENCY_HEALTH_INTERVAL_HOURS = "pref_emergency_health_interval_hours"
+    const val DEFAULT_EMERGENCY_HEALTH_INTERVAL_HOURS = "24"
+    const val PREF_SUBSCRIPTION_IMPORT_PARALLELISM = "pref_subscription_import_parallelism"
+    const val DEFAULT_SUBSCRIPTION_IMPORT_PARALLELISM = "4"
 
     /** Cache keys. */
     const val CACHE_SUBSCRIPTION_ID = "cache_subscription_id"

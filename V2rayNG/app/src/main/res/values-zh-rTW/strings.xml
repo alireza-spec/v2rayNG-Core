@@ -960,6 +960,8 @@
     <string name="silco_logs_follow">跟隨</string>
     <string name="silco_logs_pause">暫停</string>
     <string name="silco_logs_cleared">日誌已清除</string>
+    <string name="acc_export_log">匯出日誌檔案</string>
+    <string name="silco_logs_exported">日誌檔案已匯出</string>
     <string name="silco_logs_open">開啟日誌</string>
     <string name="silco_emergency_count">目前清單中的 Emergency 伺服器：%1$d</string>
     <string name="silco_tools_section_connection">連線</string>
@@ -1295,4 +1297,28 @@
     <string name="silco_export_selected_skipped">已匯出 %1$d 個設定檔，略過 %2$d 個鎖定設定檔</string>
     <string name="silco_export_selected_all_skipped">未匯出任何內容：已略過 %1$d 個鎖定設定檔</string>
     <string name="sub_info_traffic">%1$s / %2$s</string>
+    <string name="silco_delete_current_subscription">刪除目前訂閱</string>
+    <string name="silco_delete_all_subscriptions">刪除所有訂閱</string>
+    <string name="silco_delete_current_subscription_confirm">刪除目前訂閱「%1$s」及其所有設定？其他訂閱保持不變。</string>
+    <string name="silco_delete_all_subscriptions_confirm">刪除全部 %1$d 個訂閱及其設定？預設訂閱及其設定將保留。</string>
+    <string name="silco_export_subscription">匯出訂閱至剪貼簿</string>
+    <string name="silco_subscription_link_copied">訂閱連結已複製</string>
+    <string name="silco_subscription_no_link">此訂閱沒有連結</string>
+    <string name="silco_subscription_cannot_copy">此訂閱無法複製</string>
+    <string name="silco_chain">鏈式 (Chain)</string>
+    <string name="silco_chain_alone">單獨 (Alone)</string>
+    <string name="silco_chain_summary">此設定在所選設定之後連線；出口 IP 為此設定。單獨表示直連。</string>
+    <string name="silco_spoof_sni">偽造 SNI（SNI 欺騙）</string>
+    <string name="silco_spoof_sni_summary">可選。僅 TLS：傳送此允許的名稱代替真實 SNI；憑證仍按真實名稱驗證。留空 = 關閉。</string>
+    <string name="silco_spoof_sni_fragment">分片 ClientHello</string>
+    <string name="silco_spoof_sni_fragment_summary">拆分 TLS hello，使 SNI 更難被讀取。使用偽造 SNI 時預設開啟。</string>
+    <string name="silco_chain_subs_settings">鏈與訂閱</string>
+    <string name="silco_pref_chain_enabled">鏈 (Chain)</string>
+    <string name="silco_pref_chain_enabled_summary">關閉：每個設定單獨連線。已儲存的鏈選擇會保留。</string>
+    <string name="silco_pref_chain_max_hops">最大鏈跳數</string>
+    <string name="silco_pref_emergency_health_enabled">Emergency 健康檢查</string>
+    <string name="silco_pref_emergency_health_summary">定期移除已用完的 Emergency 訂閱並加入新的。手動更新始終可用。</string>
+    <string name="silco_pref_emergency_health_interval">Emergency 檢查間隔</string>
+    <string name="silco_pref_emergency_health_interval_value">%1$d 小時</string>
+    <string name="silco_pref_sub_import_parallelism">同時匯入的訂閱數</string>
 </resources>

@@ -962,6 +962,8 @@
     <string name="silco_logs_follow">ফলো</string>
     <string name="silco_logs_pause">বিরতি</string>
     <string name="silco_logs_cleared">লগ মুছে গেছে</string>
+    <string name="acc_export_log">লগ ফাইল এক্সপোর্ট করুন</string>
+    <string name="silco_logs_exported">লগ ফাইল এক্সপোর্ট হয়েছে</string>
     <string name="silco_logs_open">লগ খুলুন</string>
     <string name="silco_emergency_count">তালিকায় এখন Emergency সার্ভার: %1$d</string>
     <string name="silco_tools_section_connection">কানেকশন</string>
@@ -1297,4 +1299,28 @@
     <string name="silco_export_selected_skipped">%1$d কনফিগ এক্সপোর্ট হয়েছে, %2$d লক করা বাদ গেছে</string>
     <string name="silco_export_selected_all_skipped">কিছু এক্সপোর্ট হয়নি: %1$d লক করা কনফিগ বাদ গেছে</string>
     <string name="sub_info_traffic">%1$s / %2$s</string>
+    <string name="silco_delete_current_subscription">বর্তমান সাবস্ক্রিপশন মুছুন</string>
+    <string name="silco_delete_all_subscriptions">সব সাবস্ক্রিপশন মুছুন</string>
+    <string name="silco_delete_current_subscription_confirm">বর্তমান "%1$s" সাবস্ক্রিপশন ও এর সব কনফিগ মুছবেন? অন্য সাবস্ক্রিপশন অপরিবর্তিত থাকবে।</string>
+    <string name="silco_delete_all_subscriptions_confirm">সব %1$d সাবস্ক্রিপশন ও কনফিগ মুছবেন? ডিফল্ট ও এর কনফিগ থাকবে।</string>
+    <string name="silco_export_subscription">সাবস্ক্রিপশন ক্লিপবোর্ডে রপ্তানি করুন</string>
+    <string name="silco_subscription_link_copied">সাবস্ক্রিপশন লিঙ্ক কপি হয়েছে</string>
+    <string name="silco_subscription_no_link">এই সাবস্ক্রিপশনের কোনো লিঙ্ক নেই</string>
+    <string name="silco_subscription_cannot_copy">এই সাবস্ক্রিপশন কপি করা যাবে না</string>
+    <string name="silco_chain">চেইন (Chain)</string>
+    <string name="silco_chain_alone">একা (Alone)</string>
+    <string name="silco_chain_summary">এই কনফিগ নির্বাচিত কনফিগের পরে সংযোগ করে; প্রস্থান IP এই কনফিগের। একা মানে সরাসরি।</string>
+    <string name="silco_spoof_sni">ভুয়া SNI (SNI স্পুফিং)</string>
+    <string name="silco_spoof_sni_summary">ঐচ্ছিক। শুধু TLS: আসল SNI-এর বদলে এই অনুমোদিত নাম পাঠানো হয়; সার্টিফিকেট আসল নামেই যাচাই হয়। খালি = বন্ধ।</string>
+    <string name="silco_spoof_sni_fragment">ClientHello ফ্র্যাগমেন্ট</string>
+    <string name="silco_spoof_sni_fragment_summary">TLS হ্যালো ভাগ করে SNI পড়া কঠিন করে। ভুয়া SNI-তে ডিফল্ট চালু।</string>
+    <string name="silco_chain_subs_settings">চেইন ও সাবস্ক্রিপশন</string>
+    <string name="silco_pref_chain_enabled">চেইন (Chain)</string>
+    <string name="silco_pref_chain_enabled_summary">বন্ধ: প্রতিটি কনফিগ একা সংযোগ করে। সংরক্ষিত চেইন পছন্দ থাকে।</string>
+    <string name="silco_pref_chain_max_hops">সর্বোচ্চ চেইন হপ</string>
+    <string name="silco_pref_emergency_health_enabled">জরুরি স্বাস্থ্য পরীক্ষা</string>
+    <string name="silco_pref_emergency_health_summary">শেষ হওয়া জরুরি সাবস্ক্রিপশন পর্যায়ক্রমে সরিয়ে নতুন যোগ করে। ম্যানুয়াল আপডেট সবসময় কাজ করে।</string>
+    <string name="silco_pref_emergency_health_interval">জরুরি পরীক্ষার ব্যবধান</string>
+    <string name="silco_pref_emergency_health_interval_value">%1$d ঘণ্টা</string>
+    <string name="silco_pref_sub_import_parallelism">একসাথে আমদানি করা সাবস্ক্রিপশন</string>
 </resources>

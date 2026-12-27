@@ -208,7 +208,7 @@ fun SubSettingScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    if (subCache.subscription.url.isNotEmpty()) {
+                                    if (subCache.subscription.url.isNotEmpty() || isEmergencySub) {
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
                                             text = if (isEmergencySub) stringResource(R.string.silco_locked)
@@ -226,7 +226,7 @@ fun SubSettingScreen(
                                     modifier = Modifier.padding(start = 8.dp)
                                 ) {
                                     Row {
-                                        if (subCache.subscription.url.isNotEmpty()) {
+                                        if (subCache.subscription.url.isNotEmpty() || isEmergencySub) {
                                             IconButton(onClick = { onSubUpdate(subCache.guid) }) {
                                                 Icon(
                                                     painter = painterResource(R.drawable.ic_refresh_24dp),
@@ -265,7 +265,7 @@ fun SubSettingScreen(
                                             )
                                         }
                                     }
-                                    if (subCache.subscription.url.isNotEmpty()) {
+                                    if (subCache.subscription.url.isNotEmpty() || isEmergencySub) {
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Switch(
                                             checked = subCache.subscription.enabled,

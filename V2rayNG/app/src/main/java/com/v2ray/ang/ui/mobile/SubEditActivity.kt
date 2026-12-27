@@ -191,6 +191,15 @@ fun SubEditScreen(
                 .padding(vertical = 8.dp)
                 .padding(bottom = 36.dp)
         ) {
+            if (MmkvManager.isEmergencySubscription(initial)) {
+                // Locked: no URL field value, no save (VM refuses too).
+                Text(
+                    text = stringResource(R.string.silco_emergency_locked),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
             FormTextField(
                 label = stringResource(R.string.sub_setting_remarks),
                 value = remarks,

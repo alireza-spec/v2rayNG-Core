@@ -39,6 +39,7 @@ import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.MmkvManager.rememberMmkvBool
 import com.v2ray.ang.handler.MmkvManager.rememberMmkvString
 import com.v2ray.ang.handler.SettingsChangeManager
+import com.v2ray.ang.handler.EmergencyHealthWorker
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.VeloceLogic
 import com.v2ray.ang.ui.mobile.compose.QRCodeDialog
@@ -100,6 +101,7 @@ fun SettingsScreen(
     var advancedSettingsExpanded by rememberSaveable { mutableStateOf(true) }
     var modeSettingsExpanded by rememberSaveable { mutableStateOf(true) }
     var smartSettingsExpanded by rememberSaveable { mutableStateOf(true) }
+    var chainSubsSettingsExpanded by rememberSaveable { mutableStateOf(false) }
 
     var localDns by rememberMmkvBool(AppConfig.PREF_LOCAL_DNS_ENABLED, false)
     var fakeDns by rememberMmkvBool(AppConfig.PREF_FAKE_DNS_ENABLED, false)
@@ -180,6 +182,12 @@ fun SettingsScreen(
     var autoSwitchFailures by rememberMmkvString(AppConfig.PREF_AUTO_SWITCH_FAILURES, "3")
     var autoSwitchMax by rememberMmkvString(AppConfig.PREF_AUTO_SWITCH_MAX, "5")
     var configHealthEnabled by rememberMmkvBool(AppConfig.PREF_CONFIG_HEALTH_ENABLED, true)
+    var chainEnabled by rememberMmkvBool(AppConfig.PREF_CHAIN_ENABLED, AppConfig.DEFAULT_CHAIN_ENABLED)
+    var chainMaxHops by rememberMmkvString(AppConfig.PREF_CHAIN_MAX_HOPS, AppConfig.DEFAULT_CHAIN_MAX_HOPS)
+    var emergencyHealthEnabled by rememberMmkvBool(AppConfig.PREF_EMERGENCY_HEALTH_ENABLED, AppConfig.DEFAULT_EMERGENCY_HEALTH_ENABLED)
+    var emergencyHealthInterval by rememberMmkvString(AppConfig.PREF_EMERGENCY_HEALTH_INTERVAL_HOURS, AppConfig.DEFAULT_EMERGENCY_HEALTH_INTERVAL_HOURS)
+    var subImportParallelism by rememberMmkvString(AppConfig.PREF_SUBSCRIPTION_IMPORT_PARALLELISM, AppConfig.DEFAULT_SUBSCRIPTION_IMPORT_PARALLELISM)
+    val settingsContext = LocalContext.current
     var realSpeedTestEnabled by rememberMmkvBool(AppConfig.PREF_REAL_SPEED_TEST_ENABLED, true)
 
     val isVpn = mode == VPN
@@ -798,6 +806,59 @@ fun SettingsScreen(
                     summary = stringResource(R.string.summary_pref_real_speed_test_enabled),
                     checked = realSpeedTestEnabled,
                     onCheckedChange = { realSpeedTestEnabled = it }
+                )
+            }
+
+            } }
+            item { Column {
+            CollapsiblePreferenceGroupHeader(
+                title = stringResource(R.string.silco_chain_subs_settings),
+                expanded = chainSubsSettingsExpanded,
+                onExpandedChange = { chainSubsSettingsExpanded = it }
+            )
+            if (chainSubsSettingsExpanded) {
+                SettingsSwitchItem(
+                    title = stringResource(R.string.silco_pref_chain_enabled),
+                    summary = stringResource(R.string.silco_pref_chain_enabled_summary),
+                    checked = chainEnabled,
+                    onCheckedChange = { chainEnabled = it }
+                )
+                SettingsListItem(
+                    title = stringResource(R.string.silco_pref_chain_max_hops),
+                    entries = listOf("1", "2", "3", "4"),
+                    values = listOf("1", "2", "3", "4"),
+                    selectedValue = chainMaxHops,
+                    enabled = chainEnabled,
+                    onSelected = { chainMaxHops = it }
+                )
+                SettingsSwitchItem(
+                    title = stringResource(R.string.silco_pref_emergency_health_enabled),
+                    summary = stringResource(R.string.silco_pref_emergency_health_summary),
+                    checked = emergencyHealthEnabled,
+                    onCheckedChange = {
+                        emergencyHealthEnabled = it
+                        EmergencyHealthWorker.schedule(settingsContext, replace = true)
+                    }
+                )
+                SettingsListItem(
+                    title = stringResource(R.string.silco_pref_emergency_health_interval),
+                    entries = listOf(6, 12, 24, 48).map {
+                        stringResource(R.string.silco_pref_emergency_health_interval_value, it)
+                    },
+                    values = listOf("6", "12", "24", "48"),
+                    selectedValue = emergencyHealthInterval,
+                    enabled = emergencyHealthEnabled,
+                    onSelected = {
+                        emergencyHealthInterval = it
+                        EmergencyHealthWorker.schedule(settingsContext, replace = true)
+                    }
+                )
+                SettingsListItem(
+                    title = stringResource(R.string.silco_pref_sub_import_parallelism),
+                    entries = listOf("1", "2", "4", "8"),
+                    values = listOf("1", "2", "4", "8"),
+                    selectedValue = subImportParallelism,
+                    onSelected = { subImportParallelism = it }
                 )
             }
 

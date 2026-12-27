@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -117,6 +119,14 @@ fun LogcatScreen(
     var showSearch by remember { mutableStateOf(false) }
     var followTail by remember { mutableStateOf(true) }
 
+    // Export/download logs as a .txt file at a user-picked location (SAF,
+    // no storage permission), beside copy and share.
+    val exportLogLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri != null) viewModel.exportLogcatToUri(uri)
+    }
+
     val listState = rememberLazyListState()
     // Stable: a fresh lambda per item recomposed every visible log
     // row whenever the screen recomposed (each new log line).
@@ -161,6 +171,12 @@ fun LogcatScreen(
                         Icon(
                             painterResource(R.drawable.ic_copy),
                             contentDescription = stringResource(R.string.acc_copy_log)
+                        )
+                    }
+                    IconButton(onClick = { exportLogLauncher.launch(viewModel.logFileName()) }) {
+                        Icon(
+                            painterResource(R.drawable.ic_cloud_download_24dp),
+                            contentDescription = stringResource(R.string.acc_export_log)
                         )
                     }
                     IconButton(onClick = { onShareLogcat() }) {

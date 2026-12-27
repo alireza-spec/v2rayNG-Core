@@ -94,6 +94,16 @@ data class ProfileItem(
     var proxyChainProfileList: List<String>? = null,
 
     var browserDialerMode: String? = null,
+
+    // Per-config Chain: this config dials through the chosen config
+    // (exit = this config). Null/blank = Alone. GUID primary,
+    // remarks fallback for subscription GUID churn.
+    var chainAfterGuid: String? = null,
+    var chainAfterRemarks: String? = null,
+    // SNI spoofing (TLS only): fake name on the wire, real name
+    // still verified. Null/blank = off.
+    var spoofSni: String? = null,
+    var spoofSniFragment: Boolean? = null,
 ) {
 
     companion object {

@@ -824,6 +824,7 @@
     <string name="silco_warp_fallback_note">নিচের অংশগুলো Aether না থাকলে ব্যবহৃত বিল্ট-ইন WireGuard/MASQUE ফলব্যাকও চালায়; MTU, অনুমোদিত IP, SNI, TLS প্রোফাইল ও mux শুধু ওই ফলব্যাকের জন্য।</string>
     <string name="silco_emergency_mother_failed">মাদার সাবস্ক্রিপশন আনা যায়নি; ইন্টারনেট দেখে আবার চেষ্টা করুন।</string>
     <string name="silco_emergency_ready">Emergency সার্ভার তৈরি: %2$d সাবস্ক্রিপশন থেকে %1$d কনফিগ</string>
+    <string name="silco_no_new_configs">নতুন কোনো কনফিগ নেই</string>
     <string name="silco_emergency_none">Emergency সাবস্ক্রিপশন থেকে কোনো কনফিগ আসেনি; ইন্টারনেট দেখে আবার চেষ্টা করুন।</string>
     <string name="silco_auto_fetching">সার্ভার আনা ও পিং টেস্ট হচ্ছে…</string>
     <string name="silco_emergency_fetching">Emergency সার্ভার আনা হচ্ছে…</string>

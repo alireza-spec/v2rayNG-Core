@@ -97,6 +97,17 @@ object PinnedManager {
         if (kept.size != current.size) save(kept)
     }
 
+    /** Pins of [guids] follow them into [groupId]. */
+    fun moveToGroup(guids: Collection<String>, groupId: String) {
+        if (guids.isEmpty()) return
+        val key = groupKey(groupId)
+        val current = stored()
+        if (current.none { it.guid in guids }) return
+        save(current.map {
+            if (it.guid in guids) it.copy(groupId = key) else it
+        })
+    }
+
     fun removeGroup(groupId: String) {
         val key = groupKey(groupId)
         val current = stored()

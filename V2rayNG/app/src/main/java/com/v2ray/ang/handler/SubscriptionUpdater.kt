@@ -160,11 +160,8 @@ object SubscriptionUpdater {
             request
         )
 
-        LogUtil.i(
-            AppConfig.TAG,
-            "SubscriptionUpdater: scheduled [${subItem.remarks}] interval=${intervalMinutes}min " +
-                    "initialDelay=${initialDelayMillis / 1000}s policy=$existingWorkPolicy"
-        )
+        // No per-sub scheduled log: sync() logs one summary line;
+        // per-sub lines flooded the log on every app start.
     }
 
     // -------------------------------------------------------------------------

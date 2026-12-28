@@ -113,7 +113,10 @@ object SettingsManager {
         val preserve: Set<String>
     ) {
         PSIPHON(
-            listOf("silco_psi_"),
+            // CDN Fronting lives on the Psiphon screen, so its
+            // reset covers it too (enable, clean IP, front host,
+            // scan results) — nothing on that screen stays behind.
+            listOf("silco_psi_", "silco_cdn_"),
             setOf(
                 "silco_psi_inproxy_personal_ids",
                 "silco_psi_share_personal_ids",
@@ -134,14 +137,14 @@ object SettingsManager {
         ),
         CDN(
             listOf("silco_cdn_"),
-            setOf("silco_cdn_host_results", "silco_cdn_ip_results")
+            emptySet()
         )
     }
 
     /**
      * Resets only [scope]'s settings to default. Identity
      * (WARP registration/license, Psiphon personal inproxy IDs),
-     * learned gateways/regions and CDN scan results are kept;
+     * learned gateways/regions are kept;
      * every other section, configs, subscriptions and Emergency
      * are untouched. Psiphon behaviour/code is not changed, only
      * its stored preferences return to default.

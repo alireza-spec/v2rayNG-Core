@@ -1,6 +1,13 @@
 package com.v2ray.ang.ui.mobile.compose
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -78,14 +85,25 @@ fun AppTopBar(
     Column {
         TopAppBar(
             title = {
-                if (isSearchActive) {
-                    SearchInputField(
-                        query = searchQuery,
-                        onQueryChange = onSearchQueryChange,
-                        placeholder = searchPlaceholder
-                    )
-                } else {
-                    Text(text = title)
+                // Smooth open/close: the search box expands in
+                // while the title fades out, and back again.
+                AnimatedContent(
+                    targetState = isSearchActive,
+                    transitionSpec = {
+                        (fadeIn(tween(220)) + expandHorizontally(tween(220))) togetherWith
+                            fadeOut(tween(120)) using SizeTransform(clip = false)
+                    },
+                    label = "topBarSearch"
+                ) { searching ->
+                    if (searching) {
+                        SearchInputField(
+                            query = searchQuery,
+                            onQueryChange = onSearchQueryChange,
+                            placeholder = searchPlaceholder
+                        )
+                    } else {
+                        Text(text = title)
+                    }
                 }
             },
             navigationIcon = {
@@ -95,7 +113,8 @@ fun AppTopBar(
                     IconButton(onClick = if (isSearchActive) onSearchClose else onBackClick) {
                         Icon(
                             painter = painterResource(R.drawable.ic_arrow_back_24dp),
-                            contentDescription = stringResource(R.string.acc_back)
+                            contentDescription = stringResource(R.string.acc_back),
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                 }
@@ -145,15 +164,28 @@ private fun SearchInputField(
                 )
             ),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            // Small X inside the end of the box: clears the query
+            // and restores the full list, search stays open.
+            trailingIcon = if (query.isNotEmpty()) {
+                {
+                    IconButton(
+                        onClick = { onQueryChange("") },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_close_24dp),
+                            contentDescription = stringResource(R.string.silco_clear_search),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            } else {
+                null
+            },
             modifier = Modifier
                 .weight(1f)
                 .focusRequester(focusRequester)
         )
-        if (query.isNotEmpty()) {
-            IconButton(onClick = { onQueryChange("") }) {
-                Icon(painterResource(android.R.drawable.ic_menu_close_clear_cancel), "Clear")
-            }
-        }
     }
 }
 

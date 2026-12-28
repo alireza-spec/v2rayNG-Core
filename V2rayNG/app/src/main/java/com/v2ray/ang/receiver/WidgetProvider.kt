@@ -50,7 +50,7 @@ class WidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         super.onUpdate(context, appWidgetManager, appWidgetIds)
-        val state = SilcoWidgetLogic.state(CoreServiceManager.isRunning(), connecting)
+        val state = SilcoWidgetLogic.state(CoreServiceManager.isRunning(), connecting || com.v2ray.ang.core.SilcoConnect.status.value.connecting)
         appWidgetIds.forEach { update(context, appWidgetManager, it, state) }
     }
 
@@ -88,7 +88,8 @@ class WidgetProvider : AppWidgetProvider() {
                 rv.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_bg_connecting)
                 rv.setInt(R.id.widget_dot, "setBackgroundResource", R.drawable.widget_dot_off)
                 rv.setTextViewText(R.id.widget_status, context.getString(R.string.silco_connecting))
-                rv.setTextViewText(R.id.widget_button, "")
+                rv.setTextViewText(R.id.widget_button, context.getString(R.string.silco_connecting))
+                rv.setTextColor(R.id.widget_button, 0xFFFFFFFF.toInt())
                 rv.setInt(R.id.widget_button, "setBackgroundResource", R.drawable.widget_btn_on)
             }
             SilcoWidgetState.OFF -> {
@@ -148,7 +149,7 @@ class WidgetProvider : AppWidgetProvider() {
         newOptions: android.os.Bundle
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-        val state = SilcoWidgetLogic.state(CoreServiceManager.isRunning(), connecting)
+        val state = SilcoWidgetLogic.state(CoreServiceManager.isRunning(), connecting || com.v2ray.ang.core.SilcoConnect.status.value.connecting)
         update(context, appWidgetManager, appWidgetId, state)
     }
 

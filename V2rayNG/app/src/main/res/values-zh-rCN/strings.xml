@@ -720,6 +720,10 @@
     <string name="silco_delete_selected">删除所选配置</string>
     <string name="silco_test_selected">测试所选的真实延迟</string>
     <string name="silco_pin_configs">置顶配置</string>
+    <string name="silco_move_to">移动到…</string>
+    <string name="silco_download_as_file">下载为文件</string>
+    <string name="silco_new_subscription">新建订阅</string>
+    <string name="silco_moved_count">已移动 %1$d 个配置</string>
     <string name="silco_unpin_configs">取消置顶配置</string>
     <string name="silco_pinned_count">已置顶 %1$d 个配置</string>
     <string name="silco_unpinned_count">已取消置顶 %1$d 个配置</string>

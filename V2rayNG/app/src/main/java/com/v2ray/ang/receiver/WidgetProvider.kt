@@ -101,7 +101,7 @@ class WidgetProvider : AppWidgetProvider() {
             }
         }
         // Spinner only exists on large/medium layouts; RemoteViews ignores unknown ids safely via reflection no-op? Guard by layout.
-        if (layout != R.layout.widget_silco_small) {
+        if (true) {
             rv.setViewVisibility(R.id.widget_spinner, if (state == SilcoWidgetState.CONNECTING) View.VISIBLE else View.GONE)
             rv.setTextViewText(R.id.widget_location, location)
             rv.setTextViewText(
@@ -134,17 +134,22 @@ class WidgetProvider : AppWidgetProvider() {
     }.getOrNull()
 
     private fun update(context: Context, manager: AppWidgetManager, id: Int, state: SilcoWidgetState) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            // Responsive sizes: 1x1/2x1 small, 4x1/2x2 medium, 4x2 large.
-            val map = mapOf(
-                SizeF(40f, 40f) to views(context, R.layout.widget_silco_small, state),
-                SizeF(140f, 40f) to views(context, R.layout.widget_silco_medium, state),
-                SizeF(140f, 110f) to views(context, R.layout.widget_silco_large, state),
-            )
-            manager.updateAppWidget(id, RemoteViews(map))
-        } else {
-            manager.updateAppWidget(id, views(context, R.layout.widget_silco_large, state))
-        }
+        // One fluid layout for every size: it stretches with the
+        // widget frame, so resizing always works and no size can
+        // fail to load. (The three-layout responsive map pinned
+        // the frame on some launchers.)
+        manager.updateAppWidget(id, views(context, R.layout.widget_silco_large, state))
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: android.os.Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        val state = SilcoWidgetLogic.state(CoreServiceManager.isRunning(), connecting)
+        update(context, appWidgetManager, appWidgetId, state)
     }
 
     private fun refresh(context: Context, state: SilcoWidgetState) {

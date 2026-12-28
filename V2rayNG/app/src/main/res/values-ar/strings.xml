@@ -730,6 +730,10 @@
     <string name="silco_delete_selected">حذف التكوينات المحددة</string>
     <string name="silco_test_selected">اختبار التأخير الحقيقي للمحدد</string>
     <string name="silco_pin_configs">تثبيت الإعدادات</string>
+    <string name="silco_move_to">نقل إلى…</string>
+    <string name="silco_download_as_file">تنزيل كملف</string>
+    <string name="silco_new_subscription">اشتراك جديد</string>
+    <string name="silco_moved_count">تم نقل %1$d إعداد</string>
     <string name="silco_unpin_configs">إلغاء تثبيت الإعدادات</string>
     <string name="silco_pinned_count">تم تثبيت %1$d إعداد</string>
     <string name="silco_unpinned_count">أُلغي تثبيت %1$d إعداد</string>

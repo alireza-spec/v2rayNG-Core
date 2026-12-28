@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -269,7 +270,17 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                     text = { Text(alone) },
                     onClick = { onPick(null); expanded = false }
                 )
-                LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                val chainListState = rememberLazyListState()
+                // Stay pinned to the top while live sorting runs:
+                // connected/green configs climb into view, the
+                // list never sits mid-way showing only reds.
+                LaunchedEffect(sorted.firstOrNull()?.second?.guid) {
+                    chainListState.scrollToItem(0)
+                }
+                LazyColumn(
+                    state = chainListState,
+                    modifier = Modifier.heightIn(max = 420.dp)
+                ) {
                     items(sorted, key = { it.second.guid }) { (label, entry) ->
                         val ping = pings[entry.guid]
                         DropdownMenuItem(

@@ -1298,6 +1298,10 @@
     <string name="silco_delete_selected">Delete Selected Configs</string>
     <string name="silco_test_selected">Test Real Delay of Selected</string>
     <string name="silco_pin_configs">Pin Config(s)</string>
+    <string name="silco_move_to">Move to…</string>
+    <string name="silco_download_as_file">Download as File</string>
+    <string name="silco_new_subscription">New Subscription</string>
+    <string name="silco_moved_count">%1$d config(s) moved</string>
     <string name="silco_unpin_configs">Unpin Config(s)</string>
     <string name="silco_pinned_count">%1$d config(s) pinned</string>
     <string name="silco_unpinned_count">%1$d config(s) unpinned</string>

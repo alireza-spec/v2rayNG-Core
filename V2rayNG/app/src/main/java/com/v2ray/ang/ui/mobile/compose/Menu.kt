@@ -18,3 +18,17 @@ fun <T> AppDropdownMenuItems(
         )
     }
 }
+
+@Composable
+fun <T> AppDropdownMenuItems(
+    items: List<T>,
+    label: @Composable (T) -> String,
+    onSelected: (T) -> Unit
+) {
+    items.forEach { item ->
+        DropdownMenuItem(
+            text = { Text(label(item)) },
+            onClick = { onSelected(item) }
+        )
+    }
+}

@@ -3,7 +3,11 @@ package com.v2ray.ang.core
 import com.v2ray.ang.dto.entities.ProfileEntry
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
+import com.google.gson.Gson
+import com.v2ray.ang.dto.V2rayConfig
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class SilcoChainTest {
@@ -62,5 +66,15 @@ class SilcoChainTest {
             SilcoChain.resolve(a, maxDepth = 1) { g, _ -> all[g] }.map { it.guid })
         assertEquals(listOf("a", "b", "c"),
             SilcoChain.resolve(a, maxDepth = 99) { g, _ -> all[g] }.map { it.guid })
+    }
+
+    @Test fun wireguardChainUsesDialerProxyNotProxySettings() {
+        val wg = V2rayConfig.OutboundBean(tag = "proxy", protocol = "wireguard")
+        wg.proxySettings = V2rayConfig.OutboundBean.ProxySettingsBean(tag = "hop", transportLayer = true)
+        wg.proxySettings = null
+        wg.ensureSockopt().dialerProxy = "hop"
+        val json = Gson().toJson(wg)
+        assertTrue(json.contains("\"dialerProxy\":\"hop\""))
+        assertFalse(json.contains("proxySettings"))
     }
 }

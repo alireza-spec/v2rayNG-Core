@@ -95,4 +95,33 @@ class WireguardFmtTest {
         assertEquals(original.reserved, reparsed.reserved)
         assertEquals(original.remarks, reparsed.remarks)
     }
+
+    @Test
+    fun confFileRoundTrip() {
+        val original = ProfileItem.create(EConfigType.WIREGUARD).apply {
+            server = "wg.example.com"
+            serverPort = "51820"
+            secretKey = "test-secret-key"
+            publicKey = "test-public-key"
+            preSharedKey = "test-preshared-key"
+            localAddress = "10.0.0.5/32"
+            remoteDNS = "1.1.1.1"
+            mtu = 1420
+            remarks = "Wireguard Conf"
+        }
+        val conf = WireguardFmt.toConfFile(original)
+        assertNotNull(conf)
+        val reparsed = WireguardFmt.parseWireguardConfFile(conf!!)
+        assertEquals(original.server, reparsed.server)
+        assertEquals(original.serverPort, reparsed.serverPort)
+        assertEquals(original.secretKey, reparsed.secretKey)
+        assertEquals(original.publicKey, reparsed.publicKey)
+        assertEquals(original.preSharedKey, reparsed.preSharedKey)
+        assertEquals(original.localAddress, reparsed.localAddress)
+        assertEquals(original.remoteDNS, reparsed.remoteDNS)
+        assertEquals(original.mtu, reparsed.mtu)
+        // Missing required field: no broken file.
+        original.secretKey = ""
+        assertEquals(null, WireguardFmt.toConfFile(original))
+    }
 }

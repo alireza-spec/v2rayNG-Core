@@ -726,6 +726,10 @@
     <string name="silco_delete_selected">Удалить выбранные конфиги</string>
     <string name="silco_test_selected">Проверить реальную задержку выбранных</string>
     <string name="silco_pin_configs">Закрепить конфигурации</string>
+    <string name="silco_move_to">Переместить в…</string>
+    <string name="silco_download_as_file">Скачать как файл</string>
+    <string name="silco_new_subscription">Новая подписка</string>
+    <string name="silco_moved_count">Перемещено конфигураций: %1$d</string>
     <string name="silco_unpin_configs">Открепить конфигурации</string>
     <string name="silco_pinned_count">Закреплено конфигураций: %1$d</string>
     <string name="silco_unpinned_count">Откреплено конфигураций: %1$d</string>

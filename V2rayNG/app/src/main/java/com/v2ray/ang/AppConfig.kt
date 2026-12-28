@@ -113,7 +113,7 @@ object AppConfig {
     const val PREF_CHAIN_MAX_HOPS = "pref_chain_max_hops"
     const val DEFAULT_CHAIN_MAX_HOPS = "4"
     const val PREF_EMERGENCY_HEALTH_ENABLED = "pref_emergency_health_enabled"
-    const val DEFAULT_EMERGENCY_HEALTH_ENABLED = true
+    const val DEFAULT_EMERGENCY_HEALTH_ENABLED = false
     const val PREF_EMERGENCY_HEALTH_INTERVAL_HOURS = "pref_emergency_health_interval_hours"
     const val DEFAULT_EMERGENCY_HEALTH_INTERVAL_HOURS = "24"
     const val PREF_SUBSCRIPTION_IMPORT_PARALLELISM = "pref_subscription_import_parallelism"
@@ -121,6 +121,10 @@ object AppConfig {
 
     /** Cache keys. */
     const val CACHE_SUBSCRIPTION_ID = "cache_subscription_id"
+
+    /** Highest silcong:// default sub number ever imported
+     *  ("SilcoNG ¹", "SilcoNG ²", ...); never reused. */
+    const val CACHE_SILCO_SUB_LINK_COUNTER = "silco_sublink_counter"
 
     /** Protocol identifiers. */
     const val PROTOCOL_FREEDOM = "freedom"

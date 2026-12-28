@@ -824,6 +824,7 @@
     <string name="silco_warp_fallback_note">بخش‌یا پایین جایگزین داخلی WireGuard/MASQUE رو هم راه ای‌ندازن که وقتی Aether نی استفاده ای‌وه؛ MTU، IPیا مجاز، SNI، پروفایل TLS و mux فقط سی همو جایگزینن.</string>
     <string name="silco_emergency_mother_failed">اشتراک مادر رو نشد بیاریم؛ اینترنتت رو چک کن و دوباره امتحان کن.</string>
     <string name="silco_emergency_ready">سرور‌یا Emergency آماده‌ان: %1$d کانفیگ زِ %2$d اشتراک</string>
+    <string name="silco_no_new_configs">کانفیگ تازه‌ای نی</string>
     <string name="silco_emergency_none">هیچ کانفیگی زِ اشتراک Emergency نیومد؛ اینترنتت رو چک کن و دوباره امتحان کن.</string>
     <string name="silco_auto_fetching">در حال آوردن سرور‌یا و تست پینگ…</string>
     <string name="silco_emergency_fetching">در حال آوردن سرور‌یا Emergency…</string>

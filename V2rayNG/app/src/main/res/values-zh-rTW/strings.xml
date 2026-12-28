@@ -822,6 +822,7 @@
     <string name="silco_warp_fallback_note">以下設定項目也會控制內建的 WireGuard/MASQUE 備援方案，該方案在 Aether 不可用時使用；MTU、允許的 IP、SNI、TLS 設定檔和複用僅適用於該備援方案。</string>
     <string name="silco_emergency_mother_failed">無法取得主訂閱；請檢查網路連線後重試。</string>
     <string name="silco_emergency_ready">Emergency 伺服器已就緒：%1$d 個設定檔，來自 %2$d 個訂閱</string>
+    <string name="silco_no_new_configs">沒有新設定檔</string>
     <string name="silco_emergency_none">Emergency 訂閱未回傳任何設定檔；請檢查網路連線後重試。</string>
     <string name="silco_auto_fetching">正在取得伺服器並測試延遲…</string>
     <string name="silco_emergency_fetching">正在取得 Emergency 伺服器…</string>

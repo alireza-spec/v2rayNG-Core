@@ -3286,7 +3286,10 @@ object SilcoConnect {
             LogUtil.w(AppConfig.TAG, "SilcoConnect: Emergency deleted mid-sync, aborting")
             return str(context, R.string.silco_emergency_none)
         }
-        if (skippedDead > 0) {
+        // Never prune when nothing healthy was fetched: if every
+        // sub reports dead at once (provider incident / header
+        // change), existing configs stay until replacements land.
+        if (skippedDead > 0 && fetched.isNotEmpty()) {
             LogUtil.i(AppConfig.TAG,
                 "SilcoConnect: Emergency skipped $skippedDead exhausted/expired subscriptions")
             // Prune only configs carrying a dead sub's bracket number;
@@ -3301,7 +3304,9 @@ object SilcoConnect {
                     "SilcoConnect: Emergency pruned ${deadGuids.size} configs of dead subscriptions")
             }
         }
-        run {
+        // Never prune on an empty fetch: host down must not
+        // delete existing Emergency configs.
+        if (fetched.isNotEmpty()) run {
             val presentBefore = emergencyPresentNumbers(
                 MmkvManager.decodeServerList(guid).map {
                     MmkvManager.decodeServerConfig(it)?.remarks.orEmpty()
@@ -3346,7 +3351,7 @@ object SilcoConnect {
                 "SilcoConnect: Emergency all ${fetched.size} subs already present, " +
                     "$existingCount configs kept, nothing added")
             DataChangeBus.notify(DataChangeBus.Reason.SERVERS)
-            return str(context, R.string.silco_emergency_ready, existingCount, links.size)
+            return str(context, R.string.silco_no_new_configs)
         }
         LogUtil.i(AppConfig.TAG,
             "SilcoConnect: Emergency present $presentNumbers, adding missing $missingNumbers")
@@ -3364,10 +3369,19 @@ object SilcoConnect {
             MmkvManager.encodeSettings("silco_emergency_source_hash", sourceHash)
         }
         if (first) {
-            // Mother had no links and no direct configs: plain sub update.
-            val cache = MmkvManager.decodeSubscriptions().firstOrNull { it.guid == guid }
-            if (cache != null) AngConfigManager.updateConfigViaSub(cache)
-            total = MmkvManager.decodeServerList(guid).size
+            // Nothing fetched (host down / all subs unreachable):
+            // existing configs are NEVER deleted by an update tap.
+            // A plain sub update here replaced the whole group
+            // with the empty result and wiped every config.
+            val kept = MmkvManager.decodeServerList(guid).size
+            LogUtil.w(AppConfig.TAG,
+                "SilcoConnect: Emergency fetch empty, kept $kept existing configs")
+            DataChangeBus.notify(DataChangeBus.Reason.SERVERS)
+            return if (kept > 0) {
+                str(context, R.string.silco_no_new_configs)
+            } else {
+                str(context, R.string.silco_emergency_none)
+            }
         }
         val count = MmkvManager.decodeServerList(guid).size
         LogUtil.i(

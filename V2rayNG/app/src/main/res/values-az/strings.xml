@@ -726,6 +726,7 @@
     <string name="silco_pin_configs">Konfiqurasiyaları sancaqla</string>
     <string name="silco_move_to">Köçür…</string>
     <string name="silco_download_as_file">Fayl kimi yüklə</string>
+    <string name="silco_connection_test_timeout">test vaxtı bitdi — yenidən toxun</string>
     <string name="silco_new_subscription">Yeni abunəlik</string>
     <string name="silco_moved_count">%1$d konfiqurasiya köçürüldü</string>
     <string name="silco_unpin_configs">Sancağı götür</string>

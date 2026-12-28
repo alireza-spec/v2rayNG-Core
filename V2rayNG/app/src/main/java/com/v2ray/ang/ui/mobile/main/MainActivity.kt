@@ -138,6 +138,15 @@ open class MainActivity : HelperBaseComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Connected config is where the user lands on return:
+        // jump straight to its tab and row, no hunting for it.
+        if (mainViewModel.uiState.value.isRunning) {
+            mainViewModel.triggerLocateSelectedServer()
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

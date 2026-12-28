@@ -6,91 +6,189 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Build
+import android.util.SizeF
+import android.view.View
 import android.widget.RemoteViews
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.CoreServiceManager
 import com.v2ray.ang.core.LauncherManager
+import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.ui.mobile.compose.extractFlag
+import com.v2ray.ang.ui.mobile.compose.flagSpriteIndex
+
+enum class SilcoWidgetState { OFF, CONNECTING, ON }
+
+/** Pure widget logic, unit-tested. */
+object SilcoWidgetLogic {
+    private val noise = setOf(
+        "tls", "reality", "ws", "grpc", "xhttp", "tcp", "udp", "vless", "vmess",
+        "trojan", "shadowsocks", "ss", "wireguard", "hysteria2", "hy2", "⚡"
+    )
+
+    /** Location only: flag removed, protocol words (TLS…) stripped. */
+    fun location(remarks: String?): Pair<String?, String> {
+        if (remarks.isNullOrBlank()) return null to ""
+        val (code, cleaned) = extractFlag(remarks)
+        val words = cleaned.split(Regex("\\s+")).filter {
+            it.isNotBlank() && it.lowercase().trim('·', '-', '|', '(', ')') !in noise
+        }
+        return code to words.joinToString(" ").trim('·', '-', '|', ' ')
+    }
+
+    fun state(running: Boolean, connecting: Boolean): SilcoWidgetState = when {
+        running -> SilcoWidgetState.ON
+        connecting -> SilcoWidgetState.CONNECTING
+        else -> SilcoWidgetState.OFF
+    }
+}
 
 class WidgetProvider : AppWidgetProvider() {
-    /**
-     * This method is called every time the widget is updated.
-     * It updates the widget background based on the V2Ray service running state.
-     *
-     * @param context The Context in which the receiver is running.
-     * @param appWidgetManager The AppWidgetManager instance.
-     * @param appWidgetIds The appWidgetIds for which an update is needed.
-     */
+
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         super.onUpdate(context, appWidgetManager, appWidgetIds)
-        updateWidgetBackground(context, appWidgetManager, appWidgetIds, CoreServiceManager.isRunning())
+        val state = SilcoWidgetLogic.state(CoreServiceManager.isRunning(), connecting)
+        appWidgetIds.forEach { update(context, appWidgetManager, it, state) }
     }
 
-    /**
-     * Updates the widget background based on whether the V2Ray service is running.
-     *
-     * @param context The Context in which the receiver is running.
-     * @param appWidgetManager The AppWidgetManager instance.
-     * @param appWidgetIds The appWidgetIds for which an update is needed.
-     * @param isRunning Boolean indicating if the V2Ray service is running.
-     */
-    private fun updateWidgetBackground(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray, isRunning: Boolean) {
-        val remoteViews = RemoteViews(context.packageName, R.layout.widget_switch)
-        val intent = Intent(context, WidgetProvider::class.java)
-        intent.action = AppConfig.BROADCAST_ACTION_WIDGET_CLICK
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            R.id.layout_switch,
-            intent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    private fun views(context: Context, layout: Int, state: SilcoWidgetState): RemoteViews {
+        val rv = RemoteViews(context.packageName, layout)
+        // Card click opens the app; button toggles connect/disconnect.
+        val open = context.packageManager.getLaunchIntentForPackage(context.packageName)
+        if (open != null) {
+            rv.setOnClickPendingIntent(
+                R.id.widget_root,
+                PendingIntent.getActivity(context, 1, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            )
+        }
+        val toggle = Intent(context, WidgetProvider::class.java).apply {
+            action = AppConfig.BROADCAST_ACTION_WIDGET_CLICK
+        }
+        rv.setOnClickPendingIntent(
+            R.id.widget_button,
+            PendingIntent.getBroadcast(context, 2, toggle, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         )
-        remoteViews.setOnClickPendingIntent(R.id.layout_switch, pendingIntent)
-        if (isRunning) {
-            remoteViews.setInt(R.id.image_switch, "setImageResource", R.drawable.ic_stop_24dp)
-            remoteViews.setInt(R.id.layout_background, "setBackgroundResource", R.drawable.ic_rounded_corner_active)
-        } else {
-            remoteViews.setInt(R.id.image_switch, "setImageResource", R.drawable.ic_play_24dp)
-            remoteViews.setInt(R.id.layout_background, "setBackgroundResource", R.drawable.ic_rounded_corner_inactive)
+        val guid = MmkvManager.getSelectServer()
+        val profile = guid?.let { MmkvManager.decodeServerConfig(it) }
+        val (code, location) = SilcoWidgetLogic.location(profile?.remarks)
+        val ping = guid?.let { MmkvManager.decodeServerAffiliationInfo(it)?.testDelayMillis } ?: 0L
+        when (state) {
+            SilcoWidgetState.ON -> {
+                rv.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_bg_on)
+                rv.setInt(R.id.widget_dot, "setBackgroundResource", R.drawable.widget_dot_on)
+                rv.setTextViewText(R.id.widget_status, context.getString(R.string.connection_connected_tv))
+                rv.setTextViewText(R.id.widget_button, context.getString(R.string.silco_disconnect))
+                rv.setInt(R.id.widget_button, "setBackgroundResource", R.drawable.widget_btn_on)
+                rv.setTextColor(R.id.widget_button, 0xFFFFFFFF.toInt())
+            }
+            SilcoWidgetState.CONNECTING -> {
+                rv.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_bg_connecting)
+                rv.setInt(R.id.widget_dot, "setBackgroundResource", R.drawable.widget_dot_off)
+                rv.setTextViewText(R.id.widget_status, context.getString(R.string.silco_connecting))
+                rv.setTextViewText(R.id.widget_button, "")
+                rv.setInt(R.id.widget_button, "setBackgroundResource", R.drawable.widget_btn_on)
+            }
+            SilcoWidgetState.OFF -> {
+                rv.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_bg_off)
+                rv.setInt(R.id.widget_dot, "setBackgroundResource", R.drawable.widget_dot_off)
+                rv.setTextViewText(R.id.widget_status, context.getString(R.string.connection_not_connected))
+                rv.setTextViewText(R.id.widget_button, context.getString(R.string.silco_auto_connect))
+                rv.setInt(R.id.widget_button, "setBackgroundResource", R.drawable.widget_btn_off)
+                rv.setTextColor(R.id.widget_button, 0xFF111111.toInt())
+            }
         }
+        // Spinner only exists on large/medium layouts; RemoteViews ignores unknown ids safely via reflection no-op? Guard by layout.
+        if (layout != R.layout.widget_silco_small) {
+            rv.setViewVisibility(R.id.widget_spinner, if (state == SilcoWidgetState.CONNECTING) View.VISIBLE else View.GONE)
+            rv.setTextViewText(R.id.widget_location, location)
+            rv.setTextViewText(
+                R.id.widget_ping,
+                if (ping > 0) context.getString(R.string.silco_tool_ms, ping.toInt()) else ""
+            )
+            val flag = code?.let { flagBitmap(context, it) }
+            if (flag != null) {
+                rv.setImageViewBitmap(R.id.widget_flag, flag)
+                rv.setViewVisibility(R.id.widget_flag, View.VISIBLE)
+            } else {
+                rv.setViewVisibility(R.id.widget_flag, View.GONE)
+            }
+        }
+        return rv
+    }
 
-        for (appWidgetId in appWidgetIds) {
-            appWidgetManager.updateAppWidget(appWidgetId, remoteViews)
+    private fun flagBitmap(context: Context, code: String): Bitmap? = runCatching {
+        val entry = flagSpriteIndex[code.lowercase()] ?: return null
+        val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+        val sprite = context.assets.open("flags_sprite.png").use {
+            BitmapFactory.decodeStream(it, null, opts)
+        } ?: return null
+        val cell = sprite.width / 16
+        val fh = (cell / entry.second).toInt().coerceIn(1, cell)
+        Bitmap.createBitmap(
+            sprite, (entry.first % 16) * cell,
+            (entry.first / 16) * cell + (cell - fh) / 2, cell, fh
+        )
+    }.getOrNull()
+
+    private fun update(context: Context, manager: AppWidgetManager, id: Int, state: SilcoWidgetState) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // Responsive sizes: 1x1/2x1 small, 4x1/2x2 medium, 4x2 large.
+            val map = mapOf(
+                SizeF(40f, 40f) to views(context, R.layout.widget_silco_small, state),
+                SizeF(140f, 40f) to views(context, R.layout.widget_silco_medium, state),
+                SizeF(140f, 110f) to views(context, R.layout.widget_silco_large, state),
+            )
+            manager.updateAppWidget(id, RemoteViews(map))
+        } else {
+            manager.updateAppWidget(id, views(context, R.layout.widget_silco_large, state))
         }
     }
 
-    /**
-     * This method is called when the BroadcastReceiver is receiving an Intent broadcast.
-     * It handles widget click actions and updates the widget background based on the V2Ray service state.
-     *
-     * @param context The Context in which the receiver is running.
-     * @param intent The Intent being received.
-     */
+    private fun refresh(context: Context, state: SilcoWidgetState) {
+        val manager = AppWidgetManager.getInstance(context) ?: return
+        manager.getAppWidgetIds(ComponentName(context, WidgetProvider::class.java))
+            .forEach { update(context, manager, it, state) }
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (AppConfig.BROADCAST_ACTION_WIDGET_CLICK == intent.action) {
-            if (CoreServiceManager.isRunning()) {
-                LauncherManager.stopService(context)
-            } else {
-                LauncherManager.startServiceFromToggle(context)
+        when (intent.action) {
+            AppConfig.BROADCAST_ACTION_WIDGET_CLICK -> {
+                if (CoreServiceManager.isRunning()) {
+                    connecting = false
+                    LauncherManager.stopService(context)
+                    refresh(context, SilcoWidgetState.OFF)
+                } else {
+                    connecting = true
+                    refresh(context, SilcoWidgetState.CONNECTING)
+                    LauncherManager.startServiceFromToggle(context)
+                }
             }
-        } else if (AppConfig.BROADCAST_ACTION_ACTIVITY == intent.action) {
-            AppWidgetManager.getInstance(context)?.let { manager ->
+            AppConfig.BROADCAST_ACTION_ACTIVITY -> {
                 when (intent.getIntExtra("key", 0)) {
-                    AppConfig.MSG_STATE_RUNNING, AppConfig.MSG_STATE_START_SUCCESS -> {
-                        updateWidgetBackground(
-                            context, manager, manager.getAppWidgetIds(ComponentName(context, WidgetProvider::class.java)),
-                            true
-                        )
+                    AppConfig.MSG_STATE_START -> {
+                        connecting = true
+                        refresh(context, SilcoWidgetState.CONNECTING)
                     }
-
-                    AppConfig.MSG_STATE_NOT_RUNNING, AppConfig.MSG_STATE_START_FAILURE, AppConfig.MSG_STATE_STOP_SUCCESS -> {
-                        updateWidgetBackground(
-                            context, manager, manager.getAppWidgetIds(ComponentName(context, WidgetProvider::class.java)),
-                            false
-                        )
+                    AppConfig.MSG_STATE_RUNNING, AppConfig.MSG_STATE_START_SUCCESS -> {
+                        connecting = false
+                        refresh(context, SilcoWidgetState.ON)
+                    }
+                    AppConfig.MSG_STATE_NOT_RUNNING, AppConfig.MSG_STATE_START_FAILURE,
+                    AppConfig.MSG_STATE_STOP_SUCCESS -> {
+                        connecting = false
+                        refresh(context, SilcoWidgetState.OFF)
                     }
                 }
             }
         }
+    }
+
+    companion object {
+        @Volatile
+        private var connecting = false
     }
 }

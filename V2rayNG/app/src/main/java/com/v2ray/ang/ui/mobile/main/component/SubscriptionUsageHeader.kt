@@ -715,7 +715,7 @@ private fun SubscriptionInfoDialog(
                                                     row.testDelayMillis.toString(), fa,
                                                 )
                                             )
-                                            append(" ms")
+                                            append(if (fa) " میلی‌ثانیه" else " ms")
                                         }
                                     },
                                     maxLines = 1,

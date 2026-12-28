@@ -6,6 +6,22 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -168,17 +184,124 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                 state.chainAfterGuid.isBlank() && it.second.profile.remarks == state.chainAfterRemarks
             }?.first
             ?: alone
-        FormDropdownField(
-            label = stringResource(R.string.silco_chain),
-            value = selectedLabel,
-            options = listOf(alone) + options.map { it.first },
-            onValueChange = { picked ->
-                val entry = options.firstOrNull { it.first == picked }?.second
+        ChainDropdownField(
+            alone = alone,
+            selectedLabel = selectedLabel,
+            options = options,
+            onPick = { entry ->
                 state.chainAfterGuid = entry?.guid.orEmpty()
                 state.chainAfterRemarks = entry?.profile?.remarks.orEmpty()
-            },
-            supportingText = stringResource(R.string.silco_chain_summary)
+            }
         )
+    }
+
+    /**
+     * Chain picker with live ping: opening the list tests every
+     * candidate in place, ping shows at the row end (green fast,
+     * amber slow, red dead), and rows re-sort live as results
+     * land — best ping climbs to the top immediately, dead sink
+     * to the bottom, untested stay in between.
+     */
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun ChainDropdownField(
+        alone: String,
+        selectedLabel: String,
+        options: List<Pair<String, ProfileEntry>>,
+        onPick: (ProfileEntry?) -> Unit
+    ) {
+        var expanded by rememberSaveable { mutableStateOf(false) }
+        val pings = remember { mutableStateMapOf<String, Long>() }
+        val context = LocalContext.current
+        LaunchedEffect(expanded) {
+            if (!expanded || options.isEmpty()) return@LaunchedEffect
+            val worker = com.v2ray.ang.service.RealPingWorkerService(
+                context.applicationContext,
+                options.map { it.second.guid }
+            ) { event ->
+                if (event is com.v2ray.ang.dto.RealPingEvent.Result) {
+                    pings[event.guid] = event.delayMillis
+                }
+            }
+            worker.start()
+            try {
+                kotlinx.coroutines.awaitCancellation()
+            } finally {
+                worker.cancel()
+            }
+        }
+        val sorted = remember(options, pings.toMap()) {
+            options.sortedWith(
+                compareBy<Pair<String, ProfileEntry>> { (_, entry) ->
+                    when (val ping = pings[entry.guid]) {
+                        null -> 1
+                        else -> if (ping > 0) 0 else 2
+                    }
+                }.thenBy { (_, entry) -> pings[entry.guid] ?: Long.MAX_VALUE }
+            )
+        }
+        ExposedDropdownMenuBox(
+            expanded = expanded,
+            onExpandedChange = { expanded = it },
+            modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+        ) {
+            OutlinedTextField(
+                value = selectedLabel,
+                onValueChange = {},
+                readOnly = true,
+                label = { Text(stringResource(R.string.silco_chain)) },
+                supportingText = {
+                    Text(stringResource(R.string.silco_chain_summary))
+                },
+                trailingIcon = {
+                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
+                },
+                modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                    .fillMaxWidth()
+            )
+            ExposedDropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false }
+            ) {
+                DropdownMenuItem(
+                    text = { Text(alone) },
+                    onClick = { onPick(null); expanded = false }
+                )
+                LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                    items(sorted, key = { it.second.guid }) { (label, entry) ->
+                        val ping = pings[entry.guid]
+                        DropdownMenuItem(
+                            modifier = Modifier.animateItem(placementSpec = androidx.compose.animation.core.tween(220)),
+                            text = {
+                                Row(modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        label,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1
+                                    )
+                                    Spacer(Modifier.padding(horizontal = 6.dp))
+                                    Text(
+                                        when {
+                                            ping == null -> "…"
+                                            ping > 0 -> "$ping ms"
+                                            else -> "-1 ms"
+                                        },
+                                        color = when {
+                                            ping == null -> Color.Gray
+                                            ping in 1..399 -> Color(0xFF2ECC71)
+                                            ping in 400..999 -> Color(0xFFF5A623)
+                                            else -> Color(0xFFE91E63)
+                                        }
+                                    )
+                                }
+                            },
+                            onClick = { onPick(entry); expanded = false }
+                        )
+                    }
+                }
+            }
+        }
     }
 
     @Composable

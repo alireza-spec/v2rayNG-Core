@@ -156,7 +156,7 @@ class RealPingWorkerService(
         // grace. Real ping also pays TLS/WS handshake + generate_204.
         const val TCP_CONNECT_TIMEOUT_MS = 3_000
         const val TCPING_TIMEOUT_MS = 7_000L
-        const val REAL_PING_TIMEOUT_MS = 20_000L
+        const val REAL_PING_TIMEOUT_MS = 45_000L
     }
 
     private suspend fun startRealPing(guid: String): Long {
@@ -202,12 +202,25 @@ class RealPingWorkerService(
             }
           }
         }
-        return if (chainedWireGuard) {
-            RealPingExecutionLimiter.runChainedWireGuard {
-                val first = measure()
-                // One retry: a single dropped handshake packet
-                // must not mark a healthy chained config dead.
-                if (first > 0) first else measure()
+        return if (config.configType == EConfigType.WIREGUARD) {
+            // WireGuard handshakes are UDP and easily dropped on
+            // filtered links: a healthy config that connects must
+            // also ping. Retry up to three times, chained ones
+            // serialized, and report the real measured delay even
+            // when it is several seconds.
+            val attempts: suspend () -> Long = {
+                var result = measure()
+                var tries = 1
+                while (result <= 0 && tries < 3) {
+                    result = measure()
+                    tries++
+                }
+                result
+            }
+            if (chainedWireGuard) {
+                RealPingExecutionLimiter.runChainedWireGuard { attempts() }
+            } else {
+                attempts()
             }
         } else {
             measure()

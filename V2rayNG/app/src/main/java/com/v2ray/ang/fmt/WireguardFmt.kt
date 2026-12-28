@@ -134,4 +134,50 @@ object WireguardFmt : FmtBase() {
 
         return toUri(config, config.secretKey, dicQuery)
     }
+
+    /**
+     * Converts a WireGuard profile back to a standard .conf file
+     * (Share -> Download as File), whether it was imported from a
+     * file or typed in by hand. Null when a required field is
+     * missing, so a broken file is never written.
+     */
+    fun toConfFile(config: ProfileItem): String? {
+        val privateKey = config.secretKey?.trim().orEmpty()
+        val publicKey = config.publicKey?.trim().orEmpty()
+        val address = config.localAddress?.trim().orEmpty()
+        val server = config.server?.trim().orEmpty()
+        val port = config.serverPort?.trim()?.toIntOrNull() ?: return null
+        if (privateKey.isEmpty() || publicKey.isEmpty() ||
+            address.isEmpty() || server.isEmpty() || port !in 1..65535
+        ) return null
+        val endpoint = if (server.contains(':') && !server.startsWith("[")) {
+            "[$server]:$port"
+        } else {
+            "$server:$port"
+        }
+        return buildString {
+            appendLine("[Interface]")
+            appendLine("PrivateKey = $privateKey")
+            appendLine("Address = $address")
+            config.remoteDNS?.trim()?.takeIf { it.isNotEmpty() }
+                ?.let { appendLine("DNS = $it") }
+            config.mtu?.takeIf { it > 0 }
+                ?.let { appendLine("MTU = $it") }
+            appendLine()
+            appendLine("[Peer]")
+            appendLine("PublicKey = $publicKey")
+            config.preSharedKey?.trim()?.takeIf { it.isNotEmpty() }
+                ?.let { appendLine("PresharedKey = $it") }
+            appendLine(
+                "AllowedIPs = " + (config.allowedIPs?.trim()
+                    ?.takeIf { it.isNotEmpty() } ?: "0.0.0.0/0, ::/0")
+            )
+            appendLine("Endpoint = $endpoint")
+            config.keepAlive?.takeIf { it > 0 }
+                ?.let { appendLine("PersistentKeepalive = $it") }
+            config.reserved?.trim()
+                ?.takeIf { it.isNotEmpty() && it != "0,0,0" }
+                ?.let { appendLine("Reserved = $it") }
+        }
+    }
 }

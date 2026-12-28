@@ -353,17 +353,10 @@ object CoreConfigManager {
             outbound.tag = chainTags[index]
         }
         for (i in 0 until chainOutbounds.size - 1) {
+            // Current Xray removed outbound proxySettings; every hop,
+            // WireGuard included, chains via streamSettings.sockopt.dialerProxy.
+            chainOutbounds[i].proxySettings = null
             chainOutbounds[i].ensureSockopt().dialerProxy = chainOutbounds[i + 1].tag
-            // WireGuard dials UDP itself and ignores stream sockopt;
-            // proxySettings chains it at the outbound layer so a clean-IP
-            // WireGuard exit really rides the first hop.
-            if (chainOutbounds[i].protocol.equals("wireguard", true)) {
-                chainOutbounds[i].proxySettings =
-                    V2rayConfig.OutboundBean.ProxySettingsBean(
-                        tag = chainOutbounds[i + 1].tag,
-                        transportLayer = true
-                    )
-            }
         }
 
         if (prepend) {

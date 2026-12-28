@@ -716,6 +716,7 @@
     <string name="silco_pin_configs">Fixar configurações</string>
     <string name="silco_move_to">Mover para…</string>
     <string name="silco_download_as_file">Baixar como arquivo</string>
+    <string name="silco_connection_test_timeout">tempo esgotado — toque para testar de novo</string>
     <string name="silco_new_subscription">Nova assinatura</string>
     <string name="silco_moved_count">%1$d configuração(ões) movida(s)</string>
     <string name="silco_unpin_configs">Desafixar configurações</string>

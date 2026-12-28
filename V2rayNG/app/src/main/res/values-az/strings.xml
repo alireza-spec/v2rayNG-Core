@@ -724,6 +724,10 @@
     <string name="silco_delete_selected">Seçilmiş konfiqurasiyaları sil</string>
     <string name="silco_test_selected">Seçilmişlərin real gecikməsini test et</string>
     <string name="silco_pin_configs">Konfiqurasiyaları sancaqla</string>
+    <string name="silco_move_to">Köçür…</string>
+    <string name="silco_download_as_file">Fayl kimi yüklə</string>
+    <string name="silco_new_subscription">Yeni abunəlik</string>
+    <string name="silco_moved_count">%1$d konfiqurasiya köçürüldü</string>
     <string name="silco_unpin_configs">Sancağı götür</string>
     <string name="silco_pinned_count">%1$d konfiqurasiya sancaqlandı</string>
     <string name="silco_unpinned_count">%1$d konfiqurasiyanın sancağı götürüldü</string>

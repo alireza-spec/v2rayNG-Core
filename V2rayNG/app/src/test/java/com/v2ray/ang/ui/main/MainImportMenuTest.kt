@@ -28,9 +28,20 @@ class MainImportMenuTest {
 
     @Test
     fun regularMoreMenuContainsEveryActionInDisplayOrder() {
+        // DownloadFile is WireGuard-only, so a regular profile
+        // never shows it.
         assertEquals(
-            ServerMenuAction.entries,
+            ServerMenuAction.entries - ServerMenuAction.DownloadFile,
             serverMenuActions(isComplexProfile = false, includeManagementActions = true),
+        )
+        assertEquals(
+            ServerMenuAction.entries.filter { it != ServerMenuAction.DownloadFile } +
+                ServerMenuAction.DownloadFile,
+            serverMenuActions(
+                isComplexProfile = false,
+                includeManagementActions = true,
+                isWireGuard = true,
+            ),
         )
     }
 

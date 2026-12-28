@@ -176,7 +176,7 @@ class SilcoCdnFrontingTest {
 
     @Test
     fun frontHostListIsTheAuditedV2rayAgList() {
-        assertEquals(76, SilcoCdnFronting.FRONT_HOSTS.size)
+        assertEquals(83, SilcoCdnFronting.FRONT_HOSTS.size)
         assertEquals(
             SilcoCdnFronting.FRONT_HOSTS.size,
             SilcoCdnFronting.FRONT_HOSTS.distinct().size

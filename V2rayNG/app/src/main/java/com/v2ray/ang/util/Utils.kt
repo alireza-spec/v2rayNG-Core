@@ -370,6 +370,10 @@ object Utils {
      * @param value The string to check.
      * @return True if the string is a valid subscription URL, false otherwise.
      */
+    /** Subscription links may carry a `#label` fragment; never store/fetch it. */
+    fun cleanSubscriptionUrl(value: String): String =
+        value.trim().substringBefore('#').trim()
+
     fun isValidSubUrl(value: String?): Boolean {
         if (value.isNullOrEmpty()) return false
 

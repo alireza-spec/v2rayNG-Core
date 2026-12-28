@@ -62,8 +62,8 @@ android {
         applicationId = "app.silcong.vpn"
         minSdk = 24
         targetSdk = 37
-        versionCode = 14
-        versionName = "1.1.7"
+        versionCode = 15
+        versionName = "1.1.8"
 
         val abiFilterList = providers.gradleProperty("ABI_FILTERS").orNull?.split(';')
         splits {

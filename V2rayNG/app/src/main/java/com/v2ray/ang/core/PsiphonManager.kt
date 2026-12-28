@@ -191,6 +191,13 @@ object PsiphonManager {
     }
 
     fun stop() {
+        // Kill the foreground notification synchronously first:
+        // the executor queue can lag behind a WARP connect, and
+        // the stale "SilcoNG / Psiphon" notification must never
+        // show while another lane is connecting.
+        appContext?.let { ctx ->
+            runCatching { ctx.stopService(Intent(ctx, PsiphonService::class.java)) }
+        }
         executor.execute {
             generation++
             if (serviceMessenger != null) {

@@ -157,6 +157,21 @@ object SilcoConnect {
         }
         setMode(mode)
         _status.value = Status(lane, connecting = true, message = message)
+        // Widget must show Connecting the moment a connect starts,
+        // whichever lane/screen started it.
+        runCatching {
+            val mgr = android.appwidget.AppWidgetManager.getInstance(context)
+            val ids = mgr.getAppWidgetIds(
+                android.content.ComponentName(context, com.v2ray.ang.receiver.WidgetProvider::class.java)
+            )
+            if (ids.isNotEmpty()) {
+                context.sendBroadcast(
+                    Intent(context, com.v2ray.ang.receiver.WidgetProvider::class.java)
+                        .setAction(android.appwidget.AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+                        .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+                )
+            }
+        }
     }
 
     /** Exact bottom-bar format the user ordered, live per attempt:
@@ -1569,21 +1584,32 @@ object SilcoConnect {
             .readTimeout(3, TimeUnit.SECONDS)
             .callTimeout(4, TimeUnit.SECONDS)
             .build()
-        return try {
-            val t0 = System.currentTimeMillis()
-            client.newCall(Request.Builder().url("http://cp.cloudflare.com/generate_204").build())
-                .execute().use {
-                    if (it.code != 204 && !it.isSuccessful) {
+        // Any real HTTP answer proves the tunnel carries traffic.
+        // cp.cloudflare.com returns 403 to some WARP exits (IR via
+        // FRA) even though the tunnel is healthy, so a 403 there
+        // must not kill a working WARP. Try several endpoints and
+        // accept the first successful one.
+        val endpoints = listOf(
+            "http://cp.cloudflare.com/generate_204",
+            "https://www.gstatic.com/generate_204",
+            "http://connectivitycheck.gstatic.com/generate_204"
+        )
+        for (url in endpoints) {
+            try {
+                val t0 = System.currentTimeMillis()
+                client.newCall(Request.Builder().url(url).build())
+                    .execute().use {
+                        if (it.code == 204 || it.isSuccessful) {
+                            lastProbeError = ""
+                            return System.currentTimeMillis() - t0
+                        }
                         lastProbeError = "http ${it.code}"
-                        return null
                     }
-                }
-            lastProbeError = ""
-            System.currentTimeMillis() - t0
-        } catch (e: Exception) {
-            lastProbeError = "${e.javaClass.simpleName}: ${e.message.orEmpty().take(120)}"
-            null
+            } catch (e: Exception) {
+                lastProbeError = "${e.javaClass.simpleName}: ${e.message.orEmpty().take(120)}"
+            }
         }
+        return null
     }
 
 

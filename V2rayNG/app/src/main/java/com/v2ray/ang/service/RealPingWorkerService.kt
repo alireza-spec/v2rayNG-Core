@@ -45,7 +45,7 @@ internal object RealPingExecutionLimiter {
      *  WG handshakes through the same chain config overload it
      *  and Proton rate-limits handshakes, so healthy configs
      *  randomly showed -1 (2 of 10 one run, 4 the next). */
-    suspend fun <T> runChainedWireGuard(block: () -> T): T =
+    suspend fun <T> runChainedWireGuard(block: suspend () -> T): T =
         chainedWireGuardMutex.withLock { block() }
 }
 

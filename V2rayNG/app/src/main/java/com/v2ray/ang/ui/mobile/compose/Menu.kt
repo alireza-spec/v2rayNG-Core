@@ -20,7 +20,7 @@ fun <T> AppDropdownMenuItems(
 }
 
 @Composable
-fun <T> AppDropdownMenuItems(
+fun <T> AppDropdownMenuTextItems(
     items: List<T>,
     label: @Composable (T) -> String,
     onSelected: (T) -> Unit

@@ -44,6 +44,21 @@ class AngConfigManagerTest {
     }
 
     @Test
+    fun subscriptionFragmentLabelIsStrippedAndDeduped() {
+        assertEquals(
+            listOf("https://b.example/sub?x=1"),
+            AngConfigManager.selectNewSubscriptionUrls(
+                listOf(
+                    "https://a.example/sub#My Label",
+                    "https://b.example/sub?x=1#label",
+                    "https://b.example/sub?x=1#other"
+                ),
+                setOf("https://a.example/sub#old")
+            )
+        )
+    }
+
+    @Test
     fun importSelectsOnlyNewSubscriptionUrls() {
         val existing = setOf("https://a.example/sub")
         assertEquals(

@@ -888,6 +888,7 @@
     <string name="silco_warp_fallback_note">Aşağıdakı bölmələr Aether əlçatan olmadıqda istifadə olunan daxili WireGuard/MASQUE ehtiyat mexanizmini də idarə edir; MTU, icazə verilən IP-lər, SNI, TLS profili və multipleksləmə yalnız həmin ehtiyat mexanizmə aiddir.</string>
     <string name="silco_emergency_mother_failed">Ana abunəliyi əldə etmək alınmadı; internetinizi yoxlayın və yenidən cəhd edin.</string>
     <string name="silco_emergency_ready">Emergency serverləri hazırdır: %2$d abunəlikdən %1$d konfiqurasiya</string>
+    <string name="silco_no_new_configs">Yeni konfiqurasiya yoxdur</string>
     <string name="silco_emergency_none">Emergency abunəliyindən heç bir konfiqurasiya gəlmədi; internetinizi yoxlayın və yenidən cəhd edin.</string>
     <string name="silco_auto_fetching">Serverlər əldə edilir və ping yoxlanılır…</string>
     <string name="silco_emergency_fetching">Emergency serverləri əldə edilir…</string>

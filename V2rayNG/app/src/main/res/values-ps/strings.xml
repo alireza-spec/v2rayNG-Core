@@ -727,6 +727,7 @@
     <string name="silco_warp_fallback_note">لاندې برخې هم هغه داخلي WireGuard/MASQUE بدیل چې هغه مهال کارول کېږي چې Aether نه وي، تنظیموي؛ MTU، اجازه ورکړل شوې IP پتې، SNI، د TLS پروفایل او ملټيپلېکس یوازې پر هماغه بدیل پلي کېږي.</string>
     <string name="silco_emergency_mother_failed">د مور سابسکریپشن ترلاسه نشو؛ خپل انټرنیټ وګورئ او بیا هڅه وکړئ.</string>
     <string name="silco_emergency_ready">Emergency سرورونه چمتو دي: %1$d کانفیګونه د %2$d سابسکریپشنونو څخه</string>
+    <string name="silco_no_new_configs">نوي کانفیګونه نشته</string>
     <string name="silco_emergency_none">د Emergency له اشتراک څخه هیڅ کانفیګ رانه‌غی؛ انټرنیټ وګورئ او بیا هڅه وکړئ.</string>
     <string name="silco_auto_fetching">سرورونه راوړل کېږي او پینګ ازمویل کېږي…</string>
     <string name="silco_emergency_fetching">بیړني سرورونه راوړل کېږي…</string>

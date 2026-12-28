@@ -529,6 +529,10 @@
         <item>Follow system</item>
         <item>Light</item>
         <item>Dark</item>
+        <item>Black</item>
+        <item>Blue</item>
+        <item>Red</item>
+        <item>Green</item>
     </string-array>
 
     <string name="routing_preset_china_whitelist">China Whitelist</string>
@@ -1398,4 +1402,10 @@
     <string name="silco_reset_warp_confirm">WARP settings return to default. Only this section changes; your WARP account and licence are kept.</string>
     <string name="silco_reset_cdn_confirm">CDN Fronting settings return to default. Only this section changes; scan results and other settings are kept.</string>
     <string name="silco_reset_section_done">This section was reset to default</string>
+    <string name="silco_select_subscriptions">Select subscriptions</string>
+    <string name="silco_delete_all_subscriptions">Delete all subscriptions</string>
+    <string name="silco_copy_all_subscription_links">Copy all subscription links</string>
+    <string name="silco_update_selected">Update selected</string>
+    <string name="silco_delete_selected">Delete selected</string>
+    <string name="silco_copy_selected_links">Copy selected links</string>
 </resources>

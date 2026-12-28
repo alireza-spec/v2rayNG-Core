@@ -517,9 +517,13 @@
     </string-array>
 
     <string-array name="ui_mode_night">
-        <item>Seguir o sistema</item>
+        <item>Seguir sistema</item>
         <item>Claro</item>
         <item>Escuro</item>
+        <item>Preto</item>
+        <item>Azul</item>
+        <item>Vermelho</item>
+        <item>Verde</item>
     </string-array>
 
     <string name="routing_preset_china_whitelist">Lista de permissões da China</string>
@@ -1389,4 +1393,10 @@
     <string name="silco_reset_warp_confirm">As configurações do WARP voltam ao padrão. Só esta seção muda; sua conta e licença WARP ficam.</string>
     <string name="silco_reset_cdn_confirm">As configurações de CDN Fronting voltam ao padrão. Só esta seção muda; resultados de varredura e outras configurações ficam.</string>
     <string name="silco_reset_section_done">Esta seção foi redefinida ao padrão</string>
+    <string name="silco_select_subscriptions">Selecionar assinaturas</string>
+    <string name="silco_delete_all_subscriptions">Excluir todas as assinaturas</string>
+    <string name="silco_copy_all_subscription_links">Copiar todos os links</string>
+    <string name="silco_update_selected">Atualizar selecionadas</string>
+    <string name="silco_delete_selected">Excluir selecionadas</string>
+    <string name="silco_copy_selected_links">Copiar links selecionados</string>
 </resources>

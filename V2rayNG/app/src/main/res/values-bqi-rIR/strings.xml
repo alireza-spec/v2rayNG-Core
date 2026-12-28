@@ -526,9 +526,13 @@
     </string-array>
 
     <string-array name="ui_mode_night">
-        <item>و دین کردن سیستوم</item>
-        <item>رۊشنا</item>
-        <item>تاریک</item>
+        <item>پیروی از سیستم</item>
+        <item>روشن</item>
+        <item>تیره</item>
+        <item>مشکی</item>
+        <item>آبی</item>
+        <item>قرمز</item>
+        <item>سبز</item>
     </string-array>
 
     <string name="routing_preset_china_whitelist">نومگه اسبؽڌ چین</string>
@@ -1391,4 +1395,10 @@
     <string name="silco_reset_warp_confirm">تنظیمات وارپ به پیش‌فرض برمی‌گرده. فقط همین بخش عوض می‌شه؛ اکانت و لایسنس وارپ می‌مونه.</string>
     <string name="silco_reset_cdn_confirm">تنظیمات سی‌دی‌ان فرانتینگ به پیش‌فرض برمی‌گرده. فقط همین بخش عوض می‌شه؛ نتیجه اسکن و بقیه تنظیمات می‌مونن.</string>
     <string name="silco_reset_section_done">این بخش به پیش‌فرض برگشت</string>
+    <string name="silco_select_subscriptions">انتخاب ساب‌ها</string>
+    <string name="silco_delete_all_subscriptions">حذف همه ساب‌ها</string>
+    <string name="silco_copy_all_subscription_links">کپی لینک همه ساب‌ها</string>
+    <string name="silco_update_selected">آپدیت انتخاب‌شده‌ها</string>
+    <string name="silco_delete_selected">حذف انتخاب‌شده‌ها</string>
+    <string name="silco_copy_selected_links">کپی لینک انتخاب‌شده‌ها</string>
 </resources>

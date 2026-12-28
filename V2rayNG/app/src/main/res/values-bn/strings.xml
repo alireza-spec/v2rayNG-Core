@@ -526,9 +526,13 @@
     </string-array>
 
     <string-array name="ui_mode_night">
-        <item>সিস্টেম অনুসরণ করুন</item>
-        <item>লাইট</item>
-        <item>ডার্ক</item>
+        <item>সিস্টেম অনুসরণ</item>
+        <item>হালকা</item>
+        <item>গাঢ়</item>
+        <item>কালো</item>
+        <item>নীল</item>
+        <item>লাল</item>
+        <item>সবুজ</item>
     </string-array>
 
     <string name="routing_preset_china_whitelist">চায়না হোয়াইটলিস্ট</string>
@@ -1391,4 +1395,10 @@
     <string name="silco_reset_warp_confirm">WARP সেটিংস ডিফল্টে ফিরবে। শুধু এই বিভাগ বদলাবে; WARP অ্যাকাউন্ট ও লাইসেন্স থাকবে।</string>
     <string name="silco_reset_cdn_confirm">CDN Fronting সেটিংস ডিফল্টে ফিরবে। শুধু এই বিভাগ বদলাবে; স্ক্যান ফলাফল ও অন্য সেটিংস থাকবে।</string>
     <string name="silco_reset_section_done">এই বিভাগ ডিফল্টে ফিরেছে</string>
+    <string name="silco_select_subscriptions">সাবস্ক্রিপশন নির্বাচন</string>
+    <string name="silco_delete_all_subscriptions">সব সাবস্ক্রিপশন মুছুন</string>
+    <string name="silco_copy_all_subscription_links">সব সাবস্ক্রিপশন লিঙ্ক কপি</string>
+    <string name="silco_update_selected">নির্বাচিত আপডেট</string>
+    <string name="silco_delete_selected">নির্বাচিত মুছুন</string>
+    <string name="silco_copy_selected_links">নির্বাচিত লিঙ্ক কপি</string>
 </resources>

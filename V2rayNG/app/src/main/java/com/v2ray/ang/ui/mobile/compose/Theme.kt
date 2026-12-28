@@ -102,6 +102,27 @@ private val DarkColor = darkColorScheme(
     surfaceContainerHighest = Color(0xFF333234), // Dark Gray
 )
 
+
+// Silco themes: same layout, only colors. Ping green/red and flags
+// are semantic constants and never change with the theme.
+private fun silcoDark(bg: Long, surface: Long, container: Long, accent: Long, onAccent: Long) =
+    DarkColor.copy(
+        primary = Color(accent), onPrimary = Color(onAccent),
+        primaryContainer = Color(container), onPrimaryContainer = Color(0xFFFFFFFF),
+        secondary = Color(accent), onSecondary = Color(onAccent),
+        secondaryContainer = Color(container), onSecondaryContainer = Color(0xFFFFFFFF),
+        background = Color(bg), surface = Color(surface),
+        surfaceVariant = Color(container), surfaceTint = Color(accent),
+        surfaceContainerLowest = Color(bg), surfaceContainerLow = Color(surface),
+        surfaceContainer = Color(container), surfaceContainerHigh = Color(container),
+        surfaceContainerHighest = Color(container)
+    )
+
+private val BlackColor = silcoDark(0xFF000000, 0xFF000000, 0xFF141414, 0xFFFFFFFF, 0xFF000000)
+private val BlueColor = silcoDark(0xFF070D1A, 0xFF0B1526, 0xFF14263F, 0xFF4DA3FF, 0xFF04101F)
+private val RedColor = silcoDark(0xFF140708, 0xFF1E0D0F, 0xFF33161A, 0xFFFF4D5E, 0xFF1F0508)
+private val GreenColor = silcoDark(0xFF0B120C, 0xFF101A12, 0xFF1A2E1F, 0xFF3DDC84, 0xFF04150B)
+
 // Semantic Colors
 val colorPing = Color(0xFF009966) // Green
 val colorPingRed = Color(0xFFFF0099) // Pink Red
@@ -146,7 +167,7 @@ fun resolveDarkTheme(): Boolean {
     val mode by ThemeManager.themeMode.collectAsStateWithLifecycle()
     return when (mode) {
         "1" -> false
-        "2" -> true
+        "2", "3", "4", "5", "6" -> true
         else -> isSystemInDarkTheme()
     }
 }
@@ -160,13 +181,20 @@ fun AppTheme(
 ) {
     val dynamicColor by ThemeManager.dynamicColorEnabled.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val colorScheme = when {
+    val mode by ThemeManager.themeMode.collectAsStateWithLifecycle()
+    val colorScheme = when (mode) {
+        "3" -> BlackColor
+        "4" -> BlueColor
+        "5" -> RedColor
+        "6" -> GreenColor
+        else -> when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
 
         darkTheme -> DarkColor
         else -> LightColor
+        }
     }
     val view = LocalView.current
     if (!view.isInEditMode) {

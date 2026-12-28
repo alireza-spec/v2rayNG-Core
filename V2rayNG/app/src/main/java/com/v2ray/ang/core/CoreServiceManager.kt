@@ -386,6 +386,9 @@ object CoreServiceManager {
                 country = null,
                 ipAddress = null,
             )
+            if (time > 0) {
+                com.v2ray.ang.receiver.WidgetProvider.publishLive(service, time, null)
+            }
             withContext(Dispatchers.Main.immediate) {
                 if (isRunning()) {
                     MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_RESULT, initialResult, requestId)
@@ -405,6 +408,7 @@ object CoreServiceManager {
                         country = endpoint.country,
                         ipAddress = endpoint.ipAddress,
                     )
+                    com.v2ray.ang.receiver.WidgetProvider.publishLive(service, time, endpoint.country)
                     withContext(Dispatchers.Main.immediate) {
                         if (isRunning()) {
                             MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_RESULT, fullResult, requestId)

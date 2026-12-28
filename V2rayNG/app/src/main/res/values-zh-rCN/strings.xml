@@ -527,6 +527,10 @@
         <item>跟随系统</item>
         <item>浅色</item>
         <item>深色</item>
+        <item>黑色</item>
+        <item>蓝色</item>
+        <item>红色</item>
+        <item>绿色</item>
     </string-array>
 
     <string name="routing_preset_china_whitelist">绕过大陆 (Whitelist)</string>
@@ -1389,4 +1393,10 @@
     <string name="silco_reset_warp_confirm">WARP 设置将恢复默认。仅此部分更改；WARP 账户和许可证保留。</string>
     <string name="silco_reset_cdn_confirm">CDN Fronting 设置将恢复默认。仅此部分更改；扫描结果和其他设置保留。</string>
     <string name="silco_reset_section_done">此部分已恢复默认</string>
+    <string name="silco_select_subscriptions">选择订阅</string>
+    <string name="silco_delete_all_subscriptions">删除全部订阅</string>
+    <string name="silco_copy_all_subscription_links">复制全部订阅链接</string>
+    <string name="silco_update_selected">更新所选</string>
+    <string name="silco_delete_selected">删除所选</string>
+    <string name="silco_copy_selected_links">复制所选链接</string>
 </resources>

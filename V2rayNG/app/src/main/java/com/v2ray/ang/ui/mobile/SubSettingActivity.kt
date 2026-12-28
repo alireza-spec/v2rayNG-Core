@@ -24,7 +24,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -122,6 +124,10 @@ fun SubSettingScreen(
     }
 
     var shareTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var selecting by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var confirmDeleteAll by remember { mutableStateOf(false) }
+    var confirmDeleteSelected by remember { mutableStateOf(false) }
     val qrCodeBitmap by viewModel.qrCode.collectAsStateWithLifecycle()
 
     val lazyListState = rememberLazyListState()
@@ -160,6 +166,24 @@ fun SubSettingScreen(
                                 }
                             )
                             DropdownMenuItem(
+                                text = { Text(stringResource(R.string.silco_select_subscriptions)) },
+                                onClick = { showMenu = false; selecting = true }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.silco_copy_all_subscription_links)) },
+                                onClick = {
+                                    showMenu = false
+                                    val links = subscriptions
+                                        .filter { it.subscription.url.isNotEmpty() && !MmkvManager.isEmergencySubscription(it.subscription) }
+                                        .joinToString("\n") { it.subscription.url }
+                                    if (links.isNotEmpty()) onShareClipboard(links)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.silco_delete_all_subscriptions)) },
+                                onClick = { showMenu = false; confirmDeleteAll = true }
+                            )
+                            DropdownMenuItem(
                                 text = { Text(stringResource(R.string.title_sub_update_more)) },
                                 onClick = {
                                     showMenu = false
@@ -172,11 +196,47 @@ fun SubSettingScreen(
             )
         }
     ) { innerPadding ->
+      Column(modifier = Modifier.padding(innerPadding)) {
+        if (selecting) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { selecting = false; selected = emptySet() }) {
+                    Icon(painterResource(R.drawable.ic_close_24dp), contentDescription = stringResource(R.string.silco_cancel_selection))
+                }
+                Text(
+                    text = stringResource(R.string.silco_selected_count, selected.size),
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = {
+                    selected = subscriptions.map { it.guid }.toSet()
+                }) {
+                    Icon(painterResource(R.drawable.ic_select_all_24dp), contentDescription = stringResource(R.string.silco_select_all))
+                }
+                IconButton(onClick = {
+                    selected.forEach { onSubUpdate(it) }
+                    selecting = false; selected = emptySet()
+                }) {
+                    Icon(painterResource(R.drawable.ic_refresh_24dp), contentDescription = stringResource(R.string.silco_update_selected))
+                }
+                IconButton(onClick = {
+                    val links = subscriptions
+                        .filter { it.guid in selected && it.subscription.url.isNotEmpty() && !MmkvManager.isEmergencySubscription(it.subscription) }
+                        .joinToString("\n") { it.subscription.url }
+                    if (links.isNotEmpty()) onShareClipboard(links)
+                }) {
+                    Icon(painterResource(R.drawable.ic_share_24dp), contentDescription = stringResource(R.string.silco_copy_selected_links))
+                }
+                IconButton(onClick = { confirmDeleteSelected = true }) {
+                    Icon(painterResource(R.drawable.ic_delete_24dp), contentDescription = stringResource(R.string.silco_delete_selected))
+                }
+            }
+        }
         LazyColumn(
             state = lazyListState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
                 .verticalScrollbar(lazyListState),
             contentPadding = NavigationBarsBottomPadding()
         ) {
@@ -201,6 +261,15 @@ fun SubSettingScreen(
                                     .padding(horizontal = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                if (selecting) {
+                                    Checkbox(
+                                        checked = subCache.guid in selected,
+                                        onCheckedChange = { checked ->
+                                            selected = if (checked) selected + subCache.guid
+                                                else selected - subCache.guid
+                                        }
+                                    )
+                                }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = subCache.subscription.remarks,
@@ -324,6 +393,31 @@ fun SubSettingScreen(
                 }
             }
         }
+      }
+    }
+
+    if (confirmDeleteAll) {
+        DeleteConfirmDialog(
+            message = stringResource(R.string.silco_delete_all_subscriptions),
+            itemName = "",
+            onConfirm = {
+                confirmDeleteAll = false
+                subscriptions.forEach { onRemoveSub(it.guid) }
+            },
+            onDismiss = { confirmDeleteAll = false }
+        )
+    }
+    if (confirmDeleteSelected) {
+        DeleteConfirmDialog(
+            message = stringResource(R.string.silco_delete_selected),
+            itemName = "",
+            onConfirm = {
+                confirmDeleteSelected = false
+                selected.forEach { onRemoveSub(it) }
+                selecting = false; selected = emptySet()
+            },
+            onDismiss = { confirmDeleteSelected = false }
+        )
     }
 
     shareTarget?.let { (_, url) ->

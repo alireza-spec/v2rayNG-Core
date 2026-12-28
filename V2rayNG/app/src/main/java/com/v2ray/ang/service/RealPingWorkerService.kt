@@ -172,10 +172,11 @@ class RealPingWorkerService(
         ) {
             val url = config.server.orEmpty()
             val port = config.serverPort.orEmpty().toInt()
-            val tcpTime = SpeedtestManager.socketConnectTime(url, port, TCP_CONNECT_TIMEOUT_MS, openSockets)
-            if (tcpTime <= -1L) {
-                return retFailure
-            }
+            // TCP pre-check is advisory only: a filtered/throttled
+            // link can drop the bare TCP probe while the real
+            // tunnel (TLS/WS/Reality) still works, which marked
+            // healthy configs -1. Always run the real measure.
+            SpeedtestManager.socketConnectTime(url, port, TCP_CONNECT_TIMEOUT_MS, openSockets)
         }
 
         val configResult = CoreConfigManager.getV2rayConfig4Speedtest(context, guid)
@@ -211,7 +212,7 @@ class RealPingWorkerService(
             val attempts: suspend () -> Long = {
                 var result = measure()
                 var tries = 1
-                while (result <= 0 && tries < 3) {
+                while (result <= 0 && tries < 5) {
                     result = measure()
                     tries++
                 }
@@ -223,7 +224,11 @@ class RealPingWorkerService(
                 attempts()
             }
         } else {
-            measure()
+            // One retry for every protocol: a single dropped
+            // handshake on a filtered link must not mark a
+            // healthy config dead.
+            val first = measure()
+            if (first > 0) first else measure()
         }
     }
 

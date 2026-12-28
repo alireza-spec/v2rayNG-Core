@@ -73,8 +73,28 @@ class WidgetProvider : AppWidgetProvider() {
         )
         val guid = MmkvManager.getSelectServer()
         val profile = guid?.let { MmkvManager.decodeServerConfig(it) }
-        val (code, location) = SilcoWidgetLogic.location(profile?.remarks)
-        val ping = guid?.let { MmkvManager.decodeServerAffiliationInfo(it)?.testDelayMillis } ?: 0L
+        val (profileCode, profileLocation) = SilcoWidgetLogic.location(profile?.remarks)
+        // Live only: real exit country + real measured delay of the
+        // running tunnel. No stored/default values on the widget.
+        val live = state == SilcoWidgetState.ON
+        val lane = com.v2ray.ang.core.SilcoConnect.status.value
+        val laneLive = live && lane.connected &&
+            lane.lane != com.v2ray.ang.core.SilcoConnect.Lane.NONE
+        val code = when {
+            laneLive && lane.countryCode.isNotEmpty() -> lane.countryCode.lowercase()
+            live -> (liveCountryCode ?: profileCode)
+            else -> null
+        }
+        val location = when {
+            laneLive && lane.countryName.isNotEmpty() -> lane.countryName
+            live -> (liveCountryName ?: profileLocation)
+            else -> ""
+        }
+        val ping = when {
+            laneLive && lane.pingMs > 0 -> lane.pingMs
+            live -> liveDelayMs
+            else -> 0L
+        }
         when (state) {
             SilcoWidgetState.ON -> {
                 rv.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_bg_on)
@@ -186,6 +206,7 @@ class WidgetProvider : AppWidgetProvider() {
                     AppConfig.MSG_STATE_NOT_RUNNING, AppConfig.MSG_STATE_START_FAILURE,
                     AppConfig.MSG_STATE_STOP_SUCCESS -> {
                         connecting = false
+                        clearLive()
                         refresh(context, SilcoWidgetState.OFF)
                     }
                 }
@@ -196,5 +217,35 @@ class WidgetProvider : AppWidgetProvider() {
     companion object {
         @Volatile
         private var connecting = false
+        @Volatile
+        var liveDelayMs: Long = 0L
+        @Volatile
+        var liveCountryCode: String? = null
+        @Volatile
+        var liveCountryName: String? = null
+
+        fun publishLive(context: Context, delayMs: Long, country: String?) {
+            if (delayMs > 0) liveDelayMs = delayMs
+            if (!country.isNullOrBlank()) {
+                liveCountryName = country
+                liveCountryCode = countryCode(country)
+            }
+            val manager = AppWidgetManager.getInstance(context) ?: return
+            val provider = WidgetProvider()
+            manager.getAppWidgetIds(ComponentName(context, WidgetProvider::class.java))
+                .forEach { provider.update(context, manager, it, SilcoWidgetState.ON) }
+        }
+
+        fun clearLive() {
+            liveDelayMs = 0L
+            liveCountryCode = null
+            liveCountryName = null
+        }
+
+        private fun countryCode(name: String): String? =
+            java.util.Locale.getISOCountries().firstOrNull {
+                java.util.Locale("", it).getDisplayCountry(java.util.Locale.ENGLISH)
+                    .equals(name, ignoreCase = true)
+            }?.lowercase()
     }
 }

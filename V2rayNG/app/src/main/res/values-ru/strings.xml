@@ -533,6 +533,10 @@
         <item>Как в системе</item>
         <item>Светлая</item>
         <item>Тёмная</item>
+        <item>Чёрная</item>
+        <item>Синяя</item>
+        <item>Красная</item>
+        <item>Зелёная</item>
     </string-array>
 
     <string name="routing_preset_china_whitelist">Белый список Китая</string>
@@ -1395,4 +1399,10 @@
     <string name="silco_reset_warp_confirm">Настройки WARP вернутся к стандартным. Изменится только этот раздел; аккаунт и лицензия WARP сохранятся.</string>
     <string name="silco_reset_cdn_confirm">Настройки CDN Fronting вернутся к стандартным. Изменится только этот раздел; результаты сканирования и другие настройки сохранятся.</string>
     <string name="silco_reset_section_done">Этот раздел сброшен к стандартным</string>
+    <string name="silco_select_subscriptions">Выбрать подписки</string>
+    <string name="silco_delete_all_subscriptions">Удалить все подписки</string>
+    <string name="silco_copy_all_subscription_links">Копировать все ссылки подписок</string>
+    <string name="silco_update_selected">Обновить выбранные</string>
+    <string name="silco_delete_selected">Удалить выбранные</string>
+    <string name="silco_copy_selected_links">Копировать выбранные ссылки</string>
 </resources>

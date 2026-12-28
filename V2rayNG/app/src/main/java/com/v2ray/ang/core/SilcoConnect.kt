@@ -73,7 +73,11 @@ object SilcoConnect {
         /** Real exit country code from the traffic proof, for the
          *  FlagImage beside the connected message. Empty = unknown,
          *  never guessed. */
-        val countryCode: String = ""
+        val countryCode: String = "",
+        /** Real measured delay of the live tunnel; 0 = unknown. */
+        val pingMs: Long = 0L,
+        /** Real exit country name from the traffic proof. */
+        val countryName: String = ""
     )
 
     private val _status = MutableStateFlow(Status())
@@ -366,7 +370,7 @@ object SilcoConnect {
                                     }
                                     _status.value = Status(
                                         Lane.PSIPHON, connected = true, message = msg,
-                                        countryCode = probe.countryCode
+                                        countryCode = probe.countryCode, pingMs = corePing ?: 0L, countryName = probe.country
                                     )
                                     return msg
                                 }
@@ -419,7 +423,7 @@ object SilcoConnect {
                                     )
                                     _status.value = Status(
                                         Lane.PSIPHON, connected = true, message = msg,
-                                        countryCode = probe.countryCode
+                                        countryCode = probe.countryCode, pingMs = corePing ?: 0L, countryName = probe.country
                                     )
                                     return msg
                                 }
@@ -570,7 +574,7 @@ object SilcoConnect {
                 LogUtil.i(AppConfig.TAG, "SilcoConnect: Psiphon reconnected, ping ${corePing}ms")
                 _status.value = Status(
                     _status.value.lane, connected = true, message = msg,
-                    countryCode = probe.countryCode
+                    countryCode = probe.countryCode, pingMs = corePing ?: 0L, countryName = probe.country
                 )
             } else {
                 LogUtil.w(AppConfig.TAG, "SilcoConnect: Psiphon tunnel back but no traffic")
@@ -1066,7 +1070,7 @@ object SilcoConnect {
             )
             _status.value = Status(
                 lane, connected = true, message = msg,
-                countryCode = exit?.countryCode.orEmpty()
+                countryCode = exit?.countryCode.orEmpty(), pingMs = ping, countryName = exit?.country.orEmpty()
             )
             return msg
         }
@@ -1229,7 +1233,7 @@ object SilcoConnect {
                 LogUtil.i(AppConfig.TAG, "SilcoConnect: WARP connected, ping ${ping}ms")
                 _status.value = Status(
                     lane, connected = true, message = msg,
-                    countryCode = exit?.countryCode.orEmpty()
+                    countryCode = exit?.countryCode.orEmpty(), pingMs = ping, countryName = exit?.country.orEmpty()
                 )
                 return msg
             }
@@ -2662,7 +2666,7 @@ object SilcoConnect {
                         Lane.SMART, connecting = st.connecting,
                         connected = st.connected,
                         message = SmartScoring.smartFrame(stage, st.message),
-                        countryCode = st.countryCode
+                        countryCode = st.countryCode, pingMs = st.pingMs, countryName = st.countryName
                     )
                 }
             }
@@ -3395,6 +3399,33 @@ object SilcoConnect {
             MmkvManager.encodeSettings("silco_emergency_source_hash", sourceHash)
         }
         if (first) {
+            // Every individual sub link failed (host down), but the
+            // mother merged file (sub.txt) still carries the configs:
+            // import from it instead of leaving Emergency empty.
+            val merged = fetchText(EMERGENCY_URL)
+            val mergedConfigs = merged?.lines()?.filter { line ->
+                listOf("vless://", "vmess://", "ss://", "trojan://", "hysteria2://", "hy2://")
+                    .any { line.trim().startsWith(it) }
+            }.orEmpty()
+            if (mergedConfigs.isNotEmpty() &&
+                MmkvManager.decodeSubscription(guid) != null
+            ) {
+                val before = MmkvManager.decodeServerList(guid).toSet()
+                val added = AngConfigManager.importBatchConfig(
+                    mergedConfigs.joinToString("\n"), guid, true
+                ).first
+                renameEmergencyConfigs(guid, before, numbers.values.minOrNull() ?: 1)
+                val count = MmkvManager.decodeServerList(guid).size
+                LogUtil.i(AppConfig.TAG,
+                    "SilcoConnect: Emergency individual links down, " +
+                        "imported $added configs from mother merged file, $count total")
+                DataChangeBus.notify(DataChangeBus.Reason.SERVERS)
+                return if (count > 0) {
+                    str(context, R.string.silco_emergency_ready, count, links.size)
+                } else {
+                    str(context, R.string.silco_emergency_none)
+                }
+            }
             // Nothing fetched (host down / all subs unreachable):
             // existing configs are NEVER deleted by an update tap.
             // A plain sub update here replaced the whole group

@@ -527,9 +527,13 @@
     </string-array>
 
     <string-array name="ui_mode_night">
-        <item>Sistem Standartı</item>
-        <item>İşıqlı</item>
-        <item>Qaranlıq</item>
+        <item>Sistemə uyğun</item>
+        <item>Açıq</item>
+        <item>Tünd</item>
+        <item>Qara</item>
+        <item>Mavi</item>
+        <item>Qırmızı</item>
+        <item>Yaşıl</item>
     </string-array>
 
     <string name="routing_preset_china_whitelist">Çin Ağ Siyahısı</string>
@@ -1392,4 +1396,10 @@
     <string name="silco_reset_warp_confirm">WARP parametrləri standart vəziyyətə qayıdır. Yalnız bu bölmə dəyişir; WARP hesabı və lisenziya qalır.</string>
     <string name="silco_reset_cdn_confirm">CDN Fronting parametrləri standart vəziyyətə qayıdır. Yalnız bu bölmə dəyişir; skan nəticələri və digər parametrlər qalır.</string>
     <string name="silco_reset_section_done">Bu bölmə standart vəziyyətə qaytarıldı</string>
+    <string name="silco_select_subscriptions">Abunəlikləri seç</string>
+    <string name="silco_delete_all_subscriptions">Bütün abunəlikləri sil</string>
+    <string name="silco_copy_all_subscription_links">Bütün abunəlik linklərini kopyala</string>
+    <string name="silco_update_selected">Seçilənləri yenilə</string>
+    <string name="silco_delete_selected">Seçilənləri sil</string>
+    <string name="silco_copy_selected_links">Seçilən linkləri kopyala</string>
 </resources>

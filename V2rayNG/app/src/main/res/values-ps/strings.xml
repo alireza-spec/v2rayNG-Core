@@ -625,6 +625,10 @@
     <string name="silco_delete_selected">ټاکل شوي کانفیګونه ړنګ کړئ</string>
     <string name="silco_test_selected">د ټاکل شویو ریښتینی ځنډ وازمویئ</string>
     <string name="silco_pin_configs">ترتیبات پین کړئ</string>
+    <string name="silco_move_to">لېږدول…</string>
+    <string name="silco_download_as_file">د فایل په توګه ډاونلوډ</string>
+    <string name="silco_new_subscription">نوی ګډون</string>
+    <string name="silco_moved_count">%1$d کانفیګ ولېږدول شو</string>
     <string name="silco_unpin_configs">د ترتیباتو پین لرې کړئ</string>
     <string name="silco_pinned_count">%1$d ترتیبات پین شول</string>
     <string name="silco_unpinned_count">د %1$d ترتیباتو پین لرې شو</string>

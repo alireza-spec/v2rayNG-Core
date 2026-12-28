@@ -90,6 +90,12 @@ sealed interface MainAction {
         val guids: List<String>,
         val groupId: String
     ) : MainAction
+    /** Move selected configs to [targetGroupId]; null creates a
+     *  new numbered SilcoNG subscription and moves them there. */
+    data class MoveSelected(
+        val guids: List<String>,
+        val targetGroupId: String?
+    ) : MainAction
     /** [confirmedSystemDelete] is true only after the mandatory
      *  confirmation dialog for a locked system profile. */
     data class RemoveServer(

@@ -71,7 +71,8 @@ data class V2rayConfig(
         var streamSettings: StreamSettingsBean? = null,
         val sendThrough: String? = null,
         var targetStrategy: String? = null,
-        var proxySettings: ProxySettingsBean? = null
+        // Legacy only: current Xray rejects proxySettings, never serialize it.
+        @Transient var proxySettings: ProxySettingsBean? = null
     ) {
         data class ProxySettingsBean(
             var tag: String? = null,

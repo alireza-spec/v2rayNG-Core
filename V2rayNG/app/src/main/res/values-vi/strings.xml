@@ -822,6 +822,7 @@
     <string name="silco_warp_fallback_note">Các mục bên dưới cũng điều khiển phương án dự phòng WireGuard/MASQUE tích hợp được dùng khi Aether không khả dụng; MTU, IP được phép, SNI, hồ sơ TLS và mux chỉ áp dụng cho phương án dự phòng đó.</string>
     <string name="silco_emergency_mother_failed">Không thể tải gói đăng ký mẹ; hãy kiểm tra internet và thử lại.</string>
     <string name="silco_emergency_ready">Máy chủ Emergency sẵn sàng: %1$d cấu hình từ %2$d gói đăng ký</string>
+    <string name="silco_no_new_configs">Không có cấu hình mới</string>
     <string name="silco_emergency_none">Không có cấu hình nào từ gói đăng ký Emergency; hãy kiểm tra internet và thử lại.</string>
     <string name="silco_auto_fetching">Đang tải máy chủ và kiểm tra ping…</string>
     <string name="silco_emergency_fetching">Đang tải máy chủ Emergency…</string>

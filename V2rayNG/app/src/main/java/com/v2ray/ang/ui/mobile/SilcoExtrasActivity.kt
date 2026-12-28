@@ -49,6 +49,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -178,6 +179,14 @@ class SilcoExtrasActivity : BaseComponentActivity() {
     override fun ScreenContent() {
         val scope = rememberCoroutineScope()
         var status by rememberSaveable { mutableStateOf("") }
+        // Top status notice in every section fades on its
+        // own after 10 seconds (a newer status restarts it).
+        LaunchedEffect(status) {
+            if (status.isNotEmpty()) {
+                delay(10_000)
+                status = ""
+            }
+        }
         val section = intent?.getStringExtra(EXTRA_SECTION) ?: SECTION_TOOLS
         // Header icons, each scoped to its own section only:
         // Psiphon / WARP search + reset, CDN reset only,
@@ -1369,10 +1378,8 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                                             if (link == null) {
                                                 getString(R.string.silco_tool_sublink_invalid)
                                             } else {
-                                                getString(
-                                                    R.string.silco_tool_sublink_created,
-                                                    link.length
-                                                ) + "\n" + link
+                                                // Box holds only the link itself.
+                                                link
                                             }
                                         }
                                     },

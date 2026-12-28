@@ -463,16 +463,50 @@ class MainViewModel(
 
     private fun applyAutoTestResult(result: RealPingResult) {
         val updates = mapOf(result.guid to result.delayMillis)
-        groupUiFlows.values.forEach { flow ->
+        // Same live-sort law for every path: Emergency, new sub
+        // import, single configs, auto tests — ping lands, row
+        // climbs to its place at once.
+        groupUiFlows.forEach { (groupId, flow) ->
+            val pinned = PinnedManager.pinnedSet(groupId)
+            fun rank(delay: Long) = when {
+                delay > 0 -> 0
+                delay == 0L -> 1
+                else -> 2
+            }
             flow.update { current ->
                 if (current.rows.none { it.guid == result.guid }) current
                 else current.copy(
-                    servers = applyTestDelayResults(current.servers, updates),
-                    rows = applyTestDelayResultsToRows(current.rows, updates),
+                    servers = applyTestDelayResults(current.servers, updates)
+                        .sortedWith(
+                            compareByDescending<ServersCache> { it.guid in pinned }
+                                .thenBy { rank(it.testDelayMillis) }
+                                .thenBy {
+                                    if (it.testDelayMillis > 0) it.testDelayMillis
+                                    else Long.MAX_VALUE
+                                }
+                        ),
+                    rows = applyTestDelayResultsToRows(current.rows, updates)
+                        .sortedWith(
+                            compareByDescending<ServerRow> { it.guid in pinned }
+                                .thenBy { rank(it.testDelayMillis) }
+                                .thenBy {
+                                    if (it.testDelayMillis > 0) it.testDelayMillis
+                                    else Long.MAX_VALUE
+                                }
+                        ),
                 )
+            }
+            if (result.delayMillis in 1..399 &&
+                groupId == _uiState.value.selectedGroupId &&
+                liveSortScrolledRequestId != "auto-$groupId"
+            ) {
+                liveSortScrolledRequestId = "auto-$groupId"
+                scrollSortedGroupToTop(groupId)
             }
         }
     }
+
+    private var liveSortScrolledRequestId: String? = null
 
     private fun queueTestResult(result: RealPingResult, request: MainTestRequests.Bulk) {
         pendingTestResults[result.guid] = result.delayMillis
@@ -500,11 +534,46 @@ class MainViewModel(
         }
         if (updates.isEmpty()) return
         if (testRequests.bulk?.id != request.id) return
+        // Live sort: as each ping lands the row climbs to its
+        // place at once — best ping top, untested middle, dead
+        // bottom; pinned configs keep their top spots.
+        val pinned = PinnedManager.pinnedSet(request.groupId)
+        fun rank(delay: Long) = when {
+            delay > 0 -> 0
+            delay == 0L -> 1
+            else -> 2
+        }
         mutableServerGroupState(request.groupId).update { current ->
+            val servers = applyTestDelayResults(current.servers, updates)
+            val rows = applyTestDelayResultsToRows(current.rows, updates)
             current.copy(
-                servers = applyTestDelayResults(current.servers, updates),
-                rows = applyTestDelayResultsToRows(current.rows, updates),
+                servers = servers.sortedWith(
+                    compareByDescending<ServersCache> { it.guid in pinned }
+                        .thenBy { rank(it.testDelayMillis) }
+                        .thenBy {
+                            if (it.testDelayMillis > 0) {
+                                it.testDelayMillis
+                            } else Long.MAX_VALUE
+                        }
+                ),
+                rows = rows.sortedWith(
+                    compareByDescending<ServerRow> { it.guid in pinned }
+                        .thenBy { rank(it.testDelayMillis) }
+                        .thenBy {
+                            if (it.testDelayMillis > 0) it.testDelayMillis
+                            else Long.MAX_VALUE
+                        }
+                ),
             )
+        }
+        // First green ping: jump to the top so the user watches
+        // the live ranking instead of being stuck mid-list.
+        if (updates.values.any { it in 1..399 } &&
+            liveSortScrolledRequestId != request.id &&
+            request.groupId == _uiState.value.selectedGroupId
+        ) {
+            liveSortScrolledRequestId = request.id
+            scrollSortedGroupToTop(request.groupId)
         }
     }
 

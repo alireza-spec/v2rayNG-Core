@@ -816,6 +816,7 @@
     <string name="silco_warp_fallback_note">As secções abaixo também controlam a alternativa integrada WireGuard/MASQUE utilizada onde o Aether não está disponível; MTU, IPs permitidos, SNI, perfil TLS e mux aplicam-se apenas a essa alternativa.</string>
     <string name="silco_emergency_mother_failed">Não foi possível obter a subscrição principal; verifique a sua ligação à Internet e tente novamente.</string>
     <string name="silco_emergency_ready">Servidores de Emergency prontos: %1$d perfis de %2$d subscrições</string>
+    <string name="silco_no_new_configs">Sem configurações novas</string>
     <string name="silco_emergency_none">Nenhum perfil veio da subscrição Emergency; verifique a sua ligação à Internet e tente novamente.</string>
     <string name="silco_auto_fetching">A obter servidores e a testar o ping…</string>
     <string name="silco_emergency_fetching">A obter servidores de emergência…</string>

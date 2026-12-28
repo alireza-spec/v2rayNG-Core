@@ -487,7 +487,7 @@ class MainViewModel(
                         ),
                     rows = applyTestDelayResultsToRows(current.rows, updates)
                         .sortedWith(
-                            compareByDescending<ServerRow> { it.guid in pinned }
+                            compareByDescending<com.v2ray.ang.ui.mobile.main.component.ServerRowUiModel> { it.guid in pinned }
                                 .thenBy { rank(it.testDelayMillis) }
                                 .thenBy {
                                     if (it.testDelayMillis > 0) it.testDelayMillis
@@ -557,7 +557,7 @@ class MainViewModel(
                         }
                 ),
                 rows = rows.sortedWith(
-                    compareByDescending<ServerRow> { it.guid in pinned }
+                    compareByDescending<com.v2ray.ang.ui.mobile.main.component.ServerRowUiModel> { it.guid in pinned }
                         .thenBy { rank(it.testDelayMillis) }
                         .thenBy {
                             if (it.testDelayMillis > 0) it.testDelayMillis

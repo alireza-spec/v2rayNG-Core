@@ -828,6 +828,7 @@
     <string name="silco_warp_fallback_note">Разделы ниже также управляют встроенным резервным режимом WireGuard/MASQUE, используемым там, где Aether недоступен; MTU, разрешённые IP, SNI, профиль TLS и mux применяются только к этому резервному режиму.</string>
     <string name="silco_emergency_mother_failed">Не удалось получить материнскую подписку; проверьте интернет и повторите попытку.</string>
     <string name="silco_emergency_ready">Серверы Emergency готовы: %1$d конфигов из %2$d подписок</string>
+    <string name="silco_no_new_configs">Новых конфигов нет</string>
     <string name="silco_emergency_none">Из подписки Emergency не получено ни одного конфига; проверьте интернет и повторите попытку.</string>
     <string name="silco_auto_fetching">Загрузка серверов и проверка пинга…</string>
     <string name="silco_emergency_fetching">Загрузка серверов Emergency…</string>

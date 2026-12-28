@@ -714,6 +714,10 @@
     <string name="silco_delete_selected">Excluir configurações selecionadas</string>
     <string name="silco_test_selected">Testar atraso real dos selecionados</string>
     <string name="silco_pin_configs">Fixar configurações</string>
+    <string name="silco_move_to">Mover para…</string>
+    <string name="silco_download_as_file">Baixar como arquivo</string>
+    <string name="silco_new_subscription">Nova assinatura</string>
+    <string name="silco_moved_count">%1$d configuração(ões) movida(s)</string>
     <string name="silco_unpin_configs">Desafixar configurações</string>
     <string name="silco_pinned_count">%1$d configuração(ões) fixada(s)</string>
     <string name="silco_unpinned_count">%1$d configuração(ões) desafixada(s)</string>

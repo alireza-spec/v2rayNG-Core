@@ -720,6 +720,10 @@
     <string name="silco_delete_selected">Xóa cấu hình đã chọn</string>
     <string name="silco_test_selected">Kiểm tra độ trễ thực của mục đã chọn</string>
     <string name="silco_pin_configs">Ghim cấu hình</string>
+    <string name="silco_move_to">Di chuyển đến…</string>
+    <string name="silco_download_as_file">Tải xuống dưới dạng tệp</string>
+    <string name="silco_new_subscription">Đăng ký mới</string>
+    <string name="silco_moved_count">Đã di chuyển %1$d cấu hình</string>
     <string name="silco_unpin_configs">Bỏ ghim cấu hình</string>
     <string name="silco_pinned_count">Đã ghim %1$d cấu hình</string>
     <string name="silco_unpinned_count">Đã bỏ ghim %1$d cấu hình</string>

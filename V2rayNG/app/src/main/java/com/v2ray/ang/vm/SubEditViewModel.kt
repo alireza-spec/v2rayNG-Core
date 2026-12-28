@@ -64,8 +64,9 @@ class SubEditViewModel(application: Application) : BaseViewModel(application) {
         return item
     }
 
-    fun saveSubscription(editSubId: String, subItem: SubscriptionItem) {
+    fun saveSubscription(editSubId: String, rawItem: SubscriptionItem) {
         if (MmkvManager.isEmergencySubscription(MmkvManager.decodeSubscription(editSubId))) return
+        val subItem = rawItem.copy(url = Utils.cleanSubscriptionUrl(rawItem.url))
         if (TextUtils.isEmpty(subItem.remarks) || subItem.invalidSettings() != null) return
 
         MmkvManager.encodeSubscription(editSubId, subItem)

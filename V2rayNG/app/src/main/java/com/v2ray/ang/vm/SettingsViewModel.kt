@@ -7,6 +7,7 @@ import android.content.Intent
 import android.provider.Settings
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
+import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.root.RootManager
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
@@ -34,6 +35,25 @@ class SettingsViewModel(application: Application) : BaseViewModel(application) {
             reportSystemVpnSettingsFailure(error)
         } catch (error: SecurityException) {
             reportSystemVpnSettingsFailure(error)
+        }
+    }
+
+    /**
+     * Resets every setting to its default (configs, subscriptions
+     * and Emergency are kept), then runs [onDone] on the main
+     * thread so the screen can recreate with the default values.
+     */
+    fun resetSettingsToDefault(onDone: () -> Unit) {
+        launchLoading {
+            val ok = withContext(Dispatchers.IO) {
+                SettingsManager.resetSettingsToDefault(getApplication())
+            }
+            if (ok) {
+                toastSuccess(R.string.silco_reset_settings_done)
+                onDone()
+            } else {
+                toastError(R.string.silco_reset_settings_failed)
+            }
         }
     }
 

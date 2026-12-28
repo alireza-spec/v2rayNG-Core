@@ -211,28 +211,37 @@ class PerAppProxyViewModel(application: Application) : BaseViewModel(application
 
     fun importProxyApp() {
         val content = Utils.getClipboard(app)
-        if (content.isNullOrEmpty()) return
-
+        if (content.isNullOrBlank()) {
+            toastError(R.string.toast_failure)
+            return
+        }
         launchLoading {
-            val success = applyProxyAppList(
-                content = content,
-                forceGoogleApps = false
-            )
-            if (success) {
-                enablePerAppProxyAndRestart()
+            // Clipboard import must work before the app list finishes loading.
+            if (appsAll == null) {
+                appsAll = withContext(Dispatchers.IO) {
+                    sortApps(AppManagerUtil.loadNetworkAppList(app))
+                }
+                _displayedApps.value = applyFilter(currentQuery)
             }
+            val imported = AppSelection.parseProxyList(content)
+            val installed = appsAll.orEmpty().map { it.packageName }.toSet()
+            val selected = imported.packages.intersect(installed)
+            if (selected.isEmpty() && imported.packages.isNotEmpty()) {
+                toastError(R.string.toast_failure)
+                return@launchLoading
+            }
+            imported.bypassApps?.let { setBypassAppsEnabled(it) }
+            replaceBlacklist(selected)
+            enablePerAppProxyAndRestart()
+            toastSuccess(R.string.toast_success)
         }
     }
 
     fun exportProxyApp() {
-        val export = buildString {
-            append(_bypassApps.value)
-            _blacklist.value.forEach { packageName ->
-                append(System.lineSeparator())
-                append(packageName)
-            }
-        }
-        Utils.setClipboard(app, export)
+        Utils.setClipboard(
+            app,
+            AppSelection.exportProxyList(_bypassApps.value, _blacklist.value)
+        )
         toastSuccess(R.string.toast_success)
     }
 

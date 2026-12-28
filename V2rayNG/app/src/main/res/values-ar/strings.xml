@@ -832,6 +832,7 @@
     <string name="silco_warp_fallback_note">الأقسام أدناه تتحكم أيضًا في WireGuard/MASQUE المدمج المستخدم حيث لا يتوفر Aether؛ وMTU وعناوين IP المسموحة وSNI وملف TLS وتعدد الإرسال تنطبق على ذلك البديل فقط.</string>
     <string name="silco_emergency_mother_failed">تعذر جلب الاشتراك الأم؛ تحقق من اتصالك بالإنترنت وحاول مرة أخرى.</string>
     <string name="silco_emergency_ready">خوادم الطوارئ جاهزة: %1$d إعدادات من %2$d اشتراكات</string>
+    <string name="silco_no_new_configs">لا توجد إعدادات جديدة</string>
     <string name="silco_emergency_none">لم يأتِ أي إعداد من اشتراك الطوارئ؛ تحقق من اتصالك بالإنترنت وحاول مرة أخرى.</string>
     <string name="silco_auto_fetching">جارٍ جلب الخوادم واختبار البينغ…</string>
     <string name="silco_emergency_fetching">جارٍ جلب خوادم الطوارئ…</string>

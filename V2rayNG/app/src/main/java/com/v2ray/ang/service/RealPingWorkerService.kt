@@ -47,7 +47,6 @@ internal object RealPingExecutionLimiter {
      *  randomly showed -1 (2 of 10 one run, 4 the next). */
     suspend fun <T> runChainedWireGuard(block: () -> T): T =
         chainedWireGuardMutex.withLock { block() }
-    }
 }
 
 /**

@@ -728,6 +728,7 @@
     <string name="silco_pin_configs">Закрепить конфигурации</string>
     <string name="silco_move_to">Переместить в…</string>
     <string name="silco_download_as_file">Скачать как файл</string>
+    <string name="silco_connection_test_timeout">время теста истекло — нажмите ещё раз</string>
     <string name="silco_new_subscription">Новая подписка</string>
     <string name="silco_moved_count">Перемещено конфигураций: %1$d</string>
     <string name="silco_unpin_configs">Открепить конфигурации</string>

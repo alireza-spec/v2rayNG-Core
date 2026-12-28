@@ -3,6 +3,7 @@ package com.v2ray.ang.ui.mobile
 import java.io.ByteArrayOutputStream
 import java.util.Base64
 import java.util.zip.Deflater
+import java.util.zip.CRC32
 import java.util.zip.Inflater
 
 /**
@@ -10,7 +11,8 @@ import java.util.zip.Inflater
  *
  * The payload is base64url (no padding) of the shortest of raw-DEFLATE
  * or plain UTF-8 for `name\nconfig1\nconfig2...`, prefixed by one flag
- * byte ('z' deflated, 'p' plain). No host is involved, so the link
+ * byte ('z' deflated, 'p' plain) and followed by a CRC32 of the raw
+ * bytes, so truncated or altered links are rejected. No host is involved, so the link
  * only works inside SilcoNG; its length honestly grows with the number
  * and size of the configs it carries.
  */
@@ -113,10 +115,12 @@ object SilcoSubLink {
             .toByteArray(Charsets.UTF_8)
         if (raw.size > MAX_DECODED_BYTES) return null
         val deflated = deflate(raw)
+        val crc = CRC32().apply { update(raw) }.value
+        val checksum = ByteArray(4) { i -> (crc shr (24 - 8 * i)).toByte() }
         val body = if (deflated.size < raw.size) {
-            byteArrayOf('z'.code.toByte()) + deflated
+            byteArrayOf('z'.code.toByte()) + deflated + checksum
         } else {
-            byteArrayOf('p'.code.toByte()) + raw
+            byteArrayOf('p'.code.toByte()) + raw + checksum
         }
         return PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(body)
     }
@@ -134,12 +138,19 @@ object SilcoSubLink {
         } catch (e: IllegalArgumentException) {
             return null
         }
-        if (body.isEmpty()) return null
+        if (body.size < 6) return null
+        val data = body.copyOfRange(1, body.size - 4)
         val raw = when (body[0].toInt().toChar()) {
-            'p' -> body.copyOfRange(1, body.size)
-            'z' -> inflate(body.copyOfRange(1, body.size)) ?: return null
+            'p' -> data
+            'z' -> inflate(data) ?: return null
             else -> return null
         }
+        val expected = CRC32().apply { update(raw) }.value
+        var actual = 0L
+        for (i in body.size - 4 until body.size) {
+            actual = (actual shl 8) or (body[i].toLong() and 0xff)
+        }
+        if (actual != expected) return null
         if (raw.size > MAX_DECODED_BYTES) return null
         val text = raw.toString(Charsets.UTF_8)
         // Strict UTF-8: re-encoding must reproduce the bytes.

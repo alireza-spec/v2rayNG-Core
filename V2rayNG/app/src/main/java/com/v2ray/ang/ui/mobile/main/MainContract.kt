@@ -84,6 +84,12 @@ sealed interface MainAction {
     data class EditSubscription(val groupId: String, val remarks: String, val url: String) : MainAction
     data class SelectServer(val guid: String) : MainAction
     data class ToggleFavourite(val guid: String) : MainAction
+    /** Pin/unpin the selected configs inside [groupId] (the tab
+     *  where they were selected). */
+    data class TogglePinSelected(
+        val guids: List<String>,
+        val groupId: String
+    ) : MainAction
     /** [confirmedSystemDelete] is true only after the mandatory
      *  confirmation dialog for a locked system profile. */
     data class RemoveServer(

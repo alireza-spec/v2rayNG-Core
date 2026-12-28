@@ -673,6 +673,8 @@ class MainViewModel(
             is MainAction.ToggleFavourite -> toggleFavourite(action.guid)
             is MainAction.TogglePinSelected ->
                 togglePinSelected(action.guids, action.groupId)
+            is MainAction.MoveSelected ->
+                moveSelected(action.guids, action.targetGroupId)
             is MainAction.RemoveServer -> removeServerAndRefresh(action.guid, action.confirmedSystemDelete)
             is MainAction.Search -> filterConfig(action.query)
             is MainAction.ImportBatchConfig -> importBatchConfig(action.configText, action.destinationId)
@@ -1725,6 +1727,84 @@ class MainViewModel(
                     guids.size
                 )
             )
+        }
+    }
+
+    /** Move selected configs to another subscription (never a
+     *  copy): profile subscriptionId changes and the GUID leaves
+     *  its old list. Null target creates a new numbered SilcoNG
+     *  subscription (same naming/counter as silcong:// imports).
+     *  Locked system/Emergency profiles never move. */
+    private fun moveSelected(guids: List<String>, targetGroupId: String?) {
+        if (guids.isEmpty()) return
+        viewModelScope.launch(ioDispatcher) {
+            val movable = guids.distinct().filter { guid ->
+                val profile = MmkvManager.decodeServerConfig(guid)
+                profile != null && !MmkvManager.isShareLockedProfile(profile)
+            }
+            if (movable.isEmpty()) {
+                toast(R.string.silco_emergency_locked)
+                return@launch
+            }
+            val target = targetGroupId ?: run {
+                val existing = MmkvManager.decodeSubscriptions()
+                    .map { it.subscription.remarks }
+                val lastUsed = MmkvManager.decodeSettingsInt(
+                    AppConfig.CACHE_SILCO_SUB_LINK_COUNTER, 0
+                )
+                val (remarks, used) =
+                    com.v2ray.ang.ui.mobile.SilcoSubLink.resolveImportName(
+                        "", existing, lastUsed
+                    )
+                val guid = Utils.getUuid()
+                MmkvManager.encodeSubscription(
+                    guid,
+                    SubscriptionItem(
+                        remarks = remarks, url = "", enabled = true,
+                        autoUpdate = false, isLocal = true
+                    )
+                )
+                if (used != null) {
+                    MmkvManager.encodeSettings(
+                        AppConfig.CACHE_SILCO_SUB_LINK_COUNTER, used
+                    )
+                }
+                guid
+            }
+            val oldGroups = mutableSetOf<String>()
+            var moved = 0
+            movable.forEach { guid ->
+                val profile = MmkvManager.decodeServerConfig(guid)
+                    ?: return@forEach
+                val old = profile.subscriptionId
+                    .ifBlank { AppConfig.DEFAULT_SUBSCRIPTION_ID }
+                if (old == target) return@forEach
+                oldGroups += old
+                profile.subscriptionId = target
+                MmkvManager.encodeServerConfig(guid, profile)
+                val oldList = MmkvManager.decodeServerList(old)
+                if (oldList.remove(guid)) {
+                    MmkvManager.encodeServerList(oldList, old)
+                }
+                moved++
+            }
+            if (moved > 0) {
+                // Keep the moved configs in their selected order
+                // at the top of the destination.
+                val targetList = MmkvManager.decodeServerList(target)
+                val movedGuids = movable.filter { it in targetList }
+                MmkvManager.encodeServerList(
+                    (movedGuids + targetList.filter { it !in movedGuids })
+                        .toMutableList(),
+                    target
+                )
+                // Pins follow the config into its new group.
+                PinnedManager.moveToGroup(movable, target)
+                cacheMutex.withLock { groupDataCache.clear() }
+                setupGroupTab(forceRefresh = true).join()
+                subscriptionIdChanged(target)
+            }
+            toast(getString(R.string.silco_moved_count, moved))
         }
     }
 

@@ -1300,6 +1300,7 @@
     <string name="silco_pin_configs">Pin Config(s)</string>
     <string name="silco_move_to">Move to…</string>
     <string name="silco_download_as_file">Download as File</string>
+    <string name="silco_connection_test_timeout">timed out — tap to test again</string>
     <string name="silco_new_subscription">New Subscription</string>
     <string name="silco_moved_count">%1$d config(s) moved</string>
     <string name="silco_unpin_configs">Unpin Config(s)</string>

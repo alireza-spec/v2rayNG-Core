@@ -9,12 +9,19 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.annotation.ArrayRes
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -77,7 +85,12 @@ class SettingsActivity : BaseComponentActivity() {
             viewModel = viewModel,
             onBackClick = { finish() },
             onModeHelpClicked = { viewModel.openModeHelp(this) },
-            onSystemVpnSettingsClicked = { viewModel.openSystemVpnSettings(this) }
+            onSystemVpnSettingsClicked = { viewModel.openSystemVpnSettings(this) },
+            onResetDone = {
+                ThemeManager.refresh()
+                AppLocaleManager.setApplicationLanguage("auto")
+                recreate()
+            }
         )
     }
 }
@@ -88,7 +101,8 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     onBackClick: () -> Unit,
     onModeHelpClicked: () -> Unit,
-    onSystemVpnSettingsClicked: () -> Unit
+    onSystemVpnSettingsClicked: () -> Unit,
+    onResetDone: () -> Unit = {}
 ) {
     val listState = rememberLazyListState()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
@@ -102,6 +116,10 @@ fun SettingsScreen(
     var modeSettingsExpanded by rememberSaveable { mutableStateOf(true) }
     var smartSettingsExpanded by rememberSaveable { mutableStateOf(true) }
     var chainSubsSettingsExpanded by rememberSaveable { mutableStateOf(false) }
+    var searchActive by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var showResetConfirm by rememberSaveable { mutableStateOf(false) }
+    val searchScope = rememberCoroutineScope()
 
     var localDns by rememberMmkvBool(AppConfig.PREF_LOCAL_DNS_ENABLED, false)
     var fakeDns by rememberMmkvBool(AppConfig.PREF_FAKE_DNS_ENABLED, false)
@@ -230,10 +248,89 @@ fun SettingsScreen(
             AppTopBar(
                 title = stringResource(R.string.title_settings),
                 onBackClick = onBackClick,
-                isLoading = isLoading
+                isLoading = isLoading,
+                isSearchActive = searchActive,
+                searchQuery = searchQuery,
+                onSearchQueryChange = { searchQuery = it },
+                onSearchClose = {
+                    searchActive = false
+                    searchQuery = ""
+                },
+                searchPlaceholder = stringResource(R.string.silco_search_settings),
+                actions = {
+                    IconButton(onClick = {
+                        searchActive = !searchActive
+                        if (!searchActive) searchQuery = ""
+                    }) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_search_24dp),
+                            contentDescription = stringResource(R.string.silco_search_settings),
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    IconButton(onClick = { showResetConfirm = true }) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_restore_24dp),
+                            contentDescription = stringResource(R.string.silco_reset_settings_title),
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
             )
         }
     ) { innerPadding ->
+        if (searchActive && searchQuery.isNotBlank()) {
+            // Live filter over setting titles and descriptions in
+            // this Settings screen only, from the first typed word.
+            val results = SettingsSearch.entries.mapNotNull { entry ->
+                val title = stringResource(entry.title)
+                val summary = entry.summary?.let { stringResource(it) }
+                val section = stringResource(entry.sectionTitle)
+                if (SettingsSearch.matches(searchQuery, title, summary, section, entry.keywords)) {
+                    Triple(entry, title, listOfNotNull(section, summary).joinToString(" \u00B7 "))
+                } else {
+                    null
+                }
+            }
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (results.isEmpty()) {
+                    item {
+                        Text(
+                            text = stringResource(R.string.silco_search_no_results),
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+                items(results.size) { index ->
+                    val (entry, title, subtitle) = results[index]
+                    SettingsMenuItem(
+                        title = title,
+                        subtitle = subtitle,
+                        onClick = {
+                            when (entry.section) {
+                                0 -> uiSettingsExpanded = true
+                                1 -> vpnSettingsExpanded = true
+                                2 -> coreSettingsExpanded = true
+                                3 -> fragmentSettingsExpanded = true
+                                4 -> observatorySettingsExpanded = true
+                                5 -> advancedSettingsExpanded = true
+                                6 -> smartSettingsExpanded = true
+                                7 -> chainSubsSettingsExpanded = true
+                                else -> modeSettingsExpanded = true
+                            }
+                            searchActive = false
+                            searchQuery = ""
+                            searchScope.launch { listState.scrollToItem(entry.section) }
+                        }
+                    )
+                }
+            }
+            return@Scaffold
+        }
         // LazyColumn: only on-screen sections compose/measure on open.
         // A scrolling Column composed all ~100 rows of the six
         // default-expanded sections in the first frame (Helio G99 lag).
@@ -757,6 +854,11 @@ fun SettingsScreen(
                     checked = autoRealDelayAfterConfigs,
                     onCheckedChange = { autoRealDelayAfterConfigs = it }
                 )
+                SettingsMenuItem(
+                    title = stringResource(R.string.silco_reset_settings_title),
+                    subtitle = stringResource(R.string.silco_reset_settings_summary),
+                    onClick = { showResetConfirm = true }
+                )
             }
 
 
@@ -917,6 +1019,26 @@ fun SettingsScreen(
             NavigationBarsSpacer()
             } }
         }
+    }
+    if (showResetConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirm = false },
+            title = { Text(stringResource(R.string.silco_reset_settings_title)) },
+            text = { Text(stringResource(R.string.silco_reset_settings_confirm)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showResetConfirm = false
+                    viewModel.resetSettingsToDefault(onResetDone)
+                }) {
+                    Text(stringResource(R.string.silco_reset_default))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetConfirm = false }) {
+                    Text(stringResource(R.string.silco_cancel))
+                }
+            }
+        )
     }
     if (showLanQr) {
         val bind = SettingsManager.lanSharingBind()

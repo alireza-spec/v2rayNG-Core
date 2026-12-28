@@ -62,9 +62,13 @@ class SettingsResetTest {
         )
         fun remove(scope: SettingsManager.LaneSettingsScope) =
             MmkvManager.settingsKeysToRemoveScoped(keys, scope.prefixes, scope.preserve)
-        // Psiphon reset keeps identity and never touches WARP/CDN/app.
+        // Psiphon reset keeps identity, covers CDN Fronting on its
+        // screen (incl. scan results), never touches WARP/app.
         assertEquals(
-            listOf("silco_psi_region", "silco_psi_wild", "silco_psi_cdn_transport"),
+            listOf(
+                "silco_psi_region", "silco_psi_wild", "silco_psi_cdn_transport",
+                "silco_cdn_enabled", "silco_cdn_host_results"
+            ),
             remove(SettingsManager.LaneSettingsScope.PSIPHON)
         )
         // WARP reset keeps account/license and learned gateway.
@@ -72,9 +76,9 @@ class SettingsResetTest {
             listOf("silco_warp_mtu", "silco_aether_protocol"),
             remove(SettingsManager.LaneSettingsScope.WARP)
         )
-        // CDN reset keeps scan results; Psiphon CDN keys are not CDN scope.
+        // CDN reset clears scan results too; Psiphon CDN keys are not CDN scope.
         assertEquals(
-            listOf("silco_cdn_enabled"),
+            listOf("silco_cdn_enabled", "silco_cdn_host_results"),
             remove(SettingsManager.LaneSettingsScope.CDN)
         )
     }

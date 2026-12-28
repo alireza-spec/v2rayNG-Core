@@ -370,7 +370,7 @@ private fun ServerListPage(
                         ) { content() }
                     }
                 } else {
-                    content()
+                    Box(modifier = Modifier.animateItem(placementSpec = androidx.compose.animation.core.tween(220))) { content() }
                 }
             }
         }
@@ -420,6 +420,7 @@ private fun ServerListPage(
                         }
                     }
                 } else {
+                    Column(modifier = Modifier.animateItem(placementSpec = androidx.compose.animation.core.tween(220))) {
                     ServerItemRow(
                         row = row,
                         isSelected = row.guid == selectedGuid,
@@ -432,6 +433,7 @@ private fun ServerListPage(
                         onLongPressSelect = onLongPressSelect
                     )
                     ItemDivider()
+                    }
                 }
             }
         }

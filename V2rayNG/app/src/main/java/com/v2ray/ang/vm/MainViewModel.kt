@@ -1980,7 +1980,23 @@ class MainViewModel(
         viewModelScope.launch {
             delay(CURRENT_TEST_WATCHDOG_MS)
             if (uiState.value.isTesting && testRequests.bulk == null) {
-                resetTestStatus()
+                // Never silently fall back to "Connected": the
+                // probe timed out, say so plainly.
+                _uiState.update {
+                    it.copy(
+                        isTesting = false,
+                        status = MainStatus.ConnectionTest(
+                            ConnectionTestResult(
+                                delayMillis = -1L,
+                                errorMessage = getString(
+                                    R.string.silco_connection_test_timeout
+                                ),
+                                country = null,
+                                ipAddress = null
+                            )
+                        )
+                    )
+                }
             }
         }
     }

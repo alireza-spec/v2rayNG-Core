@@ -35,6 +35,7 @@ import com.v2ray.ang.handler.AutoRealDelay
 import com.v2ray.ang.handler.DataChangeBus
 import com.v2ray.ang.handler.FavouritesManager
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.PinnedManager
 import com.v2ray.ang.handler.SettingsChangeManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.SubscriptionUpdater
@@ -670,6 +671,8 @@ class MainViewModel(
             is MainAction.EditSubscription -> editSubscription(action)
             is MainAction.SelectServer -> updateSelectedGuid(action.guid)
             is MainAction.ToggleFavourite -> toggleFavourite(action.guid)
+            is MainAction.TogglePinSelected ->
+                togglePinSelected(action.guids, action.groupId)
             is MainAction.RemoveServer -> removeServerAndRefresh(action.guid, action.confirmedSystemDelete)
             is MainAction.Search -> filterConfig(action.query)
             is MainAction.ImportBatchConfig -> importBatchConfig(action.configText, action.destinationId)
@@ -802,6 +805,11 @@ class MainViewModel(
                     subscription?.remarks == MmkvManager.EMERGENCY_SUBSCRIPTION_NAME,
             ),
             isFiltered = keyword.isNotEmpty(),
+            pinnedGuids = if (groupId.isEmpty()) {
+                PinnedManager.allPinnedGuids()
+            } else {
+                PinnedManager.pinnedSet(groupId)
+            },
             subscription = subscription,
             usageRefreshing = previous.usageRefreshing,
         )
@@ -1074,9 +1082,12 @@ class MainViewModel(
                         ?: uiState.value.selectedGroupId)
                         .takeUnless { FavouritesManager.isFavouritesGroup(it) }
                         ?: AppConfig.DEFAULT_SUBSCRIPTION_ID
-                    val (count, countSub) = importBatchConfigFromText(
-                        configText, destination, true
-                    )
+                    val (count, countSub) =
+                        if (com.v2ray.ang.ui.mobile.SilcoSubLink.isSubLink(configText)) {
+                            AngConfigManager.importSilcoSubLink(configText) to 0
+                        } else {
+                            importBatchConfigFromText(configText, destination, true)
+                        }
                     when {
                         count > 0 -> {
                             toast(getString(R.string.title_import_config_count, count))
@@ -1511,7 +1522,7 @@ class MainViewModel(
                 // Emergency is locked: name/link edits never apply.
                 if (MmkvManager.isEmergencySubscription(current)) return@launch
                 current.remarks = action.remarks
-                current.url = action.url
+                current.url = com.v2ray.ang.util.Utils.cleanSubscriptionUrl(action.url)
                 MmkvManager.encodeSubscription(action.groupId, current)
                 com.v2ray.ang.handler.SettingsChangeManager.makeSetupGroupTab()
                 setupGroupTab(forceRefresh = true)
@@ -1669,6 +1680,51 @@ class MainViewModel(
             _uiState.update { it.copy(favouriteGuids = FavouritesManager.set()) }
             cacheMutex.withLock { groupDataCache.remove(FavouritesManager.GROUP_ID) }
             setupGroupTab(forceRefresh = true)
+        }
+    }
+
+    /** Pin/unpin selected configs in the group where they were
+     *  selected (All pins each in its own subscription). Pinned
+     *  stay on top through sort/new configs; ping tests still run
+     *  on them like the rest, they just never move. */
+    private fun togglePinSelected(guids: List<String>, groupId: String) {
+        if (guids.isEmpty()) return
+        viewModelScope.launch(ioDispatcher) {
+            val pinned = if (groupId.isEmpty()) {
+                // All group: pin each config in its own group.
+                val byGroup = guids.groupBy { guid ->
+                    MmkvManager.decodeServerConfig(guid)?.subscriptionId.orEmpty()
+                }
+                byGroup.map { (ownGroup, ownGuids) ->
+                    PinnedManager.toggle(ownGroup, ownGuids)
+                }.any { it }
+            } else {
+                PinnedManager.toggle(groupId, guids)
+            }
+            // Re-apply stored order so pins jump to the top now.
+            val affected = if (groupId.isEmpty()) {
+                guids.mapNotNull {
+                    MmkvManager.decodeServerConfig(it)?.subscriptionId
+                }.toSet() + groupId
+            } else setOf(groupId)
+            affected.forEach { id ->
+                if (id.isNotEmpty() &&
+                    !FavouritesManager.isFavouritesGroup(id)
+                ) {
+                    MmkvManager.encodeServerList(
+                        MmkvManager.decodeServerList(id), id
+                    )
+                }
+                cacheMutex.withLock { groupDataCache.remove(id) }
+                updateGroupUi(id, loadGroup(id, forceRefresh = true))
+            }
+            toast(
+                getString(
+                    if (pinned) R.string.silco_pinned_count
+                    else R.string.silco_unpinned_count,
+                    guids.size
+                )
+            )
         }
     }
 
@@ -2025,9 +2081,13 @@ class MainViewModel(
     }
 
     private fun getServerGuidList(groupId: String): List<String> = when {
-        groupId.isEmpty() -> MmkvManager.decodeAllServerList()
+        groupId.isEmpty() -> PinnedManager.applyOrder(
+            groupId, MmkvManager.decodeAllServerList()
+        )
         FavouritesManager.isFavouritesGroup(groupId) -> FavouritesManager.list()
-        else -> MmkvManager.decodeServerList(groupId)
+        else -> PinnedManager.applyOrder(
+            groupId, MmkvManager.decodeServerList(groupId)
+        )
     }
 
     private fun removeInvalidServersInGroup(groupId: String): Int =

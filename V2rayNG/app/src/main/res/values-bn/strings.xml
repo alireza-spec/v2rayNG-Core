@@ -724,6 +724,7 @@
     <string name="silco_pin_configs">কনফিগ পিন করুন</string>
     <string name="silco_move_to">সরান…</string>
     <string name="silco_download_as_file">ফাইল হিসেবে ডাউনলোড</string>
+    <string name="silco_connection_test_timeout">পরীক্ষার সময় শেষ — আবার চাপ দিন</string>
     <string name="silco_new_subscription">নতুন সাবস্ক্রিপশন</string>
     <string name="silco_moved_count">%1$dটি কনফিগ সরানো হয়েছে</string>
     <string name="silco_unpin_configs">কনফিগ আনপিন করুন</string>

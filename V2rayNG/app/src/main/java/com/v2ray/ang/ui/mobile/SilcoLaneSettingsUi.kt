@@ -720,6 +720,7 @@ fun WarpSettingsSection(onStatus: (String) -> Unit) {
     val pasteFilledText = stringResource(R.string.silco_warp_paste_filled)
     val scanNoneText = stringResource(R.string.silco_warp_scan_none)
     val scanBestFmt = stringResource(R.string.silco_warp_scan_best)
+    val msFmt = stringResource(R.string.silco_tool_ms)
 
     Column(Modifier.fillMaxWidth()) {
     Note(stringResource(R.string.silco_set_apply_note))
@@ -985,12 +986,7 @@ fun WarpSettingsSection(onStatus: (String) -> Unit) {
                     // Real TCP connect times to MASQUE H2 edges (clean-IP
                     // reachability); the best is saved as the MASQUE host.
                     // WireGuard is UDP, so no TCP ping is faked for it.
-                    val hosts = listOf(
-                        "162.159.198.2", "162.159.198.1", "162.159.198.3",
-                        "162.159.198.4", "162.159.198.10", "162.159.199.2",
-                        "162.159.192.1", "162.159.193.1", "188.114.96.1",
-                        "188.114.97.1", "188.114.98.1", "188.114.99.1"
-                    )
+                    val hosts = SilcoNetToolsLogic.WARP_ENDPOINTS
                     val hits = withContext(Dispatchers.IO) {
                         hosts.map { host ->
                             val t0 = System.currentTimeMillis()
@@ -1009,7 +1005,7 @@ fun WarpSettingsSection(onStatus: (String) -> Unit) {
                         SilcoLaneSettings.setWarpMasqueHost(hits.first().first)
                         scanResult = String.format(
                             scanBestFmt,
-                            hits.joinToString("\n") { "${it.first} — ${it.second}ms" }
+                            hits.joinToString("\n") { "${it.first} — " + String.format(msFmt, it.second) }
                         )
                     }
                     onStatus(scanResult)

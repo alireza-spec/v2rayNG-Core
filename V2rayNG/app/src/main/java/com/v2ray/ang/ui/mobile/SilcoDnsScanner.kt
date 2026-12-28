@@ -168,7 +168,7 @@ fun SilcoDnsScannerSection(onStatus: (String) -> Unit) {
         healthy.take(30).forEach { (ip, ms) ->
             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(ip, Modifier.weight(1f))
-                Text("$ms ms", color = MaterialTheme.colorScheme.primary)
+                Text(stringResource(R.string.silco_tool_ms, ms), color = MaterialTheme.colorScheme.primary)
                 TextButton(onClick = { clipboard.setText(AnnotatedString(ip)); onStatus(copiedMsg) }) {
                     Text(stringResource(R.string.silco_dns_scanner_copy))
                 }

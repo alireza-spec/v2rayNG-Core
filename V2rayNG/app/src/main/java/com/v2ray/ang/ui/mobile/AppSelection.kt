@@ -40,6 +40,23 @@ internal object AppSelection {
         }
     }
 
+    /** v2rayNG-compatible clipboard format: line 1 bypass flag, then packages. */
+    fun exportProxyList(bypassApps: Boolean, packages: Collection<String>): String =
+        (listOf(bypassApps.toString()) + packages.map { it.trim() }
+            .filter { it.isNotEmpty() }.distinct().sorted()).joinToString("\n")
+
+    data class ImportedProxyList(val bypassApps: Boolean?, val packages: Set<String>)
+
+    /** Exact-line parse of an exported list; null flag = plain package list. */
+    fun parseProxyList(content: String): ImportedProxyList {
+        val lines = content.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val flag = lines.firstOrNull()?.lowercase()
+            ?.takeIf { it == "true" || it == "false" }?.toBoolean()
+        val packages = (if (flag != null) lines.drop(1) else lines)
+            .filter { it.contains('.') && !it.contains(' ') }.toSet()
+        return ImportedProxyList(flag, packages)
+    }
+
     private fun shouldProxy(packageName: String, proxyAppList: String, forceGoogleApps: Boolean): Boolean {
         if (forceGoogleApps) {
             if (packageName == "com.google.android.webview") return false

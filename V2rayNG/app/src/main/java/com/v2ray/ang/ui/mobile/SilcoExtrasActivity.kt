@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -53,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -80,6 +82,7 @@ import com.v2ray.ang.core.SilcoConnect
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.DataChangeBus
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.SpeedtestManager
 import com.v2ray.ang.ui.mobile.base.BaseComponentActivity
 import com.v2ray.ang.ui.mobile.compose.AppTopBar
@@ -176,6 +179,19 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         val scope = rememberCoroutineScope()
         var status by rememberSaveable { mutableStateOf("") }
         val section = intent?.getStringExtra(EXTRA_SECTION) ?: SECTION_TOOLS
+        // Header icons, each scoped to its own section only:
+        // Psiphon / WARP search + reset, CDN reset only,
+        // Tools search only (never a reset).
+        val laneScope = when (section) {
+            SECTION_PSIPHON -> SilcoLaneSearch.Scope.PSIPHON
+            SECTION_WARP -> SilcoLaneSearch.Scope.WARP
+            SECTION_CDN -> SilcoLaneSearch.Scope.CDN
+            else -> SilcoLaneSearch.Scope.TOOLS
+        }
+        var laneSearchActive by rememberSaveable { mutableStateOf(false) }
+        var laneSearchQuery by rememberSaveable { mutableStateOf("") }
+        var showLaneResetConfirm by rememberSaveable { mutableStateOf(false) }
+        var laneResetTick by rememberSaveable { mutableIntStateOf(0) }
         var autoOpen by remember { mutableStateOf(MmkvManager.decodeSettingsBool(KEY_AUTO_OPEN, false)) }
         var pingTimeout by rememberSaveable {
             mutableIntStateOf(
@@ -203,6 +219,15 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         var vlessInput by rememberSaveable { mutableStateOf("") }
         var extractInput by rememberSaveable { mutableStateOf("") }
         var downloadInput by rememberSaveable { mutableStateOf("") }
+        var hunterInput by rememberSaveable { mutableStateOf("") }
+        var echInput by rememberSaveable { mutableStateOf("") }
+        // WireGuard text holds a private key: never in saved state.
+        var wgInput by remember { mutableStateOf("") }
+        var wgPendingSave by remember { mutableStateOf<String?>(null) }
+        var ovpnInput by remember { mutableStateOf("") }
+        var ovpnPendingSave by remember { mutableStateOf<String?>(null) }
+        var subLinkName by remember { mutableStateOf("") }
+        var subLinkInput by remember { mutableStateOf("") }
         var qrBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
         var qrInput by rememberSaveable { mutableStateOf("") }
 
@@ -281,6 +306,109 @@ class SilcoExtrasActivity : BaseComponentActivity() {
             }
         }
 
+        fun wgInvalid(error: SilcoWireGuardConvert.Error): String = getString(
+            R.string.silco_tool_wg_invalid,
+            getString(
+                when (error) {
+                    SilcoWireGuardConvert.Error.EMPTY -> R.string.silco_tool_wg_err_empty
+                    SilcoWireGuardConvert.Error.FORMAT -> R.string.silco_tool_wg_err_format
+                    SilcoWireGuardConvert.Error.INTERFACE -> R.string.silco_tool_wg_err_interface
+                    SilcoWireGuardConvert.Error.PEER -> R.string.silco_tool_wg_err_peer
+                    SilcoWireGuardConvert.Error.KEY -> R.string.silco_tool_wg_err_key
+                }
+            )
+        )
+
+        // WireGuard .conf -> exact text: bytes decoded as strict
+        // UTF-8 and shown/copied unchanged (no trim or rewrite),
+        // so text -> .conf later returns the identical file.
+        val wgFilePicker = rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocument()
+        ) { uri: Uri? ->
+            if (uri != null) {
+                results.remove("wgsave")
+                runTool("wgfile", R.string.silco_tool_wg, 30_000) {
+                    val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw IllegalStateException("open failed")
+                    val text = bytes.toString(Charsets.UTF_8)
+                    // Strict: re-encoding must reproduce the file
+                    // bytes exactly, else it was not UTF-8 text.
+                    if (!text.toByteArray(Charsets.UTF_8).contentEquals(bytes)) {
+                        wgInvalid(SilcoWireGuardConvert.Error.FORMAT)
+                    } else {
+                        SilcoWireGuardConvert.validate(text)?.let { wgInvalid(it) } ?: text
+                    }
+                }
+            }
+        }
+        // WireGuard text -> .conf download via SAF: the pasted
+        // text is written byte for byte, nothing added.
+        val wgSaveLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("application/octet-stream")
+        ) { uri: Uri? ->
+            val text = wgPendingSave
+            wgPendingSave = null
+            if (uri != null && text != null) {
+                runTool("wgsave", R.string.silco_tool_wg_download, 30_000) {
+                    val out = contentResolver.openOutputStream(uri, "wt")
+                        ?: throw IllegalStateException("open failed")
+                    out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                    getString(R.string.silco_tool_wg_saved)
+                }
+            }
+        }
+
+        fun ovpnInvalid(error: SilcoOpenVpnConvert.Error): String = getString(
+            R.string.silco_tool_ovpn_invalid,
+            getString(
+                when (error) {
+                    SilcoOpenVpnConvert.Error.EMPTY -> R.string.silco_tool_wg_err_empty
+                    SilcoOpenVpnConvert.Error.FORMAT -> R.string.silco_tool_wg_err_format
+                    SilcoOpenVpnConvert.Error.REMOTE -> R.string.silco_tool_ovpn_err_remote
+                    SilcoOpenVpnConvert.Error.BLOCK -> R.string.silco_tool_ovpn_err_block
+                }
+            )
+        )
+
+        // OpenVPN .ovpn -> exact text: bytes decoded as strict
+        // UTF-8 and shown/copied unchanged (no trim or rewrite),
+        // so text -> .ovpn later returns the identical file.
+        val ovpnFilePicker = rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocument()
+        ) { uri: Uri? ->
+            if (uri != null) {
+                results.remove("ovpnsave")
+                runTool("ovpnfile", R.string.silco_tool_ovpn, 30_000) {
+                    val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw IllegalStateException("open failed")
+                    val text = bytes.toString(Charsets.UTF_8)
+                    // Strict: re-encoding must reproduce the file
+                    // bytes exactly, else it was not UTF-8 text.
+                    if (!text.toByteArray(Charsets.UTF_8).contentEquals(bytes)) {
+                        ovpnInvalid(SilcoOpenVpnConvert.Error.FORMAT)
+                    } else {
+                        SilcoOpenVpnConvert.validate(text)?.let { ovpnInvalid(it) } ?: text
+                    }
+                }
+            }
+        }
+        // OpenVPN text -> .ovpn download via SAF: the pasted
+        // text is written byte for byte, nothing added.
+        val ovpnSaveLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("application/octet-stream")
+        ) { uri: Uri? ->
+            val text = ovpnPendingSave
+            ovpnPendingSave = null
+            if (uri != null && text != null) {
+                runTool("ovpnsave", R.string.silco_tool_ovpn_download, 30_000) {
+                    val out = contentResolver.openOutputStream(uri, "wt")
+                        ?: throw IllegalStateException("open failed")
+                    out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                    getString(R.string.silco_tool_ovpn_saved)
+                }
+            }
+        }
+
         Scaffold(
             topBar = {
                 AppTopBar(
@@ -292,11 +420,147 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                             else -> R.string.silco_extras_title
                         }
                     ),
-                    onBackClick = { finish() }
+                    onBackClick = { finish() },
+                    isSearchActive = laneSearchActive,
+                    searchQuery = laneSearchQuery,
+                    onSearchQueryChange = { laneSearchQuery = it },
+                    onSearchClose = {
+                        laneSearchActive = false
+                        laneSearchQuery = ""
+                    },
+                    searchPlaceholder = stringResource(
+                        if (laneScope == SilcoLaneSearch.Scope.TOOLS)
+                            R.string.silco_search_tools
+                        else R.string.silco_search_settings
+                    ),
+                    actions = {
+                        // Neat header icons: same 24dp size and
+                        // place in every section. CDN Fronting:
+                        // reset only. Tools: search only.
+                        if (laneScope != SilcoLaneSearch.Scope.CDN) IconButton(onClick = {
+                            laneSearchActive = !laneSearchActive
+                            if (!laneSearchActive) laneSearchQuery = ""
+                        }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_search_24dp),
+                                contentDescription = stringResource(
+                                    if (laneScope == SilcoLaneSearch.Scope.TOOLS)
+                                        R.string.silco_search_tools
+                                    else R.string.silco_search_settings
+                                ),
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        if (laneScope != SilcoLaneSearch.Scope.TOOLS) IconButton(
+                            onClick = { showLaneResetConfirm = true }
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_restore_24dp),
+                                contentDescription = stringResource(
+                                    R.string.silco_reset_settings_title
+                                ),
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
                 )
             }
         ) { pad ->
             Column(Modifier.fillMaxSize().padding(pad)) {
+                if (showLaneResetConfirm && laneScope != SilcoLaneSearch.Scope.TOOLS) {
+                    AlertDialog(
+                        onDismissRequest = { showLaneResetConfirm = false },
+                        title = { Text(stringResource(R.string.silco_reset_settings_title)) },
+                        text = {
+                            Text(
+                                stringResource(
+                                    when (laneScope) {
+                                        SilcoLaneSearch.Scope.PSIPHON ->
+                                            R.string.silco_reset_psiphon_confirm
+                                        SilcoLaneSearch.Scope.WARP ->
+                                            R.string.silco_reset_warp_confirm
+                                        SilcoLaneSearch.Scope.CDN ->
+                                            R.string.silco_reset_cdn_confirm
+                                        // Tools has no reset; unreachable.
+                                        SilcoLaneSearch.Scope.TOOLS ->
+                                            R.string.silco_reset_cdn_confirm
+                                    }
+                                )
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                showLaneResetConfirm = false
+                                SettingsManager.resetLaneSettingsToDefault(
+                                    when (laneScope) {
+                                        SilcoLaneSearch.Scope.PSIPHON ->
+                                            SettingsManager.LaneSettingsScope.PSIPHON
+                                        SilcoLaneSearch.Scope.WARP ->
+                                            SettingsManager.LaneSettingsScope.WARP
+                                        SilcoLaneSearch.Scope.CDN ->
+                                            SettingsManager.LaneSettingsScope.CDN
+                                        // Tools has no reset; unreachable.
+                                        SilcoLaneSearch.Scope.TOOLS ->
+                                            SettingsManager.LaneSettingsScope.CDN
+                                    }
+                                )
+                                // Recompose the section so every row
+                                // reloads its default value.
+                                laneResetTick++
+                                status = getString(R.string.silco_reset_section_done)
+                            }) {
+                                Text(stringResource(R.string.silco_reset_settings_title))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showLaneResetConfirm = false }) {
+                                Text(stringResource(R.string.action_cancel))
+                            }
+                        }
+                    )
+                }
+                if (laneSearchActive && laneSearchQuery.isNotBlank()) {
+                    // Live search inside this section only, including
+                    // options in collapsed section cards.
+                    val laneResults = SilcoLaneSearch.entriesFor(laneScope).mapNotNull { entry ->
+                        val title = stringResource(entry.title)
+                        if (SettingsSearch.matches(
+                                laneSearchQuery, title, null, "", entry.keywords
+                            )
+                        ) entry to title else null
+                    }
+                    Column(
+                        Modifier.weight(1f).fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        if (laneResults.isEmpty()) {
+                            Text(stringResource(R.string.silco_search_no_results))
+                        }
+                        laneResults.forEach { (entry, title) ->
+                            TextButton(onClick = {
+                                laneSearchActive = false
+                                laneSearchQuery = ""
+                                // Open the (possibly collapsed)
+                                // Tools group holding this result.
+                                when (entry.group) {
+                                    "connection" -> connectionExpanded = true
+                                    "network" -> networkExpanded = true
+                                    "text" -> textExpanded = true
+                                    "qr" -> qrExpanded = true
+                                    "config" -> configExpanded = true
+                                    "diagnostics" -> diagnosticsExpanded = true
+                                }
+                            }) {
+                                Text(
+                                    title,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+                    return@Column
+                }
                 // Latest status, pinned at the top so it is always visible.
                 if (status.isNotEmpty()) {
                     Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
@@ -343,6 +607,7 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                         .verticalScroll(scrollState)
                         .padding(bottom = 16.dp)
                 ) {
+                  key(laneResetTick) {
                     when (section) {
                         SECTION_WARP -> {
                             val silcoStatus by SilcoConnect.status.collectAsState()
@@ -605,7 +870,7 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                                 title = stringResource(R.string.silco_tools_section_network),
                                 iconRes = R.drawable.ic_globe_24dp,
                                 expanded = networkExpanded,
-                                busy = listOf("ipscan", "dns", "port", "domain", "host", "location", "download").any { isBusy(it) },
+                                busy = listOf("ipscan", "dns", "port", "domain", "host", "location", "download", "hunter").any { isBusy(it) },
                                 onExpandedChange = { networkExpanded = it }
                             ) {
                                 ToolItem(
@@ -633,6 +898,22 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                                     }
                                 )
                                 SilcoDnsScannerSection { status = it }
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_hunter),
+                                    iconRes = R.drawable.ic_search_24dp,
+                                    desc = stringResource(R.string.silco_tool_hunter_desc),
+                                    buttonText = stringResource(R.string.silco_tool_run),
+                                    busy = isBusy("hunter"),
+                                    result = results["hunter"],
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = { runTool("hunter", R.string.silco_tool_hunter, 25_000) { dnsHunter(hunterInput) } },
+                                    inputContent = {
+                                        ToolInputField(
+                                            value = hunterInput, onValueChange = { hunterInput = it },
+                                            labelRes = R.string.silco_tool_hunter_input, enabled = !isBusy("hunter"),
+                                        )
+                                    }
+                                )
                                 ToolItem(
                                     title = stringResource(R.string.silco_tool_port),
                                     iconRes = R.drawable.ic_lock_24dp,
@@ -902,7 +1183,7 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                                 title = stringResource(R.string.silco_tools_section_config),
                                 iconRes = R.drawable.ic_settings_24dp,
                                 expanded = configExpanded,
-                                busy = listOf("vlessmod", "extract").any { isBusy(it) },
+                                busy = listOf("vlessmod", "extract", "ech", "wgfile", "wgsave", "ovpnfile", "ovpnsave", "sublink", "subextract").any { isBusy(it) },
                                 onExpandedChange = { configExpanded = it }
                             ) {
                                 ToolItem(
@@ -924,6 +1205,228 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                                             labelRes = R.string.silco_tool_vless_input, enabled = !isBusy("vlessmod"),
                                             singleLine = false, minLines = 3, maxLines = 8, keyboardType = KeyboardType.Ascii,
                                         )
+                                    }
+                                )
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_ech),
+                                    iconRes = R.drawable.ic_lock_24dp,
+                                    desc = stringResource(R.string.silco_tool_ech_desc),
+                                    buttonText = stringResource(R.string.silco_tool_run),
+                                    busy = isBusy("ech"),
+                                    result = results["ech"],
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = { runTool("ech", R.string.silco_tool_ech, 25_000) { echFetch(echInput) } },
+                                    inputContent = {
+                                        ToolInputField(
+                                            value = echInput, onValueChange = { echInput = it },
+                                            labelRes = R.string.silco_tool_ech_input, enabled = !isBusy("ech"),
+                                        )
+                                    }
+                                )
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_wg),
+                                    iconRes = R.drawable.ic_file_24dp,
+                                    desc = stringResource(R.string.silco_tool_wg_desc),
+                                    buttonText = stringResource(R.string.silco_tool_wg_download),
+                                    busy = isBusy("wgsave"),
+                                    result = results["wgfile"] ?: results["wgsave"],
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = {
+                                        results.remove("wgfile")
+                                        val error = SilcoWireGuardConvert.validate(wgInput)
+                                        if (error != null) {
+                                            results["wgsave"] = wgInvalid(error)
+                                            status = wgInvalid(error)
+                                        } else {
+                                            wgPendingSave = wgInput
+                                            runCatching { wgSaveLauncher.launch("wireguard.conf") }
+                                                .onFailure {
+                                                    wgPendingSave = null
+                                                    status = getString(
+                                                        R.string.silco_error_detail,
+                                                        it.message ?: it.javaClass.simpleName
+                                                    )
+                                                }
+                                        }
+                                    },
+                                    inputContent = {
+                                        ToolInputField(
+                                            value = wgInput, onValueChange = { wgInput = it },
+                                            labelRes = R.string.silco_tool_wg_input, enabled = !isBusy("wgsave"),
+                                            singleLine = false, minLines = 4, maxLines = 10, keyboardType = KeyboardType.Ascii,
+                                        )
+                                    },
+                                    extraContent = {
+                                        Spacer(Modifier.height(8.dp))
+                                        OutlinedButton(
+                                            onClick = {
+                                                runCatching {
+                                                    wgFilePicker.launch(arrayOf("*/*"))
+                                                }.onFailure {
+                                                    status = getString(
+                                                        R.string.silco_error_detail,
+                                                        it.message ?: it.javaClass.simpleName
+                                                    )
+                                                }
+                                            },
+                                            enabled = !isBusy("wgfile"),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            if (isBusy("wgfile")) {
+                                                CircularProgressIndicator(
+                                                    Modifier.size(16.dp), strokeWidth = 2.dp
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                            } else {
+                                                Icon(
+                                                    painterResource(R.drawable.ic_file_24dp),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                            }
+                                            Text(stringResource(R.string.silco_tool_wg_choose))
+                                        }
+                                    }
+                                )
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_ovpn),
+                                    iconRes = R.drawable.ic_file_24dp,
+                                    desc = stringResource(R.string.silco_tool_ovpn_desc),
+                                    buttonText = stringResource(R.string.silco_tool_ovpn_download),
+                                    busy = isBusy("ovpnsave"),
+                                    result = results["ovpnfile"] ?: results["ovpnsave"],
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = {
+                                        results.remove("ovpnfile")
+                                        val error = SilcoOpenVpnConvert.validate(ovpnInput)
+                                        if (error != null) {
+                                            results["ovpnsave"] = ovpnInvalid(error)
+                                            status = ovpnInvalid(error)
+                                        } else {
+                                            ovpnPendingSave = ovpnInput
+                                            runCatching { ovpnSaveLauncher.launch("openvpn.ovpn") }
+                                                .onFailure {
+                                                    ovpnPendingSave = null
+                                                    status = getString(
+                                                        R.string.silco_error_detail,
+                                                        it.message ?: it.javaClass.simpleName
+                                                    )
+                                                }
+                                        }
+                                    },
+                                    inputContent = {
+                                        ToolInputField(
+                                            value = ovpnInput, onValueChange = { ovpnInput = it },
+                                            labelRes = R.string.silco_tool_ovpn_input, enabled = !isBusy("ovpnsave"),
+                                            singleLine = false, minLines = 4, maxLines = 10, keyboardType = KeyboardType.Ascii,
+                                        )
+                                    },
+                                    extraContent = {
+                                        Spacer(Modifier.height(8.dp))
+                                        OutlinedButton(
+                                            onClick = {
+                                                runCatching {
+                                                    ovpnFilePicker.launch(arrayOf("*/*"))
+                                                }.onFailure {
+                                                    status = getString(
+                                                        R.string.silco_error_detail,
+                                                        it.message ?: it.javaClass.simpleName
+                                                    )
+                                                }
+                                            },
+                                            enabled = !isBusy("ovpnfile"),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            if (isBusy("ovpnfile")) {
+                                                CircularProgressIndicator(
+                                                    Modifier.size(16.dp), strokeWidth = 2.dp
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                            } else {
+                                                Icon(
+                                                    painterResource(R.drawable.ic_file_24dp),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                            }
+                                            Text(stringResource(R.string.silco_tool_ovpn_choose))
+                                        }
+                                    }
+                                )
+                                ToolItem(
+                                    title = stringResource(R.string.silco_tool_sublink),
+                                    iconRes = R.drawable.ic_description_24dp,
+                                    desc = stringResource(R.string.silco_tool_sublink_desc),
+                                    buttonText = stringResource(R.string.silco_tool_sublink_create),
+                                    busy = isBusy("sublink"),
+                                    result = results["sublink"],
+                                    onCopy = { status = getString(R.string.silco_tool_copied) },
+                                    onRun = {
+                                        runTool("sublink", R.string.silco_tool_sublink, 10_000) {
+                                            val link = SilcoSubLink.encode(subLinkName, subLinkInput)
+                                            if (link == null) {
+                                                getString(R.string.silco_tool_sublink_invalid)
+                                            } else {
+                                                getString(
+                                                    R.string.silco_tool_sublink_created,
+                                                    link.length
+                                                ) + "\n" + link
+                                            }
+                                        }
+                                    },
+                                    inputContent = {
+                                        Column {
+                                            ToolInputField(
+                                                value = subLinkName,
+                                                onValueChange = { subLinkName = it },
+                                                labelRes = R.string.silco_tool_sublink_name,
+                                                enabled = !isBusy("sublink"),
+                                            )
+                                            Spacer(Modifier.height(8.dp))
+                                            ToolInputField(
+                                                value = subLinkInput,
+                                                onValueChange = { subLinkInput = it },
+                                                labelRes = R.string.silco_tool_sublink_input,
+                                                enabled = !isBusy("sublink"),
+                                                singleLine = false, minLines = 4, maxLines = 10,
+                                                keyboardType = KeyboardType.Ascii,
+                                            )
+                                        }
+                                    },
+                                    extraContent = {
+                                        Spacer(Modifier.height(8.dp))
+                                        OutlinedButton(
+                                            onClick = {
+                                                runTool(
+                                                    "subextract",
+                                                    R.string.silco_tool_sublink_extract, 10_000
+                                                ) {
+                                                    val decoded =
+                                                        SilcoSubLink.decode(subLinkInput)
+                                                    if (decoded == null) {
+                                                        getString(
+                                                            R.string.silco_tool_sublink_invalid
+                                                        )
+                                                    } else {
+                                                        decoded.name + "\n" +
+                                                            decoded.configs.joinToString("\n")
+                                                    }
+                                                }
+                                            },
+                                            enabled = !isBusy("subextract"),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                stringResource(
+                                                    R.string.silco_tool_sublink_extract
+                                                )
+                                            )
+                                        }
+                                        ResultBox(results["subextract"]) {
+                                            status = getString(R.string.silco_tool_copied)
+                                        }
                                     }
                                 )
                                 ToolItem(
@@ -1002,6 +1505,7 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                             }
                         }
                     }
+                  }
                 }
             }
         }
@@ -1397,10 +1901,10 @@ class SilcoExtrasActivity : BaseComponentActivity() {
             .callTimeout(callTimeoutSec, TimeUnit.SECONDS)
             .build()
 
-    private fun fetchJson(url: String): JSONObject? {
+    private fun fetchJson(url: String, accept: String = "application/json"): JSONObject? {
         val request = Request.Builder().url(url)
             .header("User-Agent", "SilcoNG")
-            .header("Accept", "application/json")
+            .header("Accept", accept)
             .build()
         return httpClient().newCall(request).execute().use { res ->
             if (!res.isSuccessful) null
@@ -1442,13 +1946,24 @@ class SilcoExtrasActivity : BaseComponentActivity() {
             .filter { it.isNotBlank() }.joinToString(", ").ifEmpty { unknown }
         val isp = json.optJSONObject("connection")?.optString("isp")
             ?.takeIf { it.isNotBlank() } ?: unknown
+        val sec = json.optJSONObject("security")
+        val verdict = if (sec == null) getString(R.string.silco_ip_clean_unknown) else when (
+            SilcoNetToolsLogic.cleanVerdict(
+                sec.optBoolean("proxy"), sec.optBoolean("vpn"),
+                sec.optBoolean("tor"), sec.optBoolean("hosting")
+            )
+        ) {
+            SilcoNetToolsLogic.CleanVerdict.CLEAN -> getString(R.string.silco_ip_clean)
+            SilcoNetToolsLogic.CleanVerdict.HOSTING -> getString(R.string.silco_ip_hosting)
+            SilcoNetToolsLogic.CleanVerdict.FLAGGED -> getString(R.string.silco_ip_flagged)
+        }
         return getString(
             R.string.silco_location_result,
             json.optString("ip").ifEmpty { ip ?: unknown },
             json.optString("country").ifEmpty { unknown },
             cityRegion,
             isp
-        )
+        ) + "\n" + verdict
     }
 
     private fun locationFinder(input: String): String {
@@ -1558,7 +2073,7 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         if (results.isEmpty()) return getString(R.string.silco_ipscan_none)
         return getString(
             R.string.silco_ipscan_best,
-            results.joinToString("\n") { "${it.first} — ${it.second}ms" }
+            results.joinToString("\n") { "${it.first} — " + getString(R.string.silco_tool_ms, it.second) }
         )
     }
 
@@ -1573,7 +2088,7 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         if (results.isEmpty()) return getString(R.string.silco_dns_none)
         return getString(
             R.string.silco_dns_latency,
-            results.joinToString("\n") { "${it.first} — ${it.second}ms" }
+            results.joinToString("\n") { "${it.first} — " + getString(R.string.silco_tool_ms, it.second) }
         )
     }
 
@@ -1645,16 +2160,13 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         return if (open.isEmpty()) getString(R.string.silco_port_none, parsed.host)
         else getString(
             R.string.silco_port_open, parsed.host,
-            open.joinToString { "${it.first} (${it.second}ms)" }
+            open.joinToString { "${it.first} (" + getString(R.string.silco_tool_ms, it.second) + ")" }
         )
     }
 
     /** Domain checker: the entered domains (host[:port] list) or defaults, in parallel. */
     private suspend fun domainCheck(input: String): String {
-        val defaults = listOf(
-            "google.com", "youtube.com", "telegram.org",
-            "instagram.com", "github.com", "cloudflare.com"
-        )
+val defaults = SilcoNetToolsLogic.DOMAIN_DEFAULTS
         val (targets, invalid) = SilcoToolLogic.parseHostList(input, defaults)
         val lines = coroutineScope {
             targets.map { (host, port) ->
@@ -1720,6 +2232,50 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         } finally {
             runCatching { socket?.close() }
         }
+    }
+
+    /** DNS Hunter: same domain via Iranian + global resolvers, compared. */
+    private suspend fun dnsHunter(input: String): String {
+        val domain = input.trim().ifEmpty { "google.com" }
+        if (SilcoNetToolsLogic.buildDnsQuery(domain, 1) == null)
+            return getString(R.string.silco_tool_invalid_host, domain)
+        val lines = coroutineScope {
+            SilcoNetToolsLogic.HUNTER_RESOLVERS.map { resolver ->
+                async(Dispatchers.IO) {
+                    val answers = runCatching {
+                        DatagramSocket().use { socket ->
+                            socket.soTimeout = 2500
+                            socket.connect(InetAddress.getByName(resolver), 53)
+                            val q = SilcoNetToolsLogic.buildDnsQuery(domain, kotlin.random.Random.nextInt(65536))!!
+                            socket.send(DatagramPacket(q, q.size))
+                            val buf = ByteArray(2048); val pkt = DatagramPacket(buf, buf.size)
+                            socket.receive(pkt)
+                            SilcoNetToolsLogic.parseDnsAnswers(buf, pkt.length)
+                        }
+                    }.getOrDefault(emptyList())
+                    resolver to answers
+                }
+            }.awaitAll()
+        }
+        val distinct = lines.map { it.second.toSet() }.filter { it.isNotEmpty() }.distinct().size
+        val body = lines.joinToString("\n") { (r, a) ->
+            if (a.isEmpty()) getString(R.string.silco_hunter_none, r)
+            else getString(R.string.silco_hunter_line, r, a.joinToString(", "))
+        }
+        return body + "\n" + if (distinct > 1) getString(R.string.silco_hunter_diff)
+            else getString(R.string.silco_hunter_same)
+    }
+
+    /** ECH fetcher: real HTTPS record via DoH; paste result into config ECH field. */
+    private fun echFetch(input: String): String {
+        val domain = input.trim().lowercase().removePrefix("https://").substringBefore('/')
+        if (domain.isEmpty() || SilcoNetToolsLogic.buildDnsQuery(domain, 1) == null)
+            return getString(R.string.silco_tool_invalid_host, input.trim())
+        val json = fetchJson("https://cloudflare-dns.com/dns-query?name=$domain&type=HTTPS", "application/dns-json")
+            ?: return getString(R.string.silco_ech_none, domain)
+        val ech = SilcoNetToolsLogic.echFromDohText(json.toString())
+            ?: return getString(R.string.silco_ech_none, domain)
+        return getString(R.string.silco_ech_result, domain, ech)
     }
 
     /**

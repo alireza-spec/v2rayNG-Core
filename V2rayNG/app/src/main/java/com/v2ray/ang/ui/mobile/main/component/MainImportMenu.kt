@@ -57,6 +57,7 @@ internal enum class ServerMenuAction(
     ShareQRCode(R.string.share_method_qrcode, isShareAction = true, supportsComplexProfiles = false),
     ShareClipboard(R.string.share_method_clipboard, isShareAction = true, supportsComplexProfiles = false),
     ShareFullContent(R.string.share_method_full_content, isShareAction = true, supportsComplexProfiles = true),
+    DownloadFile(R.string.silco_download_as_file, isShareAction = true, supportsComplexProfiles = false),
     Edit(R.string.action_edit, isShareAction = false, supportsComplexProfiles = true),
     Delete(R.string.action_delete, isShareAction = false, supportsComplexProfiles = true),
 }
@@ -65,13 +66,16 @@ internal fun serverMenuActions(
     isComplexProfile: Boolean,
     includeManagementActions: Boolean,
     shareLocked: Boolean = false,
+    isWireGuard: Boolean = false,
 ): List<ServerMenuAction> = ServerMenuAction.entries.filter { action ->
     (includeManagementActions || action.isShareAction) &&
         (!isComplexProfile || action.supportsComplexProfiles) &&
+        // Download as File is WireGuard-only, last in the list.
+        (action != ServerMenuAction.DownloadFile || isWireGuard) &&
         // Emergency/system: no share, no edit (edit would expose copyable
         // credentials); delete remains.
         (!shareLocked || action == ServerMenuAction.Delete)
-}
+}.sortedBy { it == ServerMenuAction.DownloadFile }
 
 @Composable
 fun ImportMenuContent(onAction: (MainAction) -> Unit) = AppDropdownMenuItems(
@@ -84,6 +88,7 @@ enum class SelectionMenuAction(@StringRes val labelRes: Int) {
     Export(R.string.silco_export_selected),
     Delete(R.string.silco_delete_selected),
     Pin(R.string.silco_pin_configs),
+    Move(R.string.silco_move_to),
     Test(R.string.silco_test_selected),
     SelectAll(R.string.silco_select_all),
     Cancel(R.string.silco_cancel_selection),
@@ -120,6 +125,7 @@ fun ShareMethodDialog(
     onDismiss: () -> Unit,
     onAction: (MainAction) -> Unit,
     onRemove: (String, String, Boolean) -> Unit,
+    onDownloadWireGuard: (ProfileItem) -> Unit = {},
 ) {
     // isShareLockedProfile can decode the owning subscription from
     // MMKV; do it once per dialog, not per recomposition.
@@ -128,6 +134,8 @@ fun ShareMethodDialog(
             isComplexProfile = profile.configType.isComplexType(),
             includeManagementActions = more,
             shareLocked = MmkvManager.isShareLockedProfile(profile),
+            isWireGuard = profile.configType ==
+                com.v2ray.ang.enums.EConfigType.WIREGUARD,
         )
     }
     SelectListDialog(
@@ -135,7 +143,11 @@ fun ShareMethodDialog(
         optionText = { stringResource(it.labelRes) },
         onSelected = { action ->
             onDismiss()
-            action.dispatch(guid, profile, onAction, onRemove)
+            if (action == ServerMenuAction.DownloadFile) {
+                onDownloadWireGuard(profile)
+            } else {
+                action.dispatch(guid, profile, onAction, onRemove)
+            }
         },
         onDismiss = onDismiss
     )
@@ -147,6 +159,7 @@ internal fun ServerMenuAction.dispatch(guid: String, profile: ProfileItem, onAct
         ServerMenuAction.ShareClipboard -> onAction(MainAction.ShareClipboard(guid))
         ServerMenuAction.ShareFullContent -> onAction(MainAction.ShareFullContent(guid))
         ServerMenuAction.Edit -> onAction(MainAction.EditServer(guid, profile))
+        ServerMenuAction.DownloadFile -> Unit
         ServerMenuAction.Delete -> onRemove(
             guid,
             profile.remarks,

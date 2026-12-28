@@ -47,6 +47,8 @@ import com.v2ray.ang.handler.PinnedManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.VeloceLogic
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import com.v2ray.ang.ui.mobile.compose.DeleteConfirmDialog
 import androidx.compose.ui.res.stringResource
 import com.v2ray.ang.R
@@ -87,6 +89,22 @@ fun MainScreen(
     }
 
     var shareTarget by remember { mutableStateOf<Triple<String, ProfileItem, Boolean>?>(null) }
+    var pendingWireGuardConf by remember { mutableStateOf<String?>(null) }
+    val contextForSave = LocalContext.current
+    val wireGuardSaveLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val conf = pendingWireGuardConf
+        pendingWireGuardConf = null
+        if (uri != null && conf != null) {
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    contextForSave.contentResolver.openOutputStream(uri)
+                        ?.use { it.write(conf.toByteArray(Charsets.UTF_8)) }
+                }
+            }
+        }
+    }
     val silcoStatus by SilcoConnect.status.collectAsStateWithLifecycle()
     var showConnectMenu by remember { mutableStateOf(false) }
     var showSubImport by remember { mutableStateOf(false) }
@@ -278,6 +296,16 @@ fun MainScreen(
             onDismiss = { shareTarget = null },
             onAction = onAction,
             onRemove = removeServer,
+            onDownloadWireGuard = { profile ->
+                val conf = com.v2ray.ang.fmt.WireguardFmt.toConfFile(profile)
+                if (conf != null) {
+                    pendingWireGuardConf = conf
+                    val name = profile.remarks
+                        .replace(Regex("[^A-Za-z0-9._-]+"), "_")
+                        .trim('_').ifEmpty { "wireguard" }
+                    wireGuardSaveLauncher.launch("$name.conf")
+                }
+            },
         )
     }
     if (shareQRCodeBitmap != null) {
@@ -459,6 +487,16 @@ fun MainScreen(
                                     guid in PinnedManager.allPinnedGuids())
                         },
                     onCancelSelection = { exitSelection() },
+                    moveTargets = groups.filter {
+                        it.id.isNotEmpty() &&
+                            !FavouritesManager.isFavouritesGroup(it.id) &&
+                            it.remarks != MmkvManager.EMERGENCY_SUBSCRIPTION_NAME
+                    },
+                    onMoveSelected = { targetId ->
+                        val guids = selectedGuids.toList()
+                        exitSelection()
+                        onAction(MainAction.MoveSelected(guids, targetId))
+                    },
                     onSelectionAction = { selectionAction ->
                         when (selectionAction) {
                             SelectionMenuAction.Export -> {
@@ -476,6 +514,7 @@ fun MainScreen(
                                     MainAction.TogglePinSelected(guids, groupId)
                                 )
                             }
+                            SelectionMenuAction.Move -> Unit
                             SelectionMenuAction.Test -> {
                                 val guids = selectedGuids.toList()
                                 val groupId = selectionGroupId

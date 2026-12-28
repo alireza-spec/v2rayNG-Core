@@ -51,6 +51,8 @@ import com.v2ray.ang.R
 import com.v2ray.ang.core.SilcoConnect
 import com.v2ray.ang.ui.mobile.compose.AppTopBar
 import com.v2ray.ang.ui.mobile.compose.verticalScrollbar
+import com.v2ray.ang.dto.GroupMapItem
+import com.v2ray.ang.ui.mobile.compose.AppDropdownMenuItems
 import com.v2ray.ang.ui.mobile.main.MainAction
 
 @Composable
@@ -67,12 +69,15 @@ fun MainTopBar(
     selectionCount: Int? = null,
     selectionAllPinned: Boolean = false,
     onSelectionAction: (SelectionMenuAction) -> Unit = {},
+    moveTargets: List<GroupMapItem> = emptyList(),
+    onMoveSelected: (String?) -> Unit = {},
     onCancelSelection: () -> Unit = {},
     onAction: (MainAction) -> Unit,
     onMoreMenuAction: (MainMoreMenuAction) -> Unit
 ) {
     var showImportMenu by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
+    var showMoveMenu by remember { mutableStateOf(false) }
     val importMenuScrollState = rememberScrollState()
     val moreMenuScrollState = rememberScrollState()
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -216,19 +221,38 @@ fun MainTopBar(
                 }
                 DropdownMenu(
                     expanded = showMenu,
-                    onDismissRequest = { showMenu = false },
+                    onDismissRequest = { showMenu = false; showMoveMenu = false },
                     scrollState = moreMenuScrollState,
                     containerColor = MaterialTheme.colorScheme.surface,
                     modifier = Modifier
                         .heightIn(max = maxMenuHeight)
                         .verticalScrollbar(moreMenuScrollState)
                 ) {
-                    if (selectionCount != null) {
+                    if (selectionCount != null && showMoveMenu) {
+                        // Move to…: New Subscription first, then
+                        // every current subscription, same menu.
+                        AppDropdownMenuItems(
+                            items = listOf<GroupMapItem?>(null) + moveTargets,
+                            label = { target ->
+                                target?.remarks
+                                    ?: stringResource(R.string.silco_new_subscription)
+                            },
+                            onSelected = { target ->
+                                showMenu = false
+                                showMoveMenu = false
+                                onMoveSelected(target?.id)
+                            }
+                        )
+                    } else if (selectionCount != null) {
                         SelectionMenuContent(
                             allPinned = selectionAllPinned
                         ) { action ->
-                            showMenu = false
-                            onSelectionAction(action)
+                            if (action == SelectionMenuAction.Move) {
+                                showMoveMenu = true
+                            } else {
+                                showMenu = false
+                                onSelectionAction(action)
+                            }
                         }
                     } else {
                         MoreMenuContent { action ->

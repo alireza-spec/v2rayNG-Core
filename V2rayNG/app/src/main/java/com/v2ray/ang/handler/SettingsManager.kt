@@ -38,6 +38,120 @@ object SettingsManager {
     private const val ROUTING_IRAN_DEFAULT_MIGRATED = "routing_iran_default_migrated_v1"
     internal const val SPEED_AUTO_SORT_DEFAULT_ON_MIGRATED = "speed_auto_sort_default_on_migrated_v1"
 
+    /**
+     * SETTING-store keys a settings reset must keep: selected tab,
+     * one-time migration markers (re-running them would undo the
+     * reset), user data that is not a setting (favourites, config
+     * health, smart history, Emergency source hash, learned
+     * gateways/regions, scan results) and account identity
+     * (WARP registration/license, Psiphon personal inproxy IDs).
+     * Everything else — app, Psiphon, WARP, CDN, chain, per-app
+     * and routing preferences — returns to its default.
+     */
+    internal val SETTINGS_RESET_PRESERVE_KEYS = setOf(
+        AppConfig.CACHE_SUBSCRIPTION_ID,
+        AppConfig.PREF_APP_LOCALE_MIGRATED,
+        ROUTING_IRAN_DEFAULT_MIGRATED,
+        SPEED_AUTO_SORT_DEFAULT_ON_MIGRATED,
+        "hysteria2_pin_sha256_migrated",
+        "proxy_chain_profile_list_migrated",
+        "server_list_to_subscriptions_migrated",
+        "silco_favourite_guids",
+        "silco_pinned_configs",
+        "silco_config_health",
+        "silco_smart_history",
+        "silco_emergency_source_hash",
+        AppConfig.CACHE_SILCO_SUB_LINK_COUNTER,
+        "silco_last_guid",
+        "silco_last_ping",
+        "silco_ping_samples",
+        "silco_ping_timeout",
+        "silco_warp_reg_id",
+        "silco_warp_reg_token",
+        "silco_warp_registered_host",
+        "silco_warp_license",
+        "silco_warp_last_good",
+        "silco_aether_last_gateway",
+        "silco_psi_wild_last_region",
+        "silco_psi_wild_last_strategy",
+        "silco_psi_inproxy_personal_ids",
+        "silco_psi_share_personal_ids",
+        "silco_cdn_host_results",
+        "silco_cdn_ip_results"
+    )
+
+    /**
+     * Resets all settings to defaults: app, Psiphon, WARP, CDN,
+     * chain/subscription, per-app and routing (Iran preset;
+     * user-locked routing rules are kept, as with a preset
+     * import). Configs, subscriptions and Emergency are kept.
+     * Returns false without changing anything if the routing
+     * preset cannot be read.
+     */
+    fun resetSettingsToDefault(context: Context): Boolean {
+        val preset = getPresetRoutingRulesets(context, RoutingType.WHITE_IRAN) ?: return false
+        val locked = MmkvManager.decodeRoutingRulesets()
+            ?.filter { it.locked == true }
+            .orEmpty()
+        MmkvManager.clearSettingsExcept(SETTINGS_RESET_PRESERVE_KEYS)
+        ensureDefaultSettings()
+        val rules = (locked + preset).toMutableList()
+        rules.ensureUniqueIds()
+        if (!MmkvManager.encodeRoutingRulesets(rules)) return false
+        MmkvManager.encodeSettings(ROUTING_IRAN_DEFAULT_MIGRATED, true)
+        MmkvManager.encodeSettings(SPEED_AUTO_SORT_DEFAULT_ON_MIGRATED, true)
+        // Emergency health check defaults to off: cancel its worker.
+        EmergencyHealthWorker.schedule(context, replace = true)
+        SettingsChangeManager.makeRestartService()
+        SettingsChangeManager.makeSetupGroupTab()
+        return true
+    }
+
+    /** One settings section a scoped reset/search applies to. */
+    enum class LaneSettingsScope(
+        val prefixes: List<String>,
+        val preserve: Set<String>
+    ) {
+        PSIPHON(
+            listOf("silco_psi_"),
+            setOf(
+                "silco_psi_inproxy_personal_ids",
+                "silco_psi_share_personal_ids",
+                "silco_psi_wild_last_region",
+                "silco_psi_wild_last_strategy"
+            )
+        ),
+        WARP(
+            listOf("silco_warp_", "silco_aether_"),
+            setOf(
+                "silco_warp_reg_id",
+                "silco_warp_reg_token",
+                "silco_warp_registered_host",
+                "silco_warp_license",
+                "silco_warp_last_good",
+                "silco_aether_last_gateway"
+            )
+        ),
+        CDN(
+            listOf("silco_cdn_"),
+            setOf("silco_cdn_host_results", "silco_cdn_ip_results")
+        )
+    }
+
+    /**
+     * Resets only [scope]'s settings to default. Identity
+     * (WARP registration/license, Psiphon personal inproxy IDs),
+     * learned gateways/regions and CDN scan results are kept;
+     * every other section, configs, subscriptions and Emergency
+     * are untouched. Psiphon behaviour/code is not changed, only
+     * its stored preferences return to default.
+     */
+    fun resetLaneSettingsToDefault(scope: LaneSettingsScope): Int {
+        val removed = MmkvManager.clearSettingsScoped(scope.prefixes, scope.preserve)
+        SettingsChangeManager.makeRestartService()
+        return removed
+    }
+
     fun initApp(context: Context) {
         ensureDefaultSettings()
         migrateSpeedDisplayAndAutoSortOn()

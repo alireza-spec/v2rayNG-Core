@@ -103,7 +103,11 @@ object MmkvManager {
     }
 
     private fun persistServerList(serverList: List<String>, subscriptionId: String): Boolean {
-        return mainStorage.encode(serverListKey(subscriptionId), JsonUtil.toJson(serverList))
+        // Pinned configs stay on top of their group: a newly added
+        // config (inserted at 0), a sort or a manual move must
+        // never displace them.
+        val ordered = PinnedManager.applyOrder(subscriptionId, serverList)
+        return mainStorage.encode(serverListKey(subscriptionId), JsonUtil.toJson(ordered))
     }
 
     private fun serverListKey(subscriptionId: String): String {
@@ -654,6 +658,9 @@ object MmkvManager {
         }
         profileFullStorage.remove(guid)
         serverAffStorage.remove(guid)
+        // Explicit delete drops its pin; a subscription refresh
+        // (removeServerViaSubid) keeps pins for re-attachment.
+        PinnedManager.remove(listOf(guid))
     }
 
     /**
@@ -702,6 +709,7 @@ object MmkvManager {
             serverAffStorage.remove(guid)
             serverRawStorage.remove(guid)
         }
+        PinnedManager.remove(guids)
     }
 
     /**
@@ -1198,6 +1206,53 @@ object MmkvManager {
      */
     fun removeSettings(key: String) {
         settingsStorage.remove(key)
+    }
+
+    /** Keys a settings reset removes: everything except [preserve]. */
+    internal fun settingsKeysToRemove(
+        keys: Collection<String>,
+        preserve: Set<String>
+    ): List<String> = keys.filter { it !in preserve }
+
+    /**
+     * Clears the SETTING store except [preserve] keys (identity,
+     * favourites, migration markers, learned data). Configs,
+     * subscriptions and Emergency live in other stores and are
+     * never touched here. Returns how many keys were removed.
+     */
+    fun clearSettingsExcept(preserve: Set<String>): Int {
+        val remove = settingsKeysToRemove(settingsStorage.allKeys()?.toList().orEmpty(), preserve)
+        if (remove.isNotEmpty()) {
+            settingsStorage.removeValuesForKeys(remove.toTypedArray())
+            settingsStorage.sync()
+        }
+        return remove.size
+    }
+
+    /** Keys a section-scoped reset removes: only [prefixes], minus [preserve]. */
+    internal fun settingsKeysToRemoveScoped(
+        keys: Collection<String>,
+        prefixes: List<String>,
+        preserve: Set<String>
+    ): List<String> = keys.filter { key ->
+        key !in preserve && prefixes.any { key.startsWith(it) }
+    }
+
+    /**
+     * Clears only the SETTING keys under [prefixes] (one settings
+     * section: Psiphon, WARP or CDN Fronting), keeping [preserve]
+     * identity/learned keys. Every other section is untouched.
+     * Returns how many keys were removed.
+     */
+    fun clearSettingsScoped(prefixes: List<String>, preserve: Set<String>): Int {
+        val remove = settingsKeysToRemoveScoped(
+            settingsStorage.allKeys()?.toList().orEmpty(), prefixes, preserve
+        )
+        if (remove.isNotEmpty()) {
+            settingsStorage.removeValuesForKeys(remove.toTypedArray())
+            settingsStorage.sync()
+        }
+        return remove.size
     }
 
     fun decodeSettingsString(key: String): String? {

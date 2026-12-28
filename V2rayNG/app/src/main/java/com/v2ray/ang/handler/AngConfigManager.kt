@@ -308,6 +308,58 @@ object AngConfigManager {
      * @param append Whether to append the configurations.
      * @return A pair containing the number of configurations and subscriptions imported.
      */
+    /**
+     * Imports a silcong://s/ link as its own local subscription
+     * group (never loose configs); returns configs imported.
+     *
+     * Naming: a custom name chosen by the link's creator is used
+     * exactly; a blank name becomes the next numbered default
+     * ("SilcoNG ¹", "SilcoNG ²", ...), climbing on every import
+     * and never reusing a number. Synchronized so parallel
+     * imports cannot take the same number.
+     *
+     * Like a normal subscription import, the configs go through
+     * importBatchConfig -> saveServerProfiles under the new
+     * group, which queues the auto real-delay test for the new
+     * configs (Kind.SUBSCRIPTION, default on) and sorts the
+     * group best-ping first, dead last, with the list jumping
+     * to the top; the new group also becomes the selected tab.
+     */
+    @Synchronized
+    fun importSilcoSubLink(link: String?): Int {
+        val decoded = com.v2ray.ang.ui.mobile.SilcoSubLink.decode(link.orEmpty())
+            ?: return 0
+        val existingRemarks = MmkvManager.decodeSubscriptions()
+            .map { it.subscription.remarks }
+        val lastUsed = MmkvManager.decodeSettingsInt(
+            AppConfig.CACHE_SILCO_SUB_LINK_COUNTER, 0
+        )
+        val (remarks, usedNumber) =
+            com.v2ray.ang.ui.mobile.SilcoSubLink.resolveImportName(
+                decoded.name, existingRemarks, lastUsed
+            )
+        val guid = Utils.getUuid()
+        val item = com.v2ray.ang.dto.entities.SubscriptionItem(
+            remarks = remarks, url = "", enabled = true,
+            autoUpdate = false, isLocal = true
+        )
+        MmkvManager.encodeSubscription(guid, item)
+        val (count, _) = importBatchConfig(
+            decoded.configs.joinToString("\n"), guid, false
+        )
+        if (count <= 0) {
+            MmkvManager.removeSubscription(guid)
+            return 0
+        }
+        // Consume the number only once the sub really landed.
+        if (usedNumber != null) {
+            MmkvManager.encodeSettings(
+                AppConfig.CACHE_SILCO_SUB_LINK_COUNTER, usedNumber
+            )
+        }
+        return count
+    }
+
     fun importBatchConfig(server: String?, subid: String, append: Boolean): Pair<Int, Int> {
         return try {
             var count = parseBatchConfig(Base64Util.decode(server), subid, append)
@@ -358,7 +410,11 @@ object AngConfigManager {
     internal fun selectNewSubscriptionUrls(
         candidates: List<String>,
         existingUrls: Set<String>
-    ): List<String> = candidates.distinct().filter { it !in existingUrls }
+    ): List<String> {
+        val existing = existingUrls.map { Utils.cleanSubscriptionUrl(it) }.toSet()
+        return candidates.map { Utils.cleanSubscriptionUrl(it) }
+            .distinct().filter { it.isNotEmpty() && it !in existing }
+    }
 
     /** Adds every new subscription link in [servers]; returns only the
      *  subscriptions this call added (existing ones are untouched). */
@@ -368,7 +424,7 @@ object AngConfigManager {
                 return emptyList()
             }
             val candidates = servers.lines()
-                .map { it.trim() }
+                .map { Utils.cleanSubscriptionUrl(it) }
                 .filter { Utils.isValidSubUrl(it) }
             val existingUrls = MmkvManager.decodeSubscriptions()
                 .map { it.subscription.url }.toSet()
@@ -850,10 +906,14 @@ object AngConfigManager {
         repeat(3) {
             val serverList = MmkvManager.decodeServerList(subId)
             if (serverList.isEmpty()) return
-            val sorted = sortGuidsByDelay(serverList) { guid ->
-                delayOverrides[guid]
-                    ?: MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis
-                    ?: 0L
+            // Pinned configs are tested like the rest but never
+            // move: they keep the top slots in pin order.
+            val sorted = PinnedManager.sortKeepingPinned(subId, serverList) { rest ->
+                sortGuidsByDelay(rest) { guid ->
+                    delayOverrides[guid]
+                        ?: MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis
+                        ?: 0L
+                }
             }.toMutableList()
             if (MmkvManager.decodeServerList(subId) == serverList) {
                 MmkvManager.encodeServerList(sorted, subId)
@@ -888,14 +948,16 @@ object AngConfigManager {
      * @param url The URL.
      * @return The number of subscriptions imported.
      */
-    private fun importUrlAsSubscription(url: String): SubscriptionCache? {
+    private fun importUrlAsSubscription(rawUrl: String): SubscriptionCache? {
+        val url = Utils.cleanSubscriptionUrl(rawUrl)
         val subscriptions = MmkvManager.decodeSubscriptions()
-        if (subscriptions.any { it.subscription.url == url }) {
+        if (subscriptions.any { Utils.cleanSubscriptionUrl(it.subscription.url) == url }) {
             return null
         }
-        val uri = URI(Utils.fixIllegalUrl(url))
+        val uri = URI(Utils.fixIllegalUrl(rawUrl.trim()))
         val subItem = SubscriptionItem()
-        subItem.remarks = uri.fragment ?: "import sub"
+        subItem.remarks = uri.fragment?.let { Utils.decodeURIComponent(it) }
+            ?.takeIf { it.isNotBlank() } ?: "import sub"
         subItem.url = url
         val guid = Utils.getUuid()
         MmkvManager.encodeSubscription(guid, subItem)

@@ -29,12 +29,13 @@ object FavouritesManager {
         MmkvManager.encodeSettings(KEY, guids.joinToString(","))
     }
 
-    /** Starred GUIDs that still exist, in starring order. */
+    /** Starred GUIDs that still exist, pinned-in-Favourites first
+     *  (pin order), then starring order. */
     fun list(): List<String> {
         val all = stored()
         val alive = pruneList(all) { MmkvManager.decodeServerConfig(it) != null }
         if (alive.size != all.size) save(alive)
-        return alive
+        return PinnedManager.applyOrder(GROUP_ID, alive)
     }
 
     fun set(): Set<String> = list().toSet()
@@ -77,14 +78,16 @@ object FavouritesManager {
     /** Reorders favourites by stored real-delay, best first; configs
      *  without a positive ping keep their relative order at the end. */
     fun sortByTestResults() {
-        val sorted = list()
-            .map { guid ->
+        // Pinned-in-Favourites keep the top; the rest sort by ping.
+        val sorted = PinnedManager.sortKeepingPinned(GROUP_ID, list()) { rest ->
+            rest.map { guid ->
                 val delay = MmkvManager
                     .decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
                 guid to if (delay <= 0L) Long.MAX_VALUE else delay
             }
-            .sortedBy { it.second }
-            .map { it.first }
+                .sortedBy { it.second }
+                .map { it.first }
+        }
         save(sorted)
     }
 }

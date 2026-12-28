@@ -52,7 +52,7 @@ import com.v2ray.ang.core.SilcoConnect
 import com.v2ray.ang.ui.mobile.compose.AppTopBar
 import com.v2ray.ang.ui.mobile.compose.verticalScrollbar
 import com.v2ray.ang.dto.GroupMapItem
-import com.v2ray.ang.ui.mobile.compose.AppDropdownMenuItems
+import com.v2ray.ang.ui.mobile.compose.AppDropdownMenuTextItems
 import com.v2ray.ang.ui.mobile.main.MainAction
 
 @Composable
@@ -231,7 +231,7 @@ fun MainTopBar(
                     if (selectionCount != null && showMoveMenu) {
                         // Move to…: New Subscription first, then
                         // every current subscription, same menu.
-                        AppDropdownMenuItems(
+                        AppDropdownMenuTextItems(
                             items = listOf<GroupMapItem?>(null) + moveTargets,
                             label = { target ->
                                 target?.remarks

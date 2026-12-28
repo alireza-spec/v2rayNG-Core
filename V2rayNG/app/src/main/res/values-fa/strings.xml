@@ -760,6 +760,7 @@
     <string name="silco_warp_fallback_note">بخش‌های پایین برای fallback داخلی WireGuard/MASQUE هم هستن که وقتی Aether نیست استفاده می‌شه؛ MTU و Allowed IPs و SNI و پروفایل TLS و mux فقط روی همون fallback اثر دارن.</string>
     <string name="silco_emergency_mother_failed">ساب مادر گرفته نشد؛ اینترنت را بررسی کن و دوباره بزن.</string>
     <string name="silco_emergency_ready">سرورهای اضطراری آماده‌اند: %1$d کانفیگ از %2$d ساب</string>
+    <string name="silco_no_new_configs">کانفیگ جدیدی نیست</string>
     <string name="silco_emergency_none">کانفیگی از ساب اضطراری نیامد؛ اینترنت را بررسی کن و دوباره بزن.</string>
     <string name="silco_auto_fetching">در حال گرفتن سرورها و تست پینگ…</string>
     <string name="silco_emergency_fetching">در حال گرفتن سرورهای اضطراری…</string>

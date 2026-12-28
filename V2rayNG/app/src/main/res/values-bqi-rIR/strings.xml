@@ -1396,9 +1396,7 @@
     <string name="silco_reset_cdn_confirm">تنظیمات سی‌دی‌ان فرانتینگ به پیش‌فرض برمی‌گرده. فقط همین بخش عوض می‌شه؛ نتیجه اسکن و بقیه تنظیمات می‌مونن.</string>
     <string name="silco_reset_section_done">این بخش به پیش‌فرض برگشت</string>
     <string name="silco_select_subscriptions">انتخاب ساب‌ها</string>
-    <string name="silco_delete_all_subscriptions">حذف همه ساب‌ها</string>
     <string name="silco_copy_all_subscription_links">کپی لینک همه ساب‌ها</string>
     <string name="silco_update_selected">آپدیت انتخاب‌شده‌ها</string>
-    <string name="silco_delete_selected">حذف انتخاب‌شده‌ها</string>
     <string name="silco_copy_selected_links">کپی لینک انتخاب‌شده‌ها</string>
 </resources>

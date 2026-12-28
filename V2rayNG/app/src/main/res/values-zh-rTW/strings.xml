@@ -1394,9 +1394,7 @@
     <string name="silco_reset_cdn_confirm">CDN Fronting 設定將恢復預設。僅此部分變更；掃描結果和其他設定保留。</string>
     <string name="silco_reset_section_done">此部分已恢復預設</string>
     <string name="silco_select_subscriptions">選擇訂閱</string>
-    <string name="silco_delete_all_subscriptions">刪除全部訂閱</string>
     <string name="silco_copy_all_subscription_links">複製全部訂閱連結</string>
     <string name="silco_update_selected">更新所選</string>
-    <string name="silco_delete_selected">刪除所選</string>
     <string name="silco_copy_selected_links">複製所選連結</string>
 </resources>

@@ -1404,9 +1404,7 @@
     <string name="silco_reset_cdn_confirm">تعود إعدادات CDN Fronting إلى الافتراضي. يتغير هذا القسم فقط؛ تبقى نتائج الفحص وباقي الإعدادات.</string>
     <string name="silco_reset_section_done">تمت إعادة هذا القسم إلى الافتراضي</string>
     <string name="silco_select_subscriptions">تحديد الاشتراكات</string>
-    <string name="silco_delete_all_subscriptions">حذف كل الاشتراكات</string>
     <string name="silco_copy_all_subscription_links">نسخ كل روابط الاشتراك</string>
     <string name="silco_update_selected">تحديث المحدد</string>
-    <string name="silco_delete_selected">حذف المحدد</string>
     <string name="silco_copy_selected_links">نسخ روابط المحدد</string>
 </resources>

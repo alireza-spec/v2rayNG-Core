@@ -1394,9 +1394,7 @@
     <string name="silco_reset_cdn_confirm">Cài đặt CDN Fronting trở về mặc định. Chỉ mục này thay đổi; kết quả quét và cài đặt khác được giữ.</string>
     <string name="silco_reset_section_done">Mục này đã đặt lại về mặc định</string>
     <string name="silco_select_subscriptions">Chọn đăng ký</string>
-    <string name="silco_delete_all_subscriptions">Xóa tất cả đăng ký</string>
     <string name="silco_copy_all_subscription_links">Sao chép mọi liên kết đăng ký</string>
     <string name="silco_update_selected">Cập nhật mục đã chọn</string>
-    <string name="silco_delete_selected">Xóa mục đã chọn</string>
     <string name="silco_copy_selected_links">Sao chép liên kết đã chọn</string>
 </resources>

@@ -370,7 +370,7 @@ object SilcoConnect {
                                     }
                                     _status.value = Status(
                                         Lane.PSIPHON, connected = true, message = msg,
-                                        countryCode = probe.countryCode, pingMs = corePing ?: 0L, countryName = probe.country
+                                        countryCode = probe.countryCode, pingMs = probe.pingMs, countryName = probe.country
                                     )
                                     return msg
                                 }

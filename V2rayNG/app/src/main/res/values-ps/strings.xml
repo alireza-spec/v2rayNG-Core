@@ -1330,9 +1330,7 @@
     <string name="silco_reset_cdn_confirm">د CDN Fronting تنظیمات ډیفالټ ته راګرځي. یوازې دا برخه بدلیږي؛ د سکین پایلې او نور تنظیمات پاتې کیږي.</string>
     <string name="silco_reset_section_done">دا برخه ډیفالټ ته راګرځېدلې</string>
     <string name="silco_select_subscriptions">ګډونونه وټاکئ</string>
-    <string name="silco_delete_all_subscriptions">ټول ګډونونه ړنګ کړئ</string>
     <string name="silco_copy_all_subscription_links">د ټولو ګډونونو لینکونه کاپي کړئ</string>
     <string name="silco_update_selected">ټاکل شوي تازه کړئ</string>
-    <string name="silco_delete_selected">ټاکل شوي ړنګ کړئ</string>
     <string name="silco_copy_selected_links">ټاکل شوي لینکونه کاپي کړئ</string>
 </resources>

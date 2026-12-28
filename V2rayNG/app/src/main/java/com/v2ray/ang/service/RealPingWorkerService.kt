@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 internal object RealPingExecutionLimiter {
     private val customConfigMutex = Mutex()
+    private val chainedWireGuardMutex = Mutex()
 
     suspend fun <T> run(configType: EConfigType, block: () -> T): T {
         // Custom profiles bypass speed-test trimming and start complete Xray configs.
@@ -38,6 +39,14 @@ internal object RealPingExecutionLimiter {
         } else {
             block()
         }
+    }
+
+    /** Chained WireGuard pings run one at a time: eight parallel
+     *  WG handshakes through the same chain config overload it
+     *  and Proton rate-limits handshakes, so healthy configs
+     *  randomly showed -1 (2 of 10 one run, 4 the next). */
+    suspend fun <T> runChainedWireGuard(block: () -> T): T =
+        chainedWireGuardMutex.withLock { block() }
     }
 }
 
@@ -174,7 +183,11 @@ class RealPingWorkerService(
         if (!configResult.status) {
             return retFailure
         }
-        return RealPingExecutionLimiter.run(config.configType) {
+        val chainedWireGuard = config.configType == EConfigType.WIREGUARD &&
+            (!config.chainAfterGuid.isNullOrBlank() ||
+                !config.chainAfterRemarks.isNullOrBlank())
+        val measure: suspend () -> Long = {
+          RealPingExecutionLimiter.run(config.configType) {
             val url = SettingsManager.getDelayTestUrl()
             if (SettingsManager.isWarmDelayTest()) {
                 // Warm: first request warms the path, only the second
@@ -188,6 +201,17 @@ class RealPingWorkerService(
             } else {
                 CoreNativeManager.measureOutboundDelay(configResult.content, url)
             }
+          }
+        }
+        return if (chainedWireGuard) {
+            RealPingExecutionLimiter.runChainedWireGuard {
+                val first = measure()
+                // One retry: a single dropped handshake packet
+                // must not mark a healthy chained config dead.
+                if (first > 0) first else measure()
+            }
+        } else {
+            measure()
         }
     }
 

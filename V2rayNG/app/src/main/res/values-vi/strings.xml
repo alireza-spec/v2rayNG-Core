@@ -722,6 +722,7 @@
     <string name="silco_pin_configs">Ghim cấu hình</string>
     <string name="silco_move_to">Di chuyển đến…</string>
     <string name="silco_download_as_file">Tải xuống dưới dạng tệp</string>
+    <string name="silco_connection_test_timeout">hết thời gian kiểm tra — chạm để thử lại</string>
     <string name="silco_new_subscription">Đăng ký mới</string>
     <string name="silco_moved_count">Đã di chuyển %1$d cấu hình</string>
     <string name="silco_unpin_configs">Bỏ ghim cấu hình</string>

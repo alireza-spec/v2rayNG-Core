@@ -65,6 +65,7 @@ fun MainTopBar(
     onModesClick: () -> Unit,
     connectMode: SilcoConnect.Mode = SilcoConnect.Mode.DEFAULT,
     selectionCount: Int? = null,
+    selectionAllPinned: Boolean = false,
     onSelectionAction: (SelectionMenuAction) -> Unit = {},
     onCancelSelection: () -> Unit = {},
     onAction: (MainAction) -> Unit,
@@ -223,7 +224,9 @@ fun MainTopBar(
                         .verticalScrollbar(moreMenuScrollState)
                 ) {
                     if (selectionCount != null) {
-                        SelectionMenuContent { action ->
+                        SelectionMenuContent(
+                            allPinned = selectionAllPinned
+                        ) { action ->
                             showMenu = false
                             onSelectionAction(action)
                         }

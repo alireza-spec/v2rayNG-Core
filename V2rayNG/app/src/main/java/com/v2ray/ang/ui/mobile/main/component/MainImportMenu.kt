@@ -83,18 +83,27 @@ fun ImportMenuContent(onAction: (MainAction) -> Unit) = AppDropdownMenuItems(
 enum class SelectionMenuAction(@StringRes val labelRes: Int) {
     Export(R.string.silco_export_selected),
     Delete(R.string.silco_delete_selected),
+    Pin(R.string.silco_pin_configs),
     Test(R.string.silco_test_selected),
     SelectAll(R.string.silco_select_all),
     Cancel(R.string.silco_cancel_selection),
 }
 
 @Composable
-fun SelectionMenuContent(onSelected: (SelectionMenuAction) -> Unit) =
-    AppDropdownMenuItems(
-        items = SelectionMenuAction.entries,
-        labelRes = { it.labelRes },
-        onSelected = onSelected
-    )
+fun SelectionMenuContent(
+    allPinned: Boolean = false,
+    onSelected: (SelectionMenuAction) -> Unit
+) = AppDropdownMenuItems(
+    items = SelectionMenuAction.entries,
+    labelRes = { action ->
+        if (action == SelectionMenuAction.Pin && allPinned) {
+            R.string.silco_unpin_configs
+        } else {
+            action.labelRes
+        }
+    },
+    onSelected = onSelected
+)
 
 @Composable
 fun MoreMenuContent(onSelected: (MainMoreMenuAction) -> Unit) = AppDropdownMenuItems(

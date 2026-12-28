@@ -1297,6 +1297,7 @@
     <string name="silco_pin_configs">پین کردن کانفیگ‌ها</string>
     <string name="silco_move_to">انتقال به…</string>
     <string name="silco_download_as_file">دانلود به‌صورت فایل</string>
+    <string name="silco_connection_test_timeout">زمان تست تموم شد — دوباره بزن</string>
     <string name="silco_new_subscription">اشتراک جدید</string>
     <string name="silco_moved_count">%1$d کانفیگ منتقل شد</string>
     <string name="silco_unpin_configs">برداشتن پین کانفیگ‌ها</string>

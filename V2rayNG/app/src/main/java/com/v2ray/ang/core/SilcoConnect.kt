@@ -183,8 +183,17 @@ object SilcoConnect {
         } else {
             str(
                 context, R.string.silco_psiphon_connecting_detail,
-                SilcoLaneSettings.psiMode().name,
-                SilcoLaneSettings.psiProtocolMode().name.lowercase(),
+                str(context, when (SilcoLaneSettings.psiMode()) {
+                    SilcoLaneSettings.PsiMode.VPN -> R.string.silco_psi_mode_vpn
+                    SilcoLaneSettings.PsiMode.PROXY -> R.string.silco_psi_mode_proxy
+                    SilcoLaneSettings.PsiMode.CHAIN -> R.string.silco_psi_mode_chain
+                }),
+                str(context, when (SilcoLaneSettings.psiProtocolMode()) {
+                    SilcoLaneSettings.PsiProtocolMode.AUTO -> R.string.silco_psi_mode_auto
+                    SilcoLaneSettings.PsiProtocolMode.NORMAL -> R.string.silco_psi_mode_normal
+                    SilcoLaneSettings.PsiProtocolMode.CONDUIT -> R.string.silco_psi_mode_conduit
+                    SilcoLaneSettings.PsiProtocolMode.CDN_FRONTING -> R.string.silco_psi_mode_cdn_fronting
+                }),
                 regionText
             )
         }
@@ -3474,9 +3483,11 @@ object SilcoConnect {
      *  commits serialized in AngConfigManager); existing subs are
      *  never refetched by an import. */
     fun importSubscriptionLinks(text: String): Int {
-        val links = urlRegex.findAll(text).map { it.value.trimEnd('.', ',', ')') }
+        val links = urlRegex.findAll(text)
+            .map { Utils.cleanSubscriptionUrl(it.value.trimEnd('.', ',', ')')) }
             .distinct().toList()
-        val existing = MmkvManager.decodeSubscriptions().map { it.subscription.url }.toSet()
+        val existing = MmkvManager.decodeSubscriptions()
+            .map { Utils.cleanSubscriptionUrl(it.subscription.url) }.toSet()
         val added = mutableListOf<SubscriptionCache>()
         for (link in links) {
             if (link in existing) continue
@@ -3497,10 +3508,11 @@ object SilcoConnect {
         return added.size
     }
 
-    fun createSubscriptionProfile(name: String, url: String): Boolean {
+    fun createSubscriptionProfile(name: String, rawUrl: String): Boolean {
+        val url = Utils.cleanSubscriptionUrl(rawUrl)
         if (name.isBlank() || !url.startsWith("http")) return false
         val item = SubscriptionItem(
-            remarks = name.trim(), url = url.trim(), enabled = true, autoUpdate = true
+            remarks = name.trim(), url = url, enabled = true, autoUpdate = true
         )
         val guid = Utils.getUuid()
         MmkvManager.encodeSubscription(guid, item)

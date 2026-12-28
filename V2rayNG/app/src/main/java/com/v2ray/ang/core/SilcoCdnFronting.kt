@@ -147,7 +147,9 @@ object SilcoCdnFronting {
         "figma.com", "asana.com", "slack.com", "mastodon.social",
         "bluesky.social", "deviantart.com", "behance.net", "dribbble.com",
         "pnpm.io", "cert-manager.io", "smashingmagazine.com", "istio.io",
-        "cilium.io", "linkerd.io", "tekton.dev", "crossplane.io"
+        "cilium.io", "linkerd.io", "tekton.dev", "crossplane.io",
+        "www.figma.com", "api.openai.com", "gemini.google.com", "huggingface.co",
+        "registry.npmjs.org", "objects.githubusercontent.com", "raw.githubusercontent.com"
     )
 
     /** Cloudflare's official IPv4 ranges (https://www.cloudflare.com/ips-v4). */
@@ -202,13 +204,13 @@ object SilcoCdnFronting {
             "www.dell.com", "www.nike.com", "www.ikea.com"
         ),
         CdnType.FASTLY to listOf(
-            "www.fastly.com", "fastly.com", "pypi.org",
+            "www.fastly.com", "fastly.com", "pypi.org", "cdn.shopify.com", "www.bbc.co.uk",
             "files.pythonhosted.org", "github.githubassets.com",
             "www.reddit.com", "www.nytimes.com", "www.theguardian.com"
         ),
         CdnType.CLOUDFRONT to listOf(
             "d1.awsstatic.com", "a0.awsstatic.com", "aws.amazon.com",
-            "www.amazon.com", "m.media-amazon.com"
+            "www.amazon.com", "m.media-amazon.com", "images-na.ssl-images-amazon.com"
         ),
         CdnType.CUSTOM to emptyList()
     )

@@ -43,6 +43,7 @@ import com.v2ray.ang.vm.MainViewModel
 import androidx.compose.ui.platform.LocalContext
 import com.v2ray.ang.core.SilcoConnect
 import com.v2ray.ang.handler.FavouritesManager
+import com.v2ray.ang.handler.PinnedManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.VeloceLogic
 import androidx.activity.compose.BackHandler
@@ -450,6 +451,13 @@ fun MainScreen(
                     onModesClick = { showModes = true },
                     connectMode = connectMode,
                     selectionCount = if (selectionMode) selectedGuids.size else null,
+                    selectionAllPinned = selectionMode &&
+                        selectedGuids.isNotEmpty() &&
+                        selectedGuids.all { guid ->
+                            PinnedManager.isPinned(selectionGroupId, guid) ||
+                                (selectionGroupId.isEmpty() &&
+                                    guid in PinnedManager.allPinnedGuids())
+                        },
                     onCancelSelection = { exitSelection() },
                     onSelectionAction = { selectionAction ->
                         when (selectionAction) {
@@ -460,6 +468,14 @@ fun MainScreen(
                             }
                             SelectionMenuAction.Delete ->
                                 showDeleteSelectedConfirm = true
+                            SelectionMenuAction.Pin -> {
+                                val guids = selectedGuids.toList()
+                                val groupId = selectionGroupId
+                                exitSelection()
+                                onAction(
+                                    MainAction.TogglePinSelected(guids, groupId)
+                                )
+                            }
                             SelectionMenuAction.Test -> {
                                 val guids = selectedGuids.toList()
                                 val groupId = selectionGroupId

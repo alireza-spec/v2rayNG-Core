@@ -128,6 +128,7 @@ internal data class ServerGroupUiState(
     val servers: List<ServersCache> = emptyList(),
     val rows: List<ServerRowUiModel> = emptyList(),
     val isFiltered: Boolean = false,
+    val pinnedGuids: Set<String> = emptySet(),
     val subscription: SubscriptionItem? = null,
     val usageRefreshing: Boolean = false,
 ) {
@@ -280,6 +281,7 @@ fun GroupPagerPage(
         actions = actions,
         onLocateHandled = onLocateHandled,
                 favouriteGuids = favouriteGuids,
+                pinnedGuids = groupState.pinnedGuids,
                 selectionMode = selectionMode,
                 selectedGuids = selectedGuids,
                 onToggleSelect = onToggleSelect,
@@ -310,6 +312,7 @@ private fun ServerListPage(
     doubleColumnDisplay: Boolean,
     actions: ServerRowActions,
     favouriteGuids: Set<String> = emptySet(),
+    pinnedGuids: Set<String> = emptySet(),
     selectionMode: Boolean = false,
     selectedGuids: Set<String> = emptySet(),
     onToggleSelect: (String) -> Unit = {},
@@ -349,6 +352,7 @@ private fun ServerListPage(
                         doubleColumnDisplay = true,
                         actions = actions,
                         isFavourite = row.guid in favouriteGuids,
+                        isPinned = row.guid in pinnedGuids,
                         selectionMode = selectionMode,
                         isChecked = row.guid in selectedGuids,
                         onToggleSelect = onToggleSelect,
@@ -405,6 +409,7 @@ private fun ServerListPage(
                                     isSelected = row.guid == selectedGuid,
                                     actions = actions,
                                     isFavourite = row.guid in favouriteGuids,
+                                    isPinned = row.guid in pinnedGuids,
                                     selectionMode = selectionMode,
                                     isChecked = row.guid in selectedGuids,
                                     onToggleSelect = onToggleSelect,
@@ -420,6 +425,7 @@ private fun ServerListPage(
                         isSelected = row.guid == selectedGuid,
                         actions = actions,
                         isFavourite = row.guid in favouriteGuids,
+                        isPinned = row.guid in pinnedGuids,
                         selectionMode = selectionMode,
                         isChecked = row.guid in selectedGuids,
                         onToggleSelect = onToggleSelect,
@@ -500,6 +506,7 @@ private fun ServerItemRow(
     isSelected: Boolean,
     actions: ServerRowActions,
     isFavourite: Boolean = false,
+    isPinned: Boolean = false,
     selectionMode: Boolean = false,
     isChecked: Boolean = false,
     onToggleSelect: (String) -> Unit = {},
@@ -511,6 +518,7 @@ private fun ServerItemRow(
         doubleColumnDisplay = false,
         actions = actions,
         isFavourite = isFavourite,
+        isPinned = isPinned,
         selectionMode = selectionMode,
         isChecked = isChecked,
         onToggleSelect = onToggleSelect,
@@ -525,6 +533,7 @@ private fun ServerItemColumn(
     doubleColumnDisplay: Boolean,
     actions: ServerRowActions,
     isFavourite: Boolean = false,
+    isPinned: Boolean = false,
     selectionMode: Boolean = false,
     isChecked: Boolean = false,
     onToggleSelect: (String) -> Unit = {},
@@ -537,6 +546,7 @@ private fun ServerItemColumn(
             doubleColumnDisplay = doubleColumnDisplay,
             actions = actions,
             isFavourite = isFavourite,
+            isPinned = isPinned,
             selectionMode = selectionMode,
             isChecked = isChecked,
             onToggleSelect = onToggleSelect,
@@ -554,6 +564,7 @@ private fun ServerListItem(
     doubleColumnDisplay: Boolean,
     actions: ServerRowActions,
     isFavourite: Boolean = false,
+    isPinned: Boolean = false,
     selectionMode: Boolean = false,
     isChecked: Boolean = false,
     onToggleSelect: (String) -> Unit = {},
@@ -675,6 +686,18 @@ private fun ServerListItem(
                 row.flagCode?.let { FlagImage(it, 20.dp); Spacer(Modifier.width(8.dp)) }
                 val titleStyle = MaterialTheme.typography.bodyLarge
                 Text(row.displayRemarks, Modifier.weight(1f), style = remember(titleStyle) { titleStyle.copy(lineBreak = LineBreak.Paragraph) }, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (isPinned) {
+                    // Small faint pin beside the row options: pinned
+                    // here, stays on top, still ping-tested.
+                    Icon(
+                        painterResource(R.drawable.ic_push_pin_24dp),
+                        stringResource(R.string.silco_pin_configs),
+                        Modifier.size(14.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            .copy(alpha = 0.55f)
+                    )
+                    Spacer(Modifier.width(2.dp))
+                }
                 if (isSystem) {
                     // Locked system profile: lock + System badge, no
                     // share/edit. Delete exists but only behind a

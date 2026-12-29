@@ -2010,7 +2010,7 @@ object SilcoConnect {
                 pool
             )
             calls.forEach { call ->
-                done.submit<Long?> {
+                done.submit {
                     val t0 = System.currentTimeMillis()
                     try {
                         call.execute().use { res ->

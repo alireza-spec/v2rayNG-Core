@@ -61,7 +61,7 @@ class SettingsSearchTest {
 
     @Test
     fun indexCoversAllSections() {
-        assertEquals(77, SettingsSearch.entries.size)
+        assertEquals(85, SettingsSearch.entries.size)
         assertEquals((0..8).toSet(), SettingsSearch.entries.map { it.section }.toSet())
     }
 

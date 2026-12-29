@@ -89,14 +89,14 @@ class SilcoLaneSettingsTest {
     }
 
     @Test
-    fun plainVlessPublicIpSkippedBeforeCore() {
+    fun plainVlessPublicIpAllowedByDefault() {
         fun vless(server: String, security: String? = null, method: String? = "none") =
             ProfileItem(configType = EConfigType.VLESS).apply {
                 this.server = server; this.security = security; this.method = method
             }
-        // The red-error case: plain VLESS to a public IP.
-        assertFalse(SilcoConnect.isConnectableProfile(vless("203.0.113.7")))
-        assertFalse(SilcoConnect.isConnectableProfile(vless("8.8.8.8", security = "none")))
+        // Plain VLESS to a public IP is allowed by default (toggle on).
+        assertTrue(SilcoConnect.isConnectableProfile(vless("203.0.113.7")))
+        assertTrue(SilcoConnect.isConnectableProfile(vless("8.8.8.8", security = "none")))
         // TLS/REALITY, VLESS encryption, domain and private IP stay.
         assertTrue(SilcoConnect.isConnectableProfile(vless("203.0.113.7", security = "tls")))
         assertTrue(SilcoConnect.isConnectableProfile(vless("203.0.113.7", security = "reality")))

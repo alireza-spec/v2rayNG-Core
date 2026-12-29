@@ -1,6 +1,7 @@
 package com.v2ray.ang.ui.mobile.main.component
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
@@ -56,7 +57,10 @@ fun SubscriptionImportDialog(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { onCreateProfile(name, url); onDismiss() }) {
+                TextButton(
+                    onClick = { onCreateProfile(name.trim(), url.trim()); onDismiss() },
+                    enabled = name.isNotBlank() && url.isNotBlank()
+                ) {
                     Text(stringResource(R.string.silco_add))
                 }
             },
@@ -109,7 +113,10 @@ fun ImportServersDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onImportText(text); onDismiss() }) {
+            TextButton(
+                onClick = { onImportText(text); onDismiss() },
+                enabled = text.isNotBlank()
+            ) {
                 Text(stringResource(R.string.silco_add))
             }
         },
@@ -282,9 +289,15 @@ private fun ModeRow(
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(
+                selected = selected,
+                role = androidx.compose.ui.semantics.Role.RadioButton,
+                onClick = onSelect
+            )
     ) {
-        RadioButton(selected = selected, onClick = onSelect)
+        RadioButton(selected = selected, onClick = null)
         if (iconRes != null) {
             androidx.compose.material3.Icon(
                 painter = androidx.compose.ui.res.painterResource(iconRes),
@@ -308,7 +321,10 @@ private fun SettingsLink(label: String, onClick: () -> Unit) {
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier
             .padding(start = 48.dp, top = 2.dp, bottom = 6.dp)
-            .clickable { onClick() }
+            .clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                onClick()
+            }
+            .padding(vertical = 8.dp, horizontal = 4.dp)
     )
 }
 

@@ -18,6 +18,7 @@ import com.v2ray.ang.handler.AppLocaleManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.MmkvManager.rememberMmkvBool
 import com.v2ray.ang.handler.MmkvManager.rememberMmkvString
+import com.v2ray.ang.handler.EmergencyHealthWorker
 import com.v2ray.ang.handler.SettingsChangeManager
 import com.v2ray.ang.root.RootManager
 import com.v2ray.ang.ui.mobile.compose.ThemeManager
@@ -37,6 +38,9 @@ internal fun TvSettingsRows.TvSettingsForm(
     var observatorySettingsExpanded by rememberSaveable { mutableStateOf(false) }
     var advancedSettingsExpanded by rememberSaveable { mutableStateOf(true) }
     var modeSettingsExpanded by rememberSaveable { mutableStateOf(true) }
+    var smartSettingsExpanded by rememberSaveable { mutableStateOf(true) }
+    var chainSubsSettingsExpanded by rememberSaveable { mutableStateOf(false) }
+    var showResetConfirm by rememberSaveable { mutableStateOf(false) }
 
     var localDns by rememberMmkvBool(AppConfig.PREF_LOCAL_DNS_ENABLED, false)
     var fakeDns by rememberMmkvBool(AppConfig.PREF_FAKE_DNS_ENABLED, false)
@@ -97,6 +101,39 @@ internal fun TvSettingsRows.TvSettingsForm(
     var coreLogLevel by rememberMmkvString(AppConfig.PREF_LOGLEVEL, "warning")
     var outboundResolveMethod by rememberMmkvString(AppConfig.PREF_OUTBOUND_DOMAIN_RESOLVE_METHOD, AppConfig.DEFAULT_OUTBOUND_DOMAIN_RESOLVE_METHOD)
 
+    // Silco settings parity with the phone Settings screen:
+    // every toggle/default below mirrors mobile exactly.
+    var speedEnabled by rememberMmkvBool(AppConfig.PREF_SPEED_ENABLED, AppConfig.DEFAULT_SPEED_ENABLED)
+    var killSwitchEnabled by rememberMmkvBool(AppConfig.PREF_KILL_SWITCH_ENABLED, AppConfig.DEFAULT_KILL_SWITCH_ENABLED)
+    var allowPlainVless by rememberMmkvBool(AppConfig.PREF_ALLOW_PLAIN_VLESS, AppConfig.DEFAULT_ALLOW_PLAIN_VLESS)
+    var fastDnsEnabled by rememberMmkvBool(AppConfig.PREF_FAST_DNS_ENABLED, AppConfig.DEFAULT_FAST_DNS_ENABLED)
+    var lanSharingMode by rememberMmkvString(AppConfig.PREF_LAN_SHARING_MODE, "mixed")
+    var lanSharingBind by rememberMmkvString(AppConfig.PREF_LAN_SHARING_BIND, "lan")
+    var lanSharingPort by rememberMmkvString(AppConfig.PREF_LAN_SHARING_PORT, "")
+    var delayTestMode by rememberMmkvString(AppConfig.PREF_DELAY_TEST_MODE, "warm")
+    var autoRemoveInvalidAfterTest by rememberMmkvBool(AppConfig.PREF_AUTO_REMOVE_INVALID_AFTER_TEST, false)
+    var autoSortAfterTest by rememberMmkvBool(AppConfig.PREF_AUTO_SORT_AFTER_TEST, AppConfig.DEFAULT_AUTO_SORT_AFTER_TEST)
+    var autoRealDelayAfterSubscription by rememberMmkvBool(AppConfig.PREF_AUTO_REAL_DELAY_AFTER_SUBSCRIPTION, AppConfig.DEFAULT_AUTO_REAL_DELAY_AFTER_SUBSCRIPTION)
+    var autoRealDelayAfterConfigs by rememberMmkvBool(AppConfig.PREF_AUTO_REAL_DELAY_AFTER_CONFIGS, AppConfig.DEFAULT_AUTO_REAL_DELAY_AFTER_CONFIGS)
+    var autoSwitchEnabled by rememberMmkvBool(AppConfig.PREF_AUTO_SWITCH_ENABLED, true)
+    var autoSwitchInterval by rememberMmkvString(AppConfig.PREF_AUTO_SWITCH_INTERVAL, "30")
+    var autoSwitchFailures by rememberMmkvString(AppConfig.PREF_AUTO_SWITCH_FAILURES, "3")
+    var autoSwitchMax by rememberMmkvString(AppConfig.PREF_AUTO_SWITCH_MAX, "5")
+    var configHealthEnabled by rememberMmkvBool(AppConfig.PREF_CONFIG_HEALTH_ENABLED, true)
+    var realSpeedTestEnabled by rememberMmkvBool(AppConfig.PREF_REAL_SPEED_TEST_ENABLED, true)
+    var keepAliveEnabled by rememberMmkvBool(AppConfig.PREF_KEEP_ALIVE_ENABLED, AppConfig.DEFAULT_KEEP_ALIVE_ENABLED)
+    var preConnectEnabled by rememberMmkvBool(AppConfig.PREF_PRE_CONNECT_ENABLED, AppConfig.DEFAULT_PRE_CONNECT_ENABLED)
+    var autoRetryConnect by rememberMmkvBool(AppConfig.PREF_AUTO_RETRY_CONNECT, AppConfig.DEFAULT_AUTO_RETRY_CONNECT)
+    var preferStableConfigs by rememberMmkvBool(AppConfig.PREF_PREFER_STABLE_CONFIGS, AppConfig.DEFAULT_PREFER_STABLE_CONFIGS)
+    var disconnectMemoryEnabled by rememberMmkvBool(AppConfig.PREF_DISCONNECT_MEMORY_ENABLED, AppConfig.DEFAULT_DISCONNECT_MEMORY_ENABLED)
+    var chainEnabled by rememberMmkvBool(AppConfig.PREF_CHAIN_ENABLED, AppConfig.DEFAULT_CHAIN_ENABLED)
+    var chainMaxHops by rememberMmkvString(AppConfig.PREF_CHAIN_MAX_HOPS, AppConfig.DEFAULT_CHAIN_MAX_HOPS)
+    var emergencyHealthEnabled by rememberMmkvBool(AppConfig.PREF_EMERGENCY_HEALTH_ENABLED, AppConfig.DEFAULT_EMERGENCY_HEALTH_ENABLED)
+    var emergencyHealthInterval by rememberMmkvString(AppConfig.PREF_EMERGENCY_HEALTH_INTERVAL_HOURS, AppConfig.DEFAULT_EMERGENCY_HEALTH_INTERVAL_HOURS)
+    var subImportParallelism by rememberMmkvString(AppConfig.PREF_SUBSCRIPTION_IMPORT_PARALLELISM, AppConfig.DEFAULT_SUBSCRIPTION_IMPORT_PARALLELISM)
+    var lanSharing by rememberMmkvBool(AppConfig.PREF_ROOT_LAN_SHARING, false)
+    val settingsContext = androidx.compose.ui.platform.LocalContext.current
+
     var isBooted by rememberMmkvBool(AppConfig.PREF_IS_BOOTED, false)
     var delayTestUrl by rememberMmkvString(AppConfig.PREF_DELAY_TEST_URL, "")
     var realPingConcurrency by rememberMmkvString(AppConfig.PREF_REAL_PING_CONCURRENCY, "8")
@@ -143,6 +180,12 @@ internal fun TvSettingsRows.TvSettingsForm(
     )
     if (uiSettingsExpanded) {
         SwitchRow(
+            title = stringResource(R.string.title_pref_speed_enabled),
+            summary = stringResource(R.string.summary_pref_speed_enabled),
+            checked = speedEnabled,
+            onCheckedChange = { speedEnabled = it }
+        )
+        SwitchRow(
             title = stringResource(R.string.title_pref_confirm_remove),
             summary = stringResource(R.string.summary_pref_confirm_remove),
             checked = confirmRemove,
@@ -170,7 +213,8 @@ internal fun TvSettingsRows.TvSettingsForm(
             title = stringResource(R.string.title_pref_dynamic_color),
             summary = stringResource(R.string.summary_pref_dynamic_color),
             checked = dynamicColor,
-            enabled = dynamicColorSupported,
+            enabled = dynamicColorSupported &&
+                uiModeNight !in setOf("3", "4", "5", "6"),
             onCheckedChange = {
                 dynamicColor = it
                 ThemeManager.setDynamicColorEnabled(it)
@@ -214,6 +258,7 @@ internal fun TvSettingsRows.TvSettingsForm(
             title = stringResource(R.string.title_pref_prefer_ipv6),
             summary = stringResource(R.string.summary_pref_prefer_ipv6),
             checked = preferIpv6,
+            enabled = ipv6Enabled,
             onCheckedChange = { preferIpv6 = it }
         )
         SwitchRow(
@@ -278,6 +323,12 @@ internal fun TvSettingsRows.TvSettingsForm(
                 }
             }
         )
+        SwitchRow(
+            title = stringResource(R.string.silco_pref_kill_switch),
+            summary = stringResource(R.string.silco_pref_kill_switch_summary),
+            checked = killSwitchEnabled,
+            onCheckedChange = { killSwitchEnabled = it }
+        )
         ListRow(
             titleRes = R.string.title_pref_hev_tunnel_loglevel,
             entries = hevLogEntries,
@@ -314,6 +365,12 @@ internal fun TvSettingsRows.TvSettingsForm(
             onCheckedChange = { routeOnlyEnabled = it }
         )
         SwitchRow(
+            title = stringResource(R.string.silco_pref_allow_plain_vless),
+            summary = stringResource(R.string.silco_pref_allow_plain_vless_summary),
+            checked = allowPlainVless,
+            onCheckedChange = { allowPlainVless = it }
+        )
+        SwitchRow(
             title = stringResource(R.string.title_pref_enable_local_proxy),
             summary = stringResource(R.string.summary_pref_enable_local_proxy),
             checked = enableLocalProxy,
@@ -334,6 +391,43 @@ internal fun TvSettingsRows.TvSettingsForm(
             enabled = effectiveLocalProxy,
             onCheckedChange = { proxySharing = it }
         )
+        if (proxySharing) {
+            ListRow(
+                titleRes = R.string.title_pref_lan_sharing_mode,
+                entries = listOf(
+                    stringResource(R.string.lan_sharing_mode_mixed), "SOCKS", "HTTP"
+                ),
+                values = listOf("mixed", "socks", "http"),
+                selectedValue = lanSharingMode,
+                enabled = effectiveLocalProxy,
+                onSelected = { lanSharingMode = it }
+            )
+            ListRow(
+                titleRes = R.string.title_pref_lan_sharing_bind,
+                entries = listOf(
+                    stringResource(R.string.lan_sharing_bind_lan),
+                    stringResource(R.string.lan_sharing_bind_all)
+                ),
+                values = listOf("lan", "all"),
+                selectedValue = if (lanSharingBind == "all") "all" else "lan",
+                enabled = effectiveLocalProxy,
+                onSelected = { lanSharingBind = it }
+            )
+            EditRow(
+                title = stringResource(R.string.title_pref_lan_sharing_bind_custom),
+                value = if (lanSharingBind == "lan" || lanSharingBind == "all") ""
+                    else lanSharingBind,
+                enabled = effectiveLocalProxy,
+                onValueChanged = { lanSharingBind = it.trim().ifEmpty { "lan" } }
+            )
+            EditRow(
+                title = stringResource(R.string.title_pref_lan_sharing_port),
+                value = lanSharingPort,
+                enabled = effectiveLocalProxy,
+                keyboardNumber = true,
+                onValueChanged = { lanSharingPort = it }
+            )
+        }
         SwitchRow(
             title = stringResource(R.string.title_pref_dynamic_socks_port),
             summary = stringResource(R.string.summary_pref_dynamic_socks_port),
@@ -367,6 +461,12 @@ internal fun TvSettingsRows.TvSettingsForm(
             checked = socksEnableUdp,
             enabled = effectiveLocalProxy,
             onCheckedChange = { socksEnableUdp = it }
+        )
+        SwitchRow(
+            title = stringResource(R.string.silco_pref_fast_dns),
+            summary = stringResource(R.string.silco_pref_fast_dns_summary),
+            checked = fastDnsEnabled,
+            onCheckedChange = { fastDnsEnabled = it }
         )
         EditRow(
             title = stringResource(R.string.title_pref_remote_dns),
@@ -545,10 +645,177 @@ internal fun TvSettingsRows.TvSettingsForm(
             selectedValue = realPingConcurrency,
             onSelected = { realPingConcurrency = it }
         )
+        ListRow(
+            titleRes = R.string.title_pref_delay_test_mode,
+            entries = listOf(
+                stringResource(R.string.delay_test_mode_warm),
+                stringResource(R.string.delay_test_mode_cold)
+            ),
+            values = listOf("warm", "cold"),
+            selectedValue = delayTestMode,
+            onSelected = { delayTestMode = it }
+        )
         EditRow(
             title = stringResource(R.string.title_pref_ip_api_url),
             value = ipApiUrl,
             onValueChanged = { ipApiUrl = it }
+        )
+        SwitchRow(
+            title = stringResource(R.string.title_pref_auto_remove_invalid_after_test),
+            summary = stringResource(R.string.summary_pref_auto_remove_invalid_after_test),
+            checked = autoRemoveInvalidAfterTest,
+            onCheckedChange = { autoRemoveInvalidAfterTest = it }
+        )
+        SwitchRow(
+            title = stringResource(R.string.title_pref_auto_sort_after_test),
+            summary = stringResource(R.string.summary_pref_auto_sort_after_test),
+            checked = autoSortAfterTest,
+            onCheckedChange = { autoSortAfterTest = it }
+        )
+        SwitchRow(
+            title = stringResource(R.string.title_pref_auto_real_delay_after_subscription),
+            summary = stringResource(R.string.summary_pref_auto_real_delay_after_subscription),
+            checked = autoRealDelayAfterSubscription,
+            onCheckedChange = { autoRealDelayAfterSubscription = it }
+        )
+        SwitchRow(
+            title = stringResource(R.string.title_pref_auto_real_delay_after_configs),
+            summary = stringResource(R.string.summary_pref_auto_real_delay_after_configs),
+            checked = autoRealDelayAfterConfigs,
+            onCheckedChange = { autoRealDelayAfterConfigs = it }
+        )
+        MenuRow(
+            title = stringResource(R.string.silco_reset_settings_title),
+            subtitle = stringResource(R.string.silco_reset_settings_summary),
+            onClick = { showResetConfirm = true }
+        )
+    }
+
+    GroupHeader(
+        title = stringResource(R.string.title_smart_settings),
+        expanded = smartSettingsExpanded,
+        onExpandedChange = { smartSettingsExpanded = it }
+    )
+    if (smartSettingsExpanded) {
+        SwitchRow(
+            title = stringResource(R.string.title_pref_auto_switch_enabled),
+            summary = stringResource(R.string.summary_pref_auto_switch_enabled),
+            checked = autoSwitchEnabled,
+            onCheckedChange = { autoSwitchEnabled = it }
+        )
+        EditRow(
+            title = stringResource(R.string.title_pref_auto_switch_interval),
+            value = autoSwitchInterval,
+            enabled = autoSwitchEnabled,
+            keyboardNumber = true,
+            onValueChanged = { autoSwitchInterval = it }
+        )
+        EditRow(
+            title = stringResource(R.string.title_pref_auto_switch_failures),
+            value = autoSwitchFailures,
+            enabled = autoSwitchEnabled,
+            keyboardNumber = true,
+            onValueChanged = { autoSwitchFailures = it }
+        )
+        EditRow(
+            title = stringResource(R.string.title_pref_auto_switch_max),
+            value = autoSwitchMax,
+            enabled = autoSwitchEnabled,
+            keyboardNumber = true,
+            onValueChanged = { autoSwitchMax = it }
+        )
+        SwitchRow(
+            title = stringResource(R.string.title_pref_config_health_enabled),
+            summary = stringResource(R.string.summary_pref_config_health_enabled),
+            checked = configHealthEnabled,
+            onCheckedChange = { configHealthEnabled = it }
+        )
+        SwitchRow(
+            title = stringResource(R.string.title_pref_real_speed_test_enabled),
+            summary = stringResource(R.string.summary_pref_real_speed_test_enabled),
+            checked = realSpeedTestEnabled,
+            onCheckedChange = { realSpeedTestEnabled = it }
+        )
+        SwitchRow(
+            title = stringResource(R.string.silco_pref_keep_alive),
+            summary = stringResource(R.string.silco_pref_keep_alive_summary),
+            checked = keepAliveEnabled,
+            onCheckedChange = { keepAliveEnabled = it }
+        )
+        SwitchRow(
+            title = stringResource(R.string.silco_pref_pre_connect),
+            summary = stringResource(R.string.silco_pref_pre_connect_summary),
+            checked = preConnectEnabled,
+            onCheckedChange = { preConnectEnabled = it }
+        )
+        SwitchRow(
+            title = stringResource(R.string.silco_pref_auto_retry),
+            summary = stringResource(R.string.silco_pref_auto_retry_summary),
+            checked = autoRetryConnect,
+            onCheckedChange = { autoRetryConnect = it }
+        )
+        SwitchRow(
+            title = stringResource(R.string.silco_pref_prefer_stable),
+            summary = stringResource(R.string.silco_pref_prefer_stable_summary),
+            checked = preferStableConfigs,
+            onCheckedChange = { preferStableConfigs = it }
+        )
+        SwitchRow(
+            title = stringResource(R.string.silco_pref_disconnect_memory),
+            summary = stringResource(R.string.silco_pref_disconnect_memory_summary),
+            checked = disconnectMemoryEnabled,
+            onCheckedChange = { disconnectMemoryEnabled = it }
+        )
+    }
+
+    GroupHeader(
+        title = stringResource(R.string.silco_chain_subs_settings),
+        expanded = chainSubsSettingsExpanded,
+        onExpandedChange = { chainSubsSettingsExpanded = it }
+    )
+    if (chainSubsSettingsExpanded) {
+        SwitchRow(
+            title = stringResource(R.string.silco_pref_chain_enabled),
+            summary = stringResource(R.string.silco_pref_chain_enabled_summary),
+            checked = chainEnabled,
+            onCheckedChange = { chainEnabled = it }
+        )
+        ListRow(
+            titleRes = R.string.silco_pref_chain_max_hops,
+            entries = listOf("1", "2", "3", "4"),
+            values = listOf("1", "2", "3", "4"),
+            selectedValue = chainMaxHops,
+            enabled = chainEnabled,
+            onSelected = { chainMaxHops = it }
+        )
+        SwitchRow(
+            title = stringResource(R.string.silco_pref_emergency_health_enabled),
+            summary = stringResource(R.string.silco_pref_emergency_health_summary),
+            checked = emergencyHealthEnabled,
+            onCheckedChange = {
+                emergencyHealthEnabled = it
+                EmergencyHealthWorker.schedule(settingsContext, replace = true)
+            }
+        )
+        ListRow(
+            titleRes = R.string.silco_pref_emergency_health_interval,
+            entries = listOf(6, 12, 24, 48).map {
+                stringResource(R.string.silco_pref_emergency_health_interval_value, it)
+            },
+            values = listOf("6", "12", "24", "48"),
+            selectedValue = emergencyHealthInterval,
+            enabled = emergencyHealthEnabled,
+            onSelected = {
+                emergencyHealthInterval = it
+                EmergencyHealthWorker.schedule(settingsContext, replace = true)
+            }
+        )
+        ListRow(
+            titleRes = R.string.silco_pref_sub_import_parallelism,
+            entries = listOf("1", "2", "4", "8"),
+            values = listOf("1", "2", "4", "8"),
+            selectedValue = subImportParallelism,
+            onSelected = { subImportParallelism = it }
         )
     }
 
@@ -580,6 +847,59 @@ internal fun TvSettingsRows.TvSettingsForm(
                     }
                 } else {
                     enableRootMode = newValue
+                }
+            }
+        )
+        SwitchRow(
+            title = stringResource(R.string.title_root_lan_sharing),
+            summary = stringResource(R.string.summary_root_lan_sharing),
+            checked = lanSharing,
+            enabled = enableRootMode,
+            onCheckedChange = { newValue ->
+                if (newValue && !RootManager.cachedRoot()) {
+                    viewModel.checkAndRequestRoot {
+                        lanSharing = true
+                    }
+                } else {
+                    lanSharing = newValue
+                }
+            }
+        )
+    }
+
+    if (showResetConfirm) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showResetConfirm = false },
+            title = {
+                androidx.compose.material3.Text(
+                    stringResource(R.string.silco_reset_settings_title)
+                )
+            },
+            text = {
+                androidx.compose.material3.Text(
+                    stringResource(R.string.silco_reset_settings_confirm)
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    showResetConfirm = false
+                    viewModel.resetSettingsToDefault {
+                        ThemeManager.refresh()
+                        AppLocaleManager.setApplicationLanguage("auto")
+                    }
+                }) {
+                    androidx.compose.material3.Text(
+                        stringResource(R.string.silco_reset_default)
+                    )
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { showResetConfirm = false }
+                ) {
+                    androidx.compose.material3.Text(
+                        stringResource(R.string.silco_cancel)
+                    )
                 }
             }
         )

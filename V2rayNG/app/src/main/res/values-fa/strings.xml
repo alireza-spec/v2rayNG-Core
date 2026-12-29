@@ -1453,4 +1453,6 @@
     <string name="silco_scan_tls_only">هندشیک TLS جواب داد</string>
     <string name="silco_delete_subscriptions_confirm_count">%1$d اشتراک و کانفیگ‌هاشون حذف بشن؟ پیش‌فرض و Emergency می‌مونن.</string>
     <string name="silco_owner_try_again">%1$d ثانیه دیگه دوباره تلاش کن</string>
+    <string name="acc_expanded">باز</string>
+    <string name="acc_collapsed">بسته</string>
 </resources>

@@ -19,6 +19,7 @@ import com.v2ray.ang.handler.ConfigHealthManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.SpeedtestManager
+import com.v2ray.ang.handler.VeloceLogic
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.CancellationException
@@ -1951,7 +1952,7 @@ object SilcoConnect {
      * gate the green "Service started successfully" toast: core-up alone
      * (WARP/Psiphon/Emergency) is not connected until traffic passes.
      */
-    suspend fun awaitTrafficProof(timeoutMs: Long = 30_000, context: Context? = null): Long? {
+    suspend fun awaitTrafficProof(timeoutMs: Long = 15_000, context: Context? = null): Long? {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             withContext(Dispatchers.IO) { probeThroughCoreSocks() }?.let {
@@ -1959,7 +1960,7 @@ object SilcoConnect {
                 context?.let { ctx -> startAutoSwitchMonitor(ctx) }
                 return it
             }
-            delay(2_000)
+            delay(400)
         }
         return null
     }
@@ -1980,43 +1981,68 @@ object SilcoConnect {
     /** Real HTTP traffic through a loopback SOCKS5 port; null + stage
      *  in [lastProbeError] when it does not pass. */
     fun probeThroughSocksPort(port: Int): Long? {
-        val client = probeClient.newBuilder()
-            .proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port)))
-            .connectTimeout(3, TimeUnit.SECONDS)
-            .readTimeout(3, TimeUnit.SECONDS)
-            .callTimeout(4, TimeUnit.SECONDS)
-            .build()
-        // Any real HTTP answer proves the tunnel carries traffic.
-        // cp.cloudflare.com returns 403 to some WARP exits (IR via
-        // FRA) even though the tunnel is healthy, so a 403 there
-        // must not kill a working WARP. Try several endpoints and
-        // accept the first successful one.
+        // Race the endpoints in parallel, first 204 wins.
+        // Sequential probing cost up to 3x4s per round and
+        // manual connects sat 17-26s (phone log 2026-12-29
+        // 21:02); a dead tunnel now fails a round in ~2.5s.
+        // Exactly 204: any 2xx let a captive-portal/block page
+        // pass as traffic proof. cp.cloudflare.com 403s some
+        // WARP exits, hence several endpoints.
         val endpoints = listOf(
             "http://cp.cloudflare.com/generate_204",
             "https://www.gstatic.com/generate_204",
             "http://connectivitycheck.gstatic.com/generate_204"
         )
-        for (url in endpoints) {
-            try {
-                val t0 = System.currentTimeMillis()
-                client.newCall(Request.Builder().url(url).build())
-                    .execute().use {
-                        // Exactly 204 (see probeThroughProxy): any
-                        // 2xx let a captive-portal/block page pass
-                        // as traffic proof.
-                        if (it.code == 204) {
-                            lastProbeError = ""
-                            return System.currentTimeMillis() - t0
-                        }
-                        lastProbeError = "http ${it.code}"
-                    }
-            } catch (e: Exception) {
-                lastProbeError = "${e.javaClass.simpleName}: ${e.message.orEmpty().take(120)}"
-            }
+        val client = probeClient.newBuilder()
+            .proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port)))
+            .connectTimeout(2, TimeUnit.SECONDS)
+            .readTimeout(2, TimeUnit.SECONDS)
+            .callTimeout(2500, TimeUnit.MILLISECONDS)
+            .build()
+        val calls = endpoints.map {
+            client.newCall(Request.Builder().url(it).build())
         }
-        return null
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(
+            calls.size
+        ) { r -> Thread(r, "silco-proof").apply { isDaemon = true } }
+        try {
+            val done = java.util.concurrent.ExecutorCompletionService<Long?>(
+                pool
+            )
+            calls.forEach { call ->
+                done.submit<Long?> {
+                    val t0 = System.currentTimeMillis()
+                    try {
+                        call.execute().use { res ->
+                            if (res.code == 204) {
+                                System.currentTimeMillis() - t0
+                            } else {
+                                lastProbeError = "http ${res.code}"
+                                null
+                            }
+                        }
+                    } catch (e: Exception) {
+                        lastProbeError = "${e.javaClass.simpleName}: " +
+                            e.message.orEmpty().take(120)
+                        null
+                    }
+                }
+            }
+            repeat(calls.size) {
+                val ping = runCatching {
+                    done.take().get()
+                }.getOrNull()
+                if (ping != null) {
+                    lastProbeError = ""
+                    return ping
+                }
+            }
+            return null
+        } finally {
+            calls.forEach { runCatching { it.cancel() } }
+            pool.shutdownNow()
+        }
     }
-
 
     /** Real exit country/IP through the running core (SOCKS inbound).
      *  Only called after traffic proof; null when the lookup fails. */
@@ -3155,10 +3181,18 @@ object SilcoConnect {
                 .coerceIn(200, 10_000)
             val samples = MmkvManager.decodeSettingsInt("silco_ping_samples", 1).coerceIn(1, 3)
             val endpoints = LinkedHashMap<Pair<String, Int>, MutableList<String>>()
+            val udpGuids = mutableListOf<String>()
             var skippedPlainVless = 0
             for (guid in guids) {
                 val profile = MmkvManager.decodeServerConfig(guid) ?: continue
                 if (!isConnectableProfile(profile)) { skippedPlainVless++; continue }
+                // UDP protocols have no TCP listener: TCP probe would
+                // always fail and skip them. Prove via core instead.
+                if (profile.configType == EConfigType.HYSTERIA2 ||
+                    profile.configType == EConfigType.HYSTERIA ||
+                    profile.configType == EConfigType.WIREGUARD ||
+                    profile.configType == EConfigType.MASQUE
+                ) { udpGuids += guid; continue }
                 val host = profile.server.orEmpty().trim()
                 val port = profile.serverPort?.toIntOrNull()
                 if (host.isEmpty() || port == null || port !in 1..65535) continue
@@ -3170,7 +3204,7 @@ object SilcoConnect {
                     "SilcoConnect: one-tap skipped $skippedPlainVless plain-VLESS public configs"
                 )
             }
-            if (endpoints.isEmpty()) return str(context, R.string.silco_auto_no_answer)
+            if (endpoints.isEmpty() && udpGuids.isEmpty()) return str(context, R.string.silco_auto_no_answer)
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             pingScope = scope
             val gate = Semaphore(32)
@@ -3220,7 +3254,8 @@ object SilcoConnect {
             // sweep's TCP probe missed it; then the best others.
             val candidates = (listOfNotNull(
                 preWinner?.let { w -> w to (results.firstOrNull { it.first == w }?.second ?: 0L) }
-            ) + rankedTcp.filter { it.first != preWinner }).take(3)
+            ) + rankedTcp.filter { it.first != preWinner } +
+                udpGuids.filter { it != preWinner }.map { it to 0L }).take(5)
             if (candidates.isEmpty()) return str(context, R.string.silco_auto_no_answer)
             val proven = mutableListOf<Pair<String, Long>>()
             var runningGuid: String? = null
@@ -4323,7 +4358,7 @@ object SilcoConnect {
         }
         rows.forEach { (_, p) ->
             if (emergencyBracketNumber(p.remarks) != null) {
-                bracketedIdentities += p.duplicateIdentity().toString()
+                bracketedIdentities += VeloceLogic.emergencyIdentity(p)
             }
         }
         val dupes = mutableListOf<String>()
@@ -4334,7 +4369,7 @@ object SilcoConnect {
             // fingerprint, obfs, headers, chain, ...) also make
             // configs distinct. duplicateIdentity() is a data
             // class copy, so equality/hash cover every field.
-            val identity = p.duplicateIdentity().toString()
+            val identity = VeloceLogic.emergencyIdentity(p)
             val bracket = emergencyBracketNumber(p.remarks)
             if (bracket == null && identity in bracketedIdentities &&
                 serverGuid != selected
@@ -4359,6 +4394,49 @@ object SilcoConnect {
                 "SilcoConnect: Emergency removed ${dupes.size} exact duplicates")
         }
         return dupes.size
+    }
+
+    /** Every Emergency row carries its sub suffix. Unbracketed
+     *  mother copies that survived dedupe are the absent sub's
+     *  configs (single absent: bracket with its number); when
+     *  every sub fetched cleanly, an unbracketed unique row
+     *  belongs to no current sub and is removed (selected row
+     *  is renamed instead of deleted under the running core). */
+    private fun enforceEmergencySuffix(
+        guid: String, absent: Set<Int>, complete: Boolean
+    ) {
+        val selected = MmkvManager.getSelectServer()
+        val rows = MmkvManager.decodeServerList(guid).mapNotNull { g ->
+            MmkvManager.decodeServerConfig(g)?.let { g to it }
+        }
+        val present = rows.mapNotNull {
+            emergencyBracketNumber(it.second.remarks)
+        }.toSet()
+        val remove = mutableListOf<String>()
+        rows.forEach { (g, profile) ->
+            if (emergencyBracketNumber(profile.remarks) != null) {
+                return@forEach
+            }
+            // Multiple absent subs: guessing min stamped the
+            // wrong suffix. Remove unbracketed rows instead;
+            // missing subs re-import with their correct suffix.
+            val number = absent.singleOrNull()
+                ?: if (absent.isEmpty() && g == selected) present.minOrNull() else null
+            when {
+                number != null -> {
+                    profile.remarks =
+                        emergencyRemarks(profile.remarks, number)
+                    MmkvManager.encodeServerConfig(g, profile)
+                }
+                g != selected -> remove += g
+            }
+        }
+        if (remove.isNotEmpty()) {
+            MmkvManager.removeServers(remove, guid)
+            LogUtil.i(AppConfig.TAG,
+                "SilcoConnect: Emergency removed ${remove.size} " +
+                    "suffix-less rows of no current sub")
+        }
     }
 
     private const val KEY_EMERGENCY_LAST_SYNC = "silco_emergency_last_sync_at"
@@ -4394,6 +4472,11 @@ object SilcoConnect {
     private fun syncEmergencyLocked(context: Context): String {
         LogUtil.i(AppConfig.TAG, "SilcoConnect: Emergency sync started")
         val guid = ensureEmergencySubscription()
+        // Clean earlier mother-on-top inflation first (168 rows
+        // for 133 quotas, phone log 2026-12-29 21:02): loose
+        // identity now matches unbracketed copies to bracketed
+        // twins, so this actually reduces the group.
+        dedupeEmergencyExact(guid)
         // Mother file lists the subscription links; sub.txt is the merged
         // fallback the repo workflow rebuilds every 6 hours.
         val mother = fetchMotherText("sources.txt", EMERGENCY_SOURCES_URL)
@@ -4592,6 +4675,10 @@ object SilcoConnect {
             absentCurrent.isEmpty()
         ) {
             dedupeEmergencyExact(guid)
+            enforceEmergencySuffix(
+                guid, absentCurrent,
+                failedNumbers.isEmpty() && fetched.size >= links.size
+            )
             MmkvManager.encodeSettings("silco_emergency_source_hash", sourceHash)
             LogUtil.i(AppConfig.TAG,
                 "SilcoConnect: Emergency all ${fetched.size} fetched subs already present, " +
@@ -4637,18 +4724,30 @@ object SilcoConnect {
                 // then import; dedupe after keeps only genuinely
                 // new configs (missing subs), never duplicates.
                 dedupeEmergencyExact(guid)
+                val beforeCount = MmkvManager.decodeServerList(guid).size
                 val before = MmkvManager.decodeServerList(guid).associateWith {
                     MmkvManager.decodeServerConfig(it)?.remarks.orEmpty()
                 }
-                val added = AngConfigManager.importBatchConfig(
+                AngConfigManager.importBatchConfig(
                     mergedConfigs.joinToString("\n"), guid, true
-                ).first
-                renameEmergencyConfigs(guid, before, null)
+                )
+                // Only genuinely new configs land (present quotas
+                // resolve to their bracketed rows and are skipped
+                // on write). When exactly one sub is absent, those
+                // new configs are that sub's: bracket them with
+                // its number so it counts present next sync
+                // instead of re-importing the mother file forever.
+                val absent = numbers.values.toSet() - presentNumbers
+                renameEmergencyConfigs(
+                    guid, before, absent.singleOrNull()
+                )
                 dedupeEmergencyExact(guid)
+                enforceEmergencySuffix(guid, absent, false)
                 val count = MmkvManager.decodeServerList(guid).size
                 LogUtil.i(AppConfig.TAG,
                     "SilcoConnect: Emergency mother merged file, " +
-                        "imported $added configs, $count total after dedupe")
+                        "added ${count - beforeCount} configs, " +
+                        "$count total after dedupe, absent $absent")
                 if (failedNumbers.isEmpty() && !deadlineHit) {
                     markEmergencySynced()
                 }
@@ -4674,6 +4773,14 @@ object SilcoConnect {
             }
         }
         dedupeEmergencyExact(guid)
+        enforceEmergencySuffix(
+            guid, numbers.values.toSet() - emergencyPresentNumbers(
+                MmkvManager.decodeServerList(guid).map {
+                    MmkvManager.decodeServerConfig(it)?.remarks.orEmpty()
+                }
+            ),
+            failedNumbers.isEmpty() && fetched.size >= links.size
+        )
         val count = MmkvManager.decodeServerList(guid).size
         LogUtil.i(
             AppConfig.TAG,

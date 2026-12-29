@@ -26,6 +26,11 @@ interface ServiceControl {
         stopService()
     }
 
+    /** Explicit release: kill toggle OFF / switch to Default. */
+    fun releaseKillSwitch() {
+        stopService(true)
+    }
+
     /**
      * Protects the VPN socket.
      * @param socket The socket to protect.

@@ -1449,4 +1449,6 @@
     <string name="silco_scan_tls_only">TLS əl sıxması cavab verdi</string>
     <string name="silco_delete_subscriptions_confirm_count">%1$d abunəlik və konfiqurasiyaları silinsin? Standart və Emergency qalır.</string>
     <string name="silco_owner_try_again">%1$d saniyə sonra yenidən cəhd edin</string>
+    <string name="acc_expanded">Genişləndirilib</string>
+    <string name="acc_collapsed">Yığılıb</string>
 </resources>

@@ -619,7 +619,11 @@ object CoreServiceManager {
                             com.v2ray.ang.receiver.WidgetProvider.clearLive()
                         }
                     }
-                    serviceControl.stopService(manual)
+                    if (intent.getStringExtra("content") == "release") {
+                        serviceControl.releaseKillSwitch()
+                    } else {
+                        serviceControl.stopService(manual)
+                    }
                 }
 
                 AppConfig.MSG_STATE_RESTART -> {

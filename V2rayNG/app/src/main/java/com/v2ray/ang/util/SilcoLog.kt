@@ -300,10 +300,10 @@ object SilcoLog {
     }
 
     private val configLinkRegex =
-        Regex("""\b(vless|vmess|ss|trojan|hysteria2|hy2|wireguard)://[^\s"']+""", RegexOption.IGNORE_CASE)
+        Regex("""\b(vless|vmess|ss|trojan|hysteria2|hy2|hysteria|wireguard|tuic|socks5?|masque|silcong)://[^\s"']+""", RegexOption.IGNORE_CASE)
     private val urlCredentialRegex = Regex("""(://)[^/@\s:]+:[^/@\s]+@""")
     private val secretValueRegex = Regex(
-        """(?i)\b(password|passwd|token|secret|private[_-]?key|api[_-]?key|authorization)\b(\s*[:=]\s*|\s+bearer\s+)([^\s,;]+)"""
+        """(?i)\b(password|passwd|token|secret|private[_-]?key|api[_-]?key|authorization|bearer)\b(\s*[:=]\s*(?:bearer\s+)?|\s+)([^\s,;]+)"""
     )
 
     /** Masks credentials/config links so they are never stored or shared. */

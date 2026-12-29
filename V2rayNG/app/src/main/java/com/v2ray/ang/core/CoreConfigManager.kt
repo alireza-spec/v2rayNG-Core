@@ -262,8 +262,12 @@ object CoreConfigManager {
 
         applyObservability(v2rayConfig, balancerStrategies)
         applySpeedDisabled(v2rayConfig)
-        applyPlainVlessTransform(v2rayConfig)
+        // Resolve domains FIRST: plain VLESS to a domain was
+        // skipped by the transform, then resolution rewrote it
+        // to a public IP and the core refused it at load
+        // (Tun PRO ws, phone log 2026-12-29 21:02).
         resolveOutboundDomainsToHosts(v2rayConfig)
+        applyPlainVlessTransform(v2rayConfig)
 
         return v2rayConfig
     }

@@ -51,6 +51,10 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.abs as absFloat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -208,6 +212,7 @@ fun GroupPagerPage(
     mainViewModel: MainViewModel,
     selectedGuid: String?,
     locateTarget: LocateTarget?,
+    testScrollLockId: Long = 0L,
     doubleColumnDisplay: Boolean,
     searchQuery: String,
     onSelectServer: (String) -> Unit,
@@ -276,6 +281,7 @@ fun GroupPagerPage(
                 rows = groupState.rows,
         selectedGuid = selectedGuid,
         locateTarget = groupLocateTarget,
+        testScrollLockId = testScrollLockId,
         canReorder = canReorder,
         doubleColumnDisplay = doubleColumnDisplay,
         actions = actions,
@@ -308,6 +314,7 @@ private fun ServerListPage(
     rows: List<ServerRowUiModel>,
     selectedGuid: String?,
     locateTarget: LocateTarget?,
+    testScrollLockId: Long = 0L,
     canReorder: Boolean,
     doubleColumnDisplay: Boolean,
     actions: ServerRowActions,
@@ -327,6 +334,38 @@ private fun ServerListPage(
 
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
+    // Test scroll law: pinned to top from test start until test
+    // end; a manual drag by the user releases the pin for this
+    // test only (never fight the user).
+    var userScrollOverride by remember(testScrollLockId) {
+        mutableStateOf(false)
+    }
+    val testLockModifier = Modifier.pointerInput(testScrollLockId) {
+        if (testScrollLockId == 0L) return@pointerInput
+        awaitPointerEventScope {
+            while (true) {
+                val down = awaitPointerEvent().changes
+                    .firstOrNull { it.pressed } ?: continue
+                val startY = down.position.y
+                var dragging = false
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull() ?: break
+                    if (!change.pressed) break
+                    if (absFloat(change.position.y - startY) >
+                        viewConfiguration.touchSlop
+                    ) dragging = true
+                }
+                if (dragging) userScrollOverride = true
+            }
+        }
+    }
+    LaunchedEffect(testScrollLockId, rows, userScrollOverride, doubleColumnDisplay) {
+        if (testScrollLockId != 0L && !userScrollOverride && rows.isNotEmpty()) {
+            if (doubleColumnDisplay) gridState.scrollToItem(0, 0)
+            else listState.scrollToItem(0, 0)
+        }
+    }
     if (doubleColumnDisplay) {
         val reorderableGridState = if (canReorder) {
             rememberReorderableLazyGridState(gridState) { from, to ->
@@ -341,6 +380,7 @@ private fun ServerListPage(
             state = gridState,
             modifier = Modifier
                 .fillMaxSize()
+                .then(testLockModifier)
                 .verticalScrollbar(gridState),
             contentPadding = contentPadding
         ) {
@@ -387,6 +427,7 @@ private fun ServerListPage(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .then(testLockModifier)
                 .verticalScrollbar(listState),
             contentPadding = contentPadding
         ) {
@@ -603,7 +644,7 @@ private fun ServerListItem(
     } else {
         null
     }
-    // Hold ~3 seconds to enter multi-select (first held config is
+    // Hold 1.5 seconds to enter multi-select (first held config is
     // checked automatically). In selection mode a tap toggles.
     val baseViewConfiguration = LocalViewConfiguration.current
     val longPressConfiguration = remember(baseViewConfiguration) {
@@ -716,7 +757,12 @@ private fun ServerListItem(
                     )
                     Spacer(Modifier.width(2.dp))
                 }
-                if (isSystem) {
+                // In selection mode the row tap toggles the
+                // checkbox; share/edit/delete/star must not fire
+                // from the same row.
+                if (selectionMode) {
+                    // no row actions while selecting
+                } else if (isSystem) {
                     // Locked system profile: lock + System badge, no
                     // share/edit. Delete exists but only behind a
                     // confirmation dialog; the profile is recreated

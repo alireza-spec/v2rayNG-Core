@@ -29,6 +29,11 @@ data class MainUiState(
     val status: MainStatus = MainStatus.Disconnected,
     val searchQuery: String = "",
     val locateTarget: LocateTarget? = null,
+    // Test scroll lock: while a bulk/auto test runs on this group,
+    // its list is pinned to the top (results rise live) unless the
+    // user scrolls manually. Id distinguishes successive tests.
+    val testScrollLockGroupId: String? = null,
+    val testScrollLockId: Long = 0L,
     val confirmRemove: Boolean = false,
     val doubleColumnDisplay: Boolean = false,
     val shareQRCodeBitmap: Bitmap? = null,

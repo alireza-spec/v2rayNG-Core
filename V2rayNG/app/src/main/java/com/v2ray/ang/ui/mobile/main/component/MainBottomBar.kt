@@ -51,7 +51,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -221,6 +224,7 @@ fun MainBottomBar(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 speedJob?.cancel()
+                noticeJob?.cancel()
                 speedOverride = null
             }
         }
@@ -277,6 +281,24 @@ fun MainBottomBar(
                         .shadow(elevation = 3.dp, shape = CircleShape)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .semantics {
+                            onClick(label = null) {
+                                noticeJob?.cancel()
+                                speedOverride = null
+                                onAction(MainAction.TestCurrentServer)
+                                true
+                            }
+                            customActions = listOf(
+                                CustomAccessibilityAction(
+                                    context.getString(
+                                        R.string.title_pref_real_speed_test_enabled
+                                    )
+                                ) {
+                                    startSpeedTest()
+                                    true
+                                }
+                            )
+                        }
                         .pointerInput(isConnected, isRunning) {
                             detectTapGestures(
                                 onPress = {

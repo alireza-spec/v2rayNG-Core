@@ -14,6 +14,6 @@
 </LinearLayout>
 <FrameLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp">
 <TextView android:id="@+id/widget_button" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/widget_btn_off" android:gravity="center" android:paddingTop="10dp" android:paddingBottom="10dp" android:text="@string/silco_auto_connect" android:textColor="#111111" android:textSize="15sp" android:textStyle="bold"/>
-<ProgressBar android:id="@+id/widget_spinner" android:layout_width="24dp" android:layout_height="24dp" android:layout_gravity="center" android:indeterminate="true" android:visibility="gone"/>
+<ProgressBar android:id="@+id/widget_spinner" android:layout_width="24dp" android:layout_height="24dp" android:layout_gravity="center_vertical|start" android:layout_marginStart="16dp" android:indeterminate="true" android:visibility="gone"/>
 </FrameLayout>
 </LinearLayout>

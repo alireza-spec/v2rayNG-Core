@@ -262,6 +262,13 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
                 if (!ZipUtil.unzipToFolder(zipFile, backupDir.absolutePath)) {
                     return@withContext false
                 }
+                // Validate: a real SilcoNG backup holds MMKV stores
+                // (MAIN + SETTING). Foreign/corrupt zips never touch
+                // live data.
+                val names = backupDir.listFiles()?.map { it.name }.orEmpty()
+                if (!names.contains("MAIN") || !names.contains("SETTING") ||
+                    names.any { it.contains("..") }
+                ) return@withContext false
 
                 // Snapshot first: a partial/foreign archive can
                 // half-restore and then report failure, leaving the
@@ -277,6 +284,18 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
                     return@withContext false
                 }
 
+                // Post-restore sanity: stores must decode; else rollback.
+                val sane = runCatching {
+                    MmkvManager.decodeAllServerList()
+                    MmkvManager.decodeSubscriptions()
+                    true
+                }.getOrDefault(false)
+                if (!sane) {
+                    if (haveRollback) runCatching {
+                        MMKV.restoreAllFromDirectory(rollbackDir.absolutePath)
+                    }
+                    return@withContext false
+                }
                 _webDavConfig.value = MmkvManager.decodeWebDavConfig()
                 SettingsChangeManager.makeSetupGroupTab()
                 SettingsChangeManager.makeRestartService()

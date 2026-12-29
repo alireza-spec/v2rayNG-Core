@@ -1446,4 +1446,6 @@
     <string name="silco_scan_tls_only">TLS 交握已回應</string>
     <string name="silco_delete_subscriptions_confirm_count">刪除 %1$d 個訂閱及其設定？Default 和 Emergency 會保留。</string>
     <string name="silco_owner_try_again">%1$d 秒後重試</string>
+    <string name="acc_expanded">已展開</string>
+    <string name="acc_collapsed">已摺疊</string>
 </resources>

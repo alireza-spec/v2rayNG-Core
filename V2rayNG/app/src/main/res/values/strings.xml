@@ -1455,4 +1455,6 @@
     <string name="silco_scan_tls_only">TLS handshake answered</string>
     <string name="silco_delete_subscriptions_confirm_count">Delete %1$d subscriptions and their configs? Default and Emergency stay.</string>
     <string name="silco_owner_try_again">Try again in %1$d s</string>
+    <string name="acc_expanded">Expanded</string>
+    <string name="acc_collapsed">Collapsed</string>
 </resources>

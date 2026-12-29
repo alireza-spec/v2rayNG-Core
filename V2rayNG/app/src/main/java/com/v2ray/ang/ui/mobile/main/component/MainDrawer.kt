@@ -175,6 +175,16 @@ fun MainDrawerContent(drawerState: DrawerState, onNavigate: (MainDestination) ->
 }
 
 
+// Lockout state lives outside the composition: dismissing and
+// reopening the panel used to reset failures and the delay.
+private object OwnerPanelLock {
+    @Volatile var failures = 0
+    @Volatile var lockUntilMs = 0L
+    fun secondsLeft(): Int =
+        ((lockUntilMs - System.currentTimeMillis() + 999) / 1000)
+            .toInt().coerceAtLeast(0)
+}
+
 @Composable
 private fun OwnerPanel(onBack: () -> Unit) {
     var input by remember { mutableStateOf("") }
@@ -184,8 +194,9 @@ private fun OwnerPanel(onBack: () -> Unit) {
     // stored check stays SHA-256 of the password: only that hash
     // exists in the app, so a salted slow hash cannot be derived
     // without the plaintext and would break the existing password.
-    var failures by remember { mutableStateOf(0) }
-    var lockSecondsLeft by remember { mutableStateOf(0) }
+    var lockSecondsLeft by remember {
+        mutableStateOf(OwnerPanelLock.secondsLeft())
+    }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     androidx.compose.runtime.LaunchedEffect(lockSecondsLeft) {
         if (lockSecondsLeft > 0) {
@@ -223,8 +234,14 @@ private fun OwnerPanel(onBack: () -> Unit) {
                             val hash = MessageDigest.getInstance("SHA-256")
                                 .digest(attempt.toByteArray())
                                 .joinToString("") { "%02x".format(it) }
-                            if (hash == "6e25f7516e54e5f1ca3a8e1c8b76d04b24e5b6c32d5f8f28e2b0b9f191df932e") {
-                                failures = 0
+                            if (MessageDigest.isEqual(
+                                    hash.toByteArray(),
+                                    "6e25f7516e54e5f1ca3a8e1c8b76d04b24e5b6c32d5f8f28e2b0b9f191df932e"
+                                        .toByteArray()
+                                )
+                            ) {
+                                OwnerPanelLock.failures = 0
+                                OwnerPanelLock.lockUntilMs = 0L
                                 unlocked = true
                                 scope.launch {
                                     stats = withContext(Dispatchers.IO) {
@@ -259,15 +276,18 @@ private fun OwnerPanel(onBack: () -> Unit) {
                                     }
                                 }
                             } else {
-                                failures++
+                                OwnerPanelLock.failures++
                                 // Growing delay: 2s, 5s, 10s, then 30s.
                                 lockSecondsLeft = when {
-                                    failures >= 5 -> 30
-                                    failures == 4 -> 10
-                                    failures == 3 -> 5
-                                    failures == 2 -> 2
+                                    OwnerPanelLock.failures >= 5 -> 30
+                                    OwnerPanelLock.failures == 4 -> 10
+                                    OwnerPanelLock.failures == 3 -> 5
+                                    OwnerPanelLock.failures == 2 -> 2
                                     else -> 0
                                 }
+                                OwnerPanelLock.lockUntilMs =
+                                    System.currentTimeMillis() +
+                                        lockSecondsLeft * 1000L
                             }
                         }
                     ) { Text(stringResource(R.string.action_ok)) }

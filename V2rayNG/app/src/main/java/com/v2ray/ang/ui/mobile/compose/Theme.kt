@@ -113,6 +113,7 @@ private fun silcoDark(bg: Long, surface: Long, container: Long, accent: Long, on
         secondaryContainer = Color(container), onSecondaryContainer = Color(0xFFFFFFFF),
         background = Color(bg), surface = Color(surface),
         surfaceVariant = Color(container), surfaceTint = Color(accent),
+        outlineVariant = Color(container),
         surfaceContainerLowest = Color(bg), surfaceContainerLow = Color(surface),
         surfaceContainer = Color(container), surfaceContainerHigh = Color(container),
         surfaceContainerHighest = Color(container)
@@ -201,6 +202,18 @@ fun AppTheme(
         SideEffect {
             val activity = view.context as? Activity ?: return@SideEffect
             val window = activity.window
+            // The XML window background only knows system
+            // day/night: paint it with the chosen scheme so
+            // Black/Blue/Red/Green (and Light at night) never
+            // flash or frame in the wrong colour.
+            window.decorView.setBackgroundColor(
+                android.graphics.Color.argb(
+                    255,
+                    (colorScheme.background.red * 255).toInt(),
+                    (colorScheme.background.green * 255).toInt(),
+                    (colorScheme.background.blue * 255).toInt()
+                )
+            )
             WindowCompat.getInsetsController(window, view).apply {
                 isAppearanceLightStatusBars = !darkTheme
                 isAppearanceLightNavigationBars = !darkTheme

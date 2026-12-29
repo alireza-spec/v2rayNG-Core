@@ -408,6 +408,20 @@ object MmkvManager {
                 val mergedRaw = HashMap<String, String>()
                 profiles.forEach { (guid, profile) ->
                     val target = resolved[guid] ?: guid
+                    // Mother-file copy resolved to its bracketed
+                    // twin: keep the bracketed row exactly as-is,
+                    // never overwrite/strip it, no duplicate row.
+                    val existingProfile = existing[target]
+                    if (existingProfile != null &&
+                        VeloceLogic.emergencyBracketNumber(profile.remarks) == null &&
+                        VeloceLogic.emergencyBracketNumber(
+                            existingProfile.remarks
+                        ) != null &&
+                        VeloceLogic.emergencyIdentity(profile) ==
+                        VeloceLogic.emergencyIdentity(existingProfile)
+                    ) {
+                        return@forEach
+                    }
                     if (target in existingGroupServers) {
                         profile.addedTime = existing[target]?.addedTime ?: profile.addedTime
                     }

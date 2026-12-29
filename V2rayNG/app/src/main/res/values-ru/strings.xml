@@ -1452,4 +1452,6 @@
     <string name="silco_scan_tls_only">TLS-рукопожатие ответило</string>
     <string name="silco_delete_subscriptions_confirm_count">Удалить подписок: %1$d и их конфигурации? Default и Emergency останутся.</string>
     <string name="silco_owner_try_again">Повторите через %1$d с</string>
+    <string name="acc_expanded">Развёрнуто</string>
+    <string name="acc_collapsed">Свёрнуто</string>
 </resources>

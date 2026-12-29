@@ -14,7 +14,8 @@ class SilcoWidgetLogicTest {
         assertNull(code); assertEquals("Netherlands", loc)
     }
     @Test fun states() {
-        assertEquals(SilcoWidgetState.ON, SilcoWidgetLogic.state(true, true))
+        assertEquals(SilcoWidgetState.CONNECTING, SilcoWidgetLogic.state(true, true))
+        assertEquals(SilcoWidgetState.ON, SilcoWidgetLogic.state(true, false))
         assertEquals(SilcoWidgetState.CONNECTING, SilcoWidgetLogic.state(false, true))
         assertEquals(SilcoWidgetState.OFF, SilcoWidgetLogic.state(false, false))
     }

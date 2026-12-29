@@ -51,7 +51,7 @@ object ShadowsocksFmt : FmtBase() {
 
         if (!uri.rawQuery.isNullOrEmpty()) {
             val queryParam = getQueryParam(uri)
-            if (queryParam["plugin"]?.contains("obfs=http") == true) {
+            if (!queryParam["plugin"].isNullOrBlank()) {
                 val queryPairs = HashMap<String, String>()
                 for (pair in queryParam["plugin"]?.split(";") ?: listOf()) {
                     val idx = pair.split("=")
@@ -120,7 +120,16 @@ object ShadowsocksFmt : FmtBase() {
      */
     fun toUri(config: ProfileItem): String {
         val pw = "${config.method}:${config.password}"
-
-        return toUri(config, Base64Util.encode(pw, true), null)
+        val dicQuery = HashMap<String, String>()
+        if (config.headerType == "http" || !config.host.isNullOrBlank()) {
+            val plugin = buildString {
+                append("obfs-local;obfs=http")
+                config.host?.takeIf { it.isNotBlank() }?.let { append(";obfs-host=$it") }
+                config.path?.takeIf { it.isNotBlank() }?.let { append(";path=$it") }
+            }
+            dicQuery["plugin"] = plugin
+        }
+        return toUri(config, Base64Util.encode(pw, true),
+            dicQuery.ifEmpty { null })
     }
 }

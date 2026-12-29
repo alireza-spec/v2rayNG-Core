@@ -46,19 +46,48 @@ object SilcoImportParser {
                 when (type) {
                     "ss", "shadowsocks" -> {
                         val cipher = cur["cipher"].orEmpty(); val password = cur["password"].orEmpty()
-                        if (cipher.isNotBlank()) out += "ss://${b64("$cipher:$password")}@$server:$port#${enc(name)}"
+                        if (cipher.isNotBlank()) { val plugin = cur["plugin"]?.let { "?plugin=${enc(it + (cur["obfs-host"]?.let { h -> ";obfs-host=$h" } ?: ""))}" } ?: ""; out += "ss://${b64("$cipher:$password")}@$server:$port$plugin#${enc(name)}" }
                     }
                     "trojan" -> {
                         val password = cur["password"].orEmpty()
                         val sni = cur["sni"] ?: cur["servername"] ?: server
-                        out += "trojan://${enc(password)}@$server:$port?security=tls&sni=${enc(sni)}#${enc(name)}"
+                        val net = cur["network"] ?: "tcp"
+                        val extra = buildString {
+                            append("&type=$net")
+                            cur["path"]?.let { append("&path=${enc(it)}") }
+                            (cur["Host"] ?: cur["host"])?.let { append("&host=${enc(it)}") }
+                            cur["skip-cert-verify"]?.let { if (it=="true") append("&allowInsecure=1") }
+                        }
+                        out += "trojan://${enc(password)}@$server:$port?security=tls&sni=${enc(sni)}$extra#${enc(name)}"
+                    }
+                    "hysteria2", "hy2" -> {
+                        val password = cur["password"].orEmpty()
+                        val sni = cur["sni"] ?: server
+                        val obfs = cur["obfs"]?.let { "&obfs=${enc(it)}&obfs-password=${enc(cur["obfs-password"].orEmpty())}" } ?: ""
+                        val insecure = if (cur["skip-cert-verify"]=="true") "&insecure=1" else ""
+                        out += "hysteria2://${enc(password)}@$server:$port?sni=${enc(sni)}$obfs$insecure#${enc(name)}"
+                    }
+                    "socks5", "socks" -> {
+                        val user = cur["username"].orEmpty(); val pass = cur["password"].orEmpty()
+                        val auth = if (user.isNotBlank()) "${enc(user)}:${enc(pass)}@" else ""
+                        out += "socks://$auth$server:$port#${enc(name)}"
                     }
                     "vless" -> {
                         val uuid = cur["uuid"].orEmpty()
                         val tls = if (cur["tls"] == "true") "tls" else "none"
                         val sni = cur["servername"] ?: cur["sni"] ?: server
                         val flow = cur["flow"]?.let { "&flow=${enc(it)}" } ?: ""
-                        out += "vless://$uuid@$server:$port?encryption=none&security=$tls&sni=${enc(sni)}$flow#${enc(name)}"
+                        val net = cur["network"] ?: "tcp"
+                        val reality = cur["public-key"]?.let { "&security=reality&pbk=${enc(it)}&sid=${enc(cur["short-id"].orEmpty())}" } ?: ""
+                        val sec = if (reality.isNotEmpty()) "" else "&security=$tls"
+                        val extra = buildString {
+                            append("&type=$net")
+                            cur["path"]?.let { append("&path=${enc(it)}") }
+                            (cur["Host"] ?: cur["host"])?.let { append("&host=${enc(it)}") }
+                            cur["serviceName"]?.let { append("&serviceName=${enc(it)}") }
+                            cur["skip-cert-verify"]?.let { if (it=="true") append("&allowInsecure=1") }
+                        }
+                        if (uuid.isNotBlank()) out += "vless://$uuid@$server:$port?encryption=none$sec&sni=${enc(sni)}$flow$reality$extra#${enc(name)}"
                     }
                     "vmess" -> {
                         val uuid = cur["uuid"].orEmpty()
@@ -67,7 +96,7 @@ object SilcoImportParser {
                             .put("v", "2").put("ps", name).put("add", server).put("port", port)
                             .put("id", uuid).put("aid", cur["alterId"] ?: "0")
                             .put("scy", cur["cipher"] ?: "auto").put("net", cur["network"] ?: "tcp")
-                            .put("tls", tls).put("sni", cur["servername"] ?: cur["sni"] ?: "")
+                            .put("tls", tls).put("sni", cur["servername"] ?: cur["sni"] ?: "").put("host", cur["Host"] ?: cur["host"] ?: "").put("path", cur["path"] ?: cur["serviceName"] ?: "").put("type", cur["grpc-mode"] ?: "none")
                         out += "vmess://" + Base64.encodeToString(json.toString().toByteArray(), Base64.NO_WRAP)
                     }
                 }

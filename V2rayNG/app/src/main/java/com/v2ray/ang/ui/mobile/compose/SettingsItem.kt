@@ -29,6 +29,8 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.text.KeyboardOptions
@@ -70,9 +72,13 @@ fun CollapsiblePreferenceGroupHeader(
     onExpandedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val expandedState = stringResource(
+        if (expanded) R.string.acc_expanded else R.string.acc_collapsed
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .semantics { stateDescription = expandedState }
             .clickable { onExpandedChange(!expanded) }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -226,8 +232,10 @@ fun SettingsListItem(
 ) {
     var showDialog by remember { mutableStateOf(false) }
     val options = remember(entries, values) { entries.zip(values) }
-    val selectedOption = options.find { it.second == selectedValue } ?: options.firstOrNull()
-    val summary = selectedOption?.first.orEmpty()
+    val selectedOption = options.find { it.second == selectedValue }
+    // An unknown stored value shows as itself, never as the
+    // first entry (the row lied about what was in effect).
+    val summary = selectedOption?.first ?: selectedValue
 
     SettingsItemRow(
         icon = icon,

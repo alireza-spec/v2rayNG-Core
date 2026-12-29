@@ -23,7 +23,7 @@ object VeloceLogic {
     /** Emergency sub number carried by a remarks bracket, if any.
      *  Mirrors SilcoConnect.emergencyBracketNumber; kept here so
      *  this pure logic needs no core dependency. */
-    private fun emergencyBracketNumber(remarks: String): Int? {
+    fun emergencyBracketNumber(remarks: String): Int? {
         val match = Regex("""\(SilcoNG Emergency\s*([⁰¹²³⁴⁵⁶⁷⁸⁹0-9]+)\)\s*$""")
             .find(remarks.trim()) ?: return null
         val superscriptDigits = "⁰¹²³⁴⁵⁶⁷⁸⁹"
@@ -46,16 +46,81 @@ object VeloceLogic {
      *  and the next sync stole it back. With the bracket in the
      *  key, a raw incoming config never reuses a bracketed row:
      *  it lands as its own row and rename/dedupe finish the job. */
+    /** Loose Emergency identity: the same quota imported from its
+     *  own sub and from the mother merged file parses with
+     *  different defaults (blank vs "none"/"tcp", host case,
+     *  alpn order, user chain/system flags), so exact
+     *  duplicateIdentity never matched and 35 unbracketed copies
+     *  survived every dedupe (168 total, phone log 2026-12-29
+     *  21:02). Normalize those away; credential/server/port and
+     *  real transport fields still distinguish quotas. */
+    fun emergencyIdentity(profile: ProfileItem): String {
+        fun n(v: String?, vararg defaults: String): String {
+            val t = v?.trim().orEmpty()
+            return if (t.isEmpty() || defaults.any { t.equals(it, true) }) ""
+            else t
+        }
+        fun host(v: String?): String =
+            n(v).lowercase().trimEnd('.')
+        val parts = listOf(
+            profile.configType.name,
+            host(profile.server),
+            profile.serverPort?.trim()?.toIntOrNull()?.toString()
+                ?: n(profile.serverPort),
+            n(profile.password), n(profile.method), n(profile.flow),
+            n(profile.username),
+            n(profile.network, "tcp").lowercase(),
+            n(profile.headerType, "none").lowercase(),
+            host(profile.host), n(profile.path), n(profile.headers),
+            n(profile.seed), n(profile.quicSecurity), n(profile.quicKey),
+            n(profile.mode), n(profile.serviceName), host(profile.authority),
+            n(profile.xhttpMode), n(profile.xhttpExtra),
+            n(profile.security, "none").lowercase(), host(profile.sni),
+            profile.alpn.orEmpty().split(",").map { it.trim().lowercase() }
+                .filter { it.isNotEmpty() }.sorted().joinToString(","),
+            n(profile.fingerPrint).lowercase(),
+            if (profile.insecure == true) "1" else "",
+            n(profile.echConfigList), n(profile.publicKey),
+            n(profile.shortId), n(profile.secretKey),
+            n(profile.preSharedKey), n(profile.localAddress),
+            n(profile.reserved), n(profile.allowedIPs),
+            n(profile.obfs).lowercase(), n(profile.obfsPassword),
+            n(profile.minPacketSize), n(profile.maxPacketSize),
+            n(profile.portHopping), n(profile.bandwidthDown),
+            n(profile.bandwidthUp), n(profile.finalMask),
+        )
+        return parts.joinToString("\u0001")
+    }
+
     fun dedupeGuids(
         incoming: Map<String, ProfileItem>,
         existing: Map<String, ProfileItem?>,
         preserveEmergencyBrackets: Boolean = false,
     ): Map<String, String> {
-        fun key(profile: ProfileItem): Pair<Int?, ProfileItem> =
+        fun key(profile: ProfileItem): Pair<Int?, String> =
             (if (preserveEmergencyBrackets) {
                 emergencyBracketNumber(profile.remarks)
-            } else null) to profile.duplicateIdentity()
-        val byIdentity = HashMap<Pair<Int?, ProfileItem>, String>()
+            } else null) to if (preserveEmergencyBrackets) {
+                emergencyIdentity(profile)
+            } else {
+                profile.duplicateIdentity().toString()
+            }
+        val byIdentity = HashMap<Pair<Int?, String>, String>()
+        if (preserveEmergencyBrackets) {
+            // Unbracketed (mother-file) copy of a bracketed quota
+            // resolves to the bracketed row; the caller must not
+            // overwrite it (saveServerProfiles skips that write),
+            // so no duplicate row is created at all.
+            existing.forEach { (guid, profile) ->
+                if (profile != null &&
+                    emergencyBracketNumber(profile.remarks) != null
+                ) {
+                    byIdentity.putIfAbsent(
+                        null to emergencyIdentity(profile), guid
+                    )
+                }
+            }
+        }
         existing.forEach { (guid, profile) ->
             if (profile != null) byIdentity.putIfAbsent(key(profile), guid)
         }

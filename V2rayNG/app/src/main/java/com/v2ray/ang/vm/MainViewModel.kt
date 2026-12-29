@@ -326,6 +326,12 @@ class MainViewModel(
         // After an auto sort lands on the tab the user is looking
         // at, jump to the very top so the best (green) pings are
         // what they see, not the reds mid-list.
+        // Test-start scroll law (all subs incl. Emergency/Chain):
+        // the moment an auto test starts (sub added/updated), pin
+        // that group's list to its top until the test ends.
+        AutoRealDelay.onBatchStarted = { groupId ->
+            lockTestScrollToTop(groupId)
+        }
         AutoRealDelay.onGroupSorted = { groupId ->
             if (groupId == _uiState.value.selectedGroupId) {
                 scrollSortedGroupToTop(groupId)
@@ -504,6 +510,7 @@ class MainViewModel(
                     // scrolls again, and land on top of the selected
                     // group whether Auto sort is on or off.
                     liveSortScrolledRequestId = null
+                    clearTestScrollLock()
                     viewModelScope.launch(ioDispatcher) {
                         cacheMutex.withLock { groupDataCache.clear() }
                         reloadAllGroups(_uiState.value.groups.map { it.id })
@@ -534,6 +541,7 @@ class MainViewModel(
             is MainServiceEvent.MeasureConfigCancelled -> {
                 if (AutoRealDelay.isAutoRequestId(event.requestId)) {
                     liveSortScrolledRequestId = null
+                    clearTestScrollLock()
                     lastAutoBatchGroupId
                         ?.takeIf { it == _uiState.value.selectedGroupId }
                         ?.let { scrollSortedGroupToTop(it) }
@@ -1445,6 +1453,7 @@ class MainViewModel(
             )
         }
         _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }
+        lockTestScrollToTop(groupId)
         val message = TestServiceMessage(
             key = AppConfig.MSG_MEASURE_CONFIG_START,
             subscriptionId = groupId,
@@ -2147,6 +2156,7 @@ class MainViewModel(
     }
 
     fun cancelAllPing() {
+        clearTestScrollLock()
         AutoRealDelay.cancelAll()
         bulkTestJob?.cancel()
         bulkTestJob = null
@@ -2217,6 +2227,7 @@ class MainViewModel(
                 status = MainStatus.Testing
             )
         }
+        lockTestScrollToTop(groupId)
         bulkTestJob = viewModelScope.launch {
             withContext(ioDispatcher) {
                 clearAllTestDelayResults(resetGuids.toList())
@@ -2277,6 +2288,7 @@ class MainViewModel(
 
     private fun onTestsFinished(requestId: String, cancelled: Boolean = false) {
         val request = testRequests.completeBulk(requestId) ?: return
+        clearTestScrollLock(request.groupId)
         // The service may have saved results that the UI hasn't flushed yet.
         if (cancelled) cancelPendingTestResults()
         resetTestStatus()
@@ -2289,6 +2301,23 @@ class MainViewModel(
         // (main/Emergency/every sub, list and grid alike).
         if (request.groupId == _uiState.value.selectedGroupId) {
             scrollSortedGroupToTop(request.groupId)
+        }
+    }
+
+    private fun lockTestScrollToTop(groupId: String) {
+        _uiState.update {
+            it.copy(
+                testScrollLockGroupId = groupId,
+                testScrollLockId = System.nanoTime()
+            )
+        }
+    }
+
+    private fun clearTestScrollLock(groupId: String? = null) {
+        _uiState.update {
+            if (groupId == null || it.testScrollLockGroupId == groupId) {
+                it.copy(testScrollLockGroupId = null)
+            } else it
         }
     }
 
@@ -2352,6 +2381,7 @@ class MainViewModel(
 
     override fun onCleared() {
         AutoRealDelay.onGroupSorted = null
+        AutoRealDelay.onBatchStarted = null
         emergencySyncJob?.cancel()
         setupGroupJob?.cancel()
         preloadJob?.cancel()

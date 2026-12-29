@@ -186,7 +186,10 @@ fun GroupTabBar(
                             countFlow = countFlow,
                             onClick = { onTabClick(group.id) },
                             modifier = Modifier
-                                .widthIn(min = equalShare)
+                                .widthIn(
+                                    min = equalShare,
+                                    max = maxOf(equalShare, 180.dp)
+                                )
                                 .height(TAB_HEIGHT)
                                 .zIndex(if (isDragging) 1f else 0f)
                                 .graphicsLayer {
@@ -417,7 +420,7 @@ private fun GroupTabItem(
 }
 
 /**
- * Fires [onLongHold] when the tab is held still for more than 3 seconds.
+ * Fires [onLongHold] when the tab is held still for 1.5 seconds.
  * Observes in the initial pass without consuming, so the long-press drag
  * reorder handle keeps working; moving beyond touch slop cancels the hold.
  */
@@ -444,7 +447,7 @@ private fun Modifier.longHoldObserver(key: Any, onLongHold: () -> Unit): Modifie
                         awaitPointerEvent(PointerEventPass.Initial)
                     }
                     if (event == null) {
-                        // Held still for 3 seconds.
+                        // Held still for 1.5 seconds.
                         fired = true
                         onLongHold()
                         continue

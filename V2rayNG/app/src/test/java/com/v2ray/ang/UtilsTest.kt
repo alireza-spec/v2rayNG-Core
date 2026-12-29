@@ -59,4 +59,20 @@ class UtilsTest {
         assertFalse(Utils.isIpInCidr("192.168.1.1", "invalid-cidr"))
     }
 
+
+    @Test
+    fun test_formatTimestampStaysGregorianInPersianLocale() {
+        // 2026-12-29T00:00:00Z; fa locale must not switch the
+        // calendar to Persian (year 1405), digits may localize.
+        val ts = 1798502400000L
+        val out = Utils.formatTimestamp(
+            ts, "yyyy-MM-dd", java.util.Locale.forLanguageTag("fa")
+        )
+        val latin = out.map { c ->
+            val idx = "۰۱۲۳۴۵۶۷۸۹".indexOf(c)
+            if (idx >= 0) '0' + idx else c
+        }.joinToString("")
+        assertTrue(latin.startsWith("2026-12-"), latin)
+        assertEquals("", Utils.formatTimestamp(0L))
+    }
 }

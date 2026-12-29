@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -273,7 +274,9 @@ internal fun panelIsFa(saved: String?): Boolean =
         when {
             appLang.isNullOrBlank() || appLang == "auto" ->
                 Locale.getDefault().language == "fa"
-            else -> appLang == "fa"
+            // Bakhtiari (Persian script) reads the fa panel,
+            // not English.
+            else -> appLang == "fa" || appLang == "bqi-rIR"
         }
     }
 
@@ -358,7 +361,10 @@ private fun SubscriptionInfoDialog(
     val now = System.currentTimeMillis()
     val expired = info != null && info.expire > 0 && info.expire * 1000L < now
     val daysLeft = if (info != null && info.expire > 0) {
-        ((info.expire * 1000L - now) / 86_400_000L).toInt()
+        // Ceil: 23 hours left is 1 day, not 0.
+        val remainingMs = info.expire * 1000L - now
+        if (remainingMs <= 0) 0
+        else ((remainingMs + 86_399_999L) / 86_400_000L).toInt()
     } else null
     // Emergency configs are locked: never copyable/shareable from here.
     val locked = subscription.remarks == SilcoConnect.EMERGENCY_NAME
@@ -793,8 +799,12 @@ private fun LangChip(label: String, selected: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .clip(RoundedCornerShape(50))
             .background(if (selected) Color(0xFF4C9AFF) else Color.Transparent)
-            .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .selectable(
+                selected = selected,
+                role = androidx.compose.ui.semantics.Role.RadioButton,
+                onClick = onClick
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp),
     )
 }
 
@@ -811,10 +821,14 @@ private fun InfoRow(label: String, value: String) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Spacer(Modifier.width(12.dp))
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
     }
 }

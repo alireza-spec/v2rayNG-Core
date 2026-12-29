@@ -1446,4 +1446,6 @@
     <string name="silco_scan_tls_only">Bắt tay TLS đã trả lời</string>
     <string name="silco_delete_subscriptions_confirm_count">Xóa %1$d gói đăng ký và cấu hình của chúng? Default và Emergency được giữ lại.</string>
     <string name="silco_owner_try_again">Thử lại sau %1$d giây</string>
+    <string name="acc_expanded">Đã mở rộng</string>
+    <string name="acc_collapsed">Đã thu gọn</string>
 </resources>

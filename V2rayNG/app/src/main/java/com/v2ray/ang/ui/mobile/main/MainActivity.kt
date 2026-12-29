@@ -271,10 +271,16 @@ open class MainActivity : HelperBaseComponentActivity() {
             SilcoConnect.clear()
             LauncherManager.stopService(this, manual = true)
         } else {
-            // Normal config connect: no stale Psiphon engine or
-            // notification beside the config's own notification.
-            SilcoConnect.onNormalConfigConnect(this)
-            requestServiceStart()
+            // Main button respects the selected mode.
+            when (SilcoConnect.mode.value) {
+                SilcoConnect.Mode.PSIPHON -> connectPsiphon()
+                SilcoConnect.Mode.WARP -> connectWarp()
+                SilcoConnect.Mode.SMART -> connectSmart()
+                SilcoConnect.Mode.DEFAULT -> {
+                    SilcoConnect.onNormalConfigConnect(this)
+                    requestServiceStart()
+                }
+            }
         }
     }
 
@@ -315,7 +321,13 @@ open class MainActivity : HelperBaseComponentActivity() {
         // broadcast must not cancel the fresh attempt below, and
         // an enabled kill switch keeps blocking until it is up.
         SilcoConnect.disconnectCurrent(this, sendStop = false)
-        LauncherManager.stopService(this)
+        if (mode == SilcoConnect.Mode.DEFAULT) {
+            // Default waits for manual connect: release kill-switch
+            // block now, otherwise internet stays blocked forever.
+            LauncherManager.releaseKillSwitch(this)
+        } else {
+            LauncherManager.stopService(this)
+        }
         if (mode == SilcoConnect.Mode.DEFAULT) {
             // Manual connect only: clear any stale lane claim so
             // the user's own connect starts from a clean state.

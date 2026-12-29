@@ -1446,4 +1446,6 @@
     <string name="silco_scan_tls_only">Handshake TLS respondeu</string>
     <string name="silco_delete_subscriptions_confirm_count">Eliminar %1$d subscrições e as suas configurações? Default e Emergency permanecem.</string>
     <string name="silco_owner_try_again">Tente novamente dentro de %1$d s</string>
+    <string name="acc_expanded">Expandido</string>
+    <string name="acc_collapsed">Recolhido</string>
 </resources>

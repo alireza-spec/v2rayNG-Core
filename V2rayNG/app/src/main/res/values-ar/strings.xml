@@ -1456,4 +1456,6 @@
     <string name="silco_scan_tls_only">ردّت مصافحة TLS</string>
     <string name="silco_delete_subscriptions_confirm_count">حذف %1$d اشتراكًا وإعداداته؟ يبقى الافتراضي والطوارئ.</string>
     <string name="silco_owner_try_again">حاول مجددًا بعد %1$d ث</string>
+    <string name="acc_expanded">موسّع</string>
+    <string name="acc_collapsed">مطوي</string>
 </resources>

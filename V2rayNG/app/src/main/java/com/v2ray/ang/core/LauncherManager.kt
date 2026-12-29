@@ -164,6 +164,14 @@ object LauncherManager {
         }
     }
 
+    /** Release kill-switch block (toggle OFF, switch to Default). */
+    fun releaseKillSwitch(context: Context) {
+        SilcoConnect.disconnectCurrent(context, sendStop = false)
+        MessageHelper.sendMsg2Service(
+            context, AppConfig.MSG_STATE_STOP, "release"
+        )
+    }
+
     /** Restarts the active daemon without starting a stopped service. */
     fun restartService(context: Context) {
         MessageHelper.sendMsg2Service(context, AppConfig.MSG_STATE_RESTART, "")

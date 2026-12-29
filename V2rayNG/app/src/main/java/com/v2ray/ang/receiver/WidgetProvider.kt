@@ -104,19 +104,26 @@ class WidgetProvider : AppWidgetProvider() {
             runCatching { MmkvManager.decodeSettingsString("silco_widget_country") }
                 .getOrNull()
         } else null
+        // In-memory live values are session-bound exactly like the
+        // stored ones: after a lane switch (new session) the old
+        // tunnel's flag/ping must not show for the new one.
+        val memLive = live && liveSession != 0L &&
+            liveSession == com.v2ray.ang.core.SilcoConnect.widgetSession()
         val code = when {
             laneLive && lane.countryCode.isNotEmpty() -> lane.countryCode.lowercase()
-            live -> (liveCountryCode ?: storedCountry?.let { countryCode(it) })
+            memLive -> (liveCountryCode ?: storedCountry?.let { countryCode(it) })
+            live -> storedCountry?.let { countryCode(it) }
             else -> null
         }
         val location = when {
             laneLive && lane.countryName.isNotEmpty() -> lane.countryName
-            live -> (liveCountryName ?: storedCountry ?: "")
+            memLive -> (liveCountryName ?: storedCountry ?: "")
+            live -> (storedCountry ?: "")
             else -> ""
         }
         val ping = when {
             laneLive && lane.pingMs > 0 -> lane.pingMs
-            live && liveDelayMs > 0 -> liveDelayMs
+            memLive && liveDelayMs > 0 -> liveDelayMs
             live -> storedPing
             else -> 0L
         }
@@ -315,6 +322,8 @@ class WidgetProvider : AppWidgetProvider() {
         var liveCountryCode: String? = null
         @Volatile
         var liveCountryName: String? = null
+        @Volatile
+        private var liveSession: Long = 0L
 
         fun publishLive(
             context: Context, delayMs: Long, country: String?,
@@ -333,6 +342,7 @@ class WidgetProvider : AppWidgetProvider() {
             com.v2ray.ang.core.SilcoConnect.persistConnected(
                 com.v2ray.ang.core.SilcoConnect.persistedLane()
             )
+            liveSession = session
             runCatching {
                 MmkvManager.encodeSettings("silco_widget_live_session", session)
             }
@@ -357,6 +367,7 @@ class WidgetProvider : AppWidgetProvider() {
 
         fun clearLive() {
             connecting = false
+            liveSession = 0L
             liveDelayMs = 0L
             liveCountryCode = null
             liveCountryName = null

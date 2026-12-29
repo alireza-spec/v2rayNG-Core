@@ -1382,4 +1382,6 @@
     <string name="silco_scan_tls_only">د TLS لاس ورکولو ځواب ورکړ</string>
     <string name="silco_delete_subscriptions_confirm_count">%1$d ګډونونه او د هغوی کانفیګونه حذف شي؟ Default او Emergency پاتې کېږي.</string>
     <string name="silco_owner_try_again">په %1$d ثانیو کې بیا هڅه وکړئ</string>
+    <string name="acc_expanded">پراخ شوی</string>
+    <string name="acc_collapsed">تړل شوی</string>
 </resources>

@@ -93,8 +93,9 @@ internal class TvSettingsRows(private val back: FocusRequester, private val onRo
         // These two choices can recreate the activity.
         val focusKey = titleRes.takeIf { it == R.string.title_language || it == R.string.title_pref_ui_mode_night }
         val options = remember(entries, values) { entries.zip(values) }
-        val selected = options.find { it.second == selectedValue } ?: options.firstOrNull()
-        DialogRow(title, selected?.first, enabled, focusKey) { close ->
+        val selected = options.find { it.second == selectedValue }
+        // Unknown stored value shows as itself, not the first entry.
+        DialogRow(title, selected?.first ?: selectedValue, enabled, focusKey) { close ->
             TvSettingsListDialog(title, options, selected?.second, close) {
                 close()
                 onSelected(it)

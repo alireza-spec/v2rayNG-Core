@@ -453,6 +453,13 @@ object Utils {
         if (ts == null || ts <= 0L) return ""
         return try {
             val sdf = SimpleDateFormat(pattern, locale)
+            // fa/ar locales switch SimpleDateFormat to the
+            // Persian/Hijri calendar: the date must stay
+            // Gregorian (digits still localize), matching the
+            // subscription panel.
+            sdf.calendar = java.util.GregorianCalendar(
+                sdf.timeZone, Locale.US
+            )
             sdf.format(Date(ts))
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to format timestamp", e)

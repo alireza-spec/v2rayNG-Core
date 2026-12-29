@@ -1448,4 +1448,6 @@
     <string name="silco_scan_tls_only">TLS হ্যান্ডশেক সাড়া দিয়েছে</string>
     <string name="silco_delete_subscriptions_confirm_count">%1$dটি সাবস্ক্রিপশন ও তাদের কনফিগ মুছবেন? Default ও Emergency থাকবে।</string>
     <string name="silco_owner_try_again">%1$d সেকেন্ড পরে আবার চেষ্টা করুন</string>
+    <string name="acc_expanded">প্রসারিত</string>
+    <string name="acc_collapsed">সংকুচিত</string>
 </resources>

@@ -184,6 +184,9 @@ object AutoRealDelay {
      *  (auto-batch finish or preserved-delay sort), so the UI can
      *  reload that group and jump to its top. */
     @Volatile var onGroupSorted: ((String) -> Unit)? = null
+
+    /** Fired the moment an auto batch actually starts testing. */
+    @Volatile var onBatchStarted: ((String) -> Unit)? = null
     private val lock = Any()
     private val queue = ArrayDeque<Batch>()
     private var running: Batch? = null
@@ -477,6 +480,7 @@ object AutoRealDelay {
         val next = queue.removeFirstOrNull() ?: return
         running = next
         runningResults.clear()
+        onBatchStarted?.invoke(next.groupId)
         val requestId = REQUEST_PREFIX + UUID.randomUUID()
         runningRequestId = requestId
         LogUtil.i(

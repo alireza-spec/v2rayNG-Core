@@ -341,6 +341,10 @@ object NotificationManager {
      */
     private fun updateNotification(contentText: String?, proxyTraffic: Long, directTraffic: Long): Unit =
         synchronized(lock) {
+            // The kill-switch block text is the notification while
+            // traffic is blocked; a speed tick must not replace it
+            // with traffic numbers that look like a live tunnel.
+            if (killBlocking) return@synchronized
             // Local snapshot under the lock: a concurrent cancel
             // nulls mBuilder, and no notify may land after it.
             val builder = mBuilder ?: return@synchronized

@@ -197,13 +197,21 @@ class CoreVpnService : VpnService(), ServiceControl {
     }
 
     override fun stopService(manual: Boolean) {
-        if (!manual && killSwitchEnabled() && interfaceValid &&
+        // Kill switch ON: ANY stop (tunnel drop, internal, even
+        // manual disconnect) keeps the TUN blackholing traffic
+        // until reconnect or the user turns the toggle OFF
+        // (releaseKillSwitch). Default OFF: unchanged.
+        if (killSwitchEnabled() && interfaceValid &&
             (isRunning || killSwitchBlocking)
         ) {
-            enterKillSwitchBlock("internal stop")
+            enterKillSwitchBlock(if (manual) "manual stop" else "internal stop")
             return
         }
-        // Manual disconnect always releases, kill switch included.
+        killSwitchBlocking = false
+        stopAllService(true)
+    }
+
+    override fun releaseKillSwitch() {
         killSwitchBlocking = false
         stopAllService(true)
     }

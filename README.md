@@ -22,6 +22,10 @@
 
 SilcoNG is a Persian-first Android VPN client based on v2rayNG, with its own dedicated sections. Light, fast and smooth, even on weak phones.
 
+## What's new in v1.1.6
+
+Emergency cleaned for real: duplicates and suffix-less copies removed, every Emergency config carries its own (SilcoNG Emergency N) suffix, missing subs come only from the mother file. Plain VLESS on ws/domain connects. Manual connect proof is parallel and fails fast. Kill Switch really blocks traffic on any drop while on (off by default). Main button respects the selected mode. Test start auto-scrolls to the top of the subscription (Emergency and Chain too) and stays there until the test ends, unless you scroll yourself. Widget, notifications, themes, TV settings, share/import (VMess/Shadowsocks/Hysteria2/Clash), backup validation and many audit fixes. Light and smooth as before.
+
 ## What's new in v1.1.5
 
 Bug-fix release after a deep audit of cores, sections, settings and tools. Fixed: changing connection mode now stops the old tunnel and Smart/WARP/Psiphon auto-connect after Save (Default stays manual); Emergency duplicates cleaned (mother-file copies no longer inflate the list); Smart connects in seconds (no full sync/test first, distinct candidates, shorter proof); pre-connect really warms DNS/TLS/core for every mode; a broken config can no longer leak traffic direct; broken chain hops are rejected instead of silently dropped; Trojan/Hysteria2 without TLS, Fragment on UDP, CDN without SNI, Fast DNS truly parallel, empty per-app loop; Psiphon/WARP tunnel and notification races; scanner, DNS Hunter, converters, backup/restore, QR and subscription fixes; settings toggles verified. Light and smooth as before.
@@ -96,6 +100,10 @@ SilcoNG is based on v2rayNG by 2dust and is released under GPL-3.0. The WARP eng
 
 # SilcoNG (فارسی)
 SilcoNG کلاینت VPN اندروید فارسی‌محور است؛ بر پایه v2rayNG ساخته شده و بخش‌های اختصاصی خودش را دارد. سبک، سریع و روان، حتی روی گوشی‌های ضعیف.
+
+## تازه‌های نسخه 1.1.6
+
+Emergency واقعاً تمیز شد: تکراری و بی‌پسوند پاک، همه پسوند خودشون رو دارن، ساب گمشده فقط از فایل مادر میاد. Plain روی ws و دامنه وصل می‌شه. کانکت دستی سریع و موازی شد. Kill Switch روشن باشه هر قطعی اینترنت رو بلاک می‌کنه، دیفالت خاموش. دکمه اصلی حالت رو رعایت می‌کنه. شروع تست صفحه رو می‌بره بالای ساب و ثابت می‌مونه، Emergency و Chain هم، مگه خودت اسکرول کنی. ویجت، نوتیف، تم، تنظیمات TV، اشتراک و ایمپورت، بکاپ و کلی اصلاح. سبک و روان مثل قبل.
 
 ## تازه‌های نسخه 1.1.5
 

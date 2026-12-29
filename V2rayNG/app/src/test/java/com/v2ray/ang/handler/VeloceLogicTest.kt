@@ -72,6 +72,45 @@ class VeloceLogicTest {
     }
 
     @Test
+    fun motherCopyResolvesToBracketedTwinLoosely() {
+        // Mother-file copy parses with different defaults than
+        // the sub import; it must still match its bracketed
+        // twin so no suffix-less duplicate row is created.
+        val bracketed = profile("Tun PRO (SilcoNG Emergency \u00b3\u2074)")
+            .apply {
+                network = "ws"; host = "HelixGaming.IR"
+                security = "none"; headerType = "none"
+                alpn = "h2,http/1.1"
+            }
+        val mother = profile("Tun PRO").apply {
+            network = "ws"; host = "helixgaming.ir"
+            security = ""; headerType = null
+            alpn = "http/1.1,h2"
+        }
+        assertEquals(
+            VeloceLogic.emergencyIdentity(bracketed),
+            VeloceLogic.emergencyIdentity(mother)
+        )
+        val resolved = VeloceLogic.dedupeGuids(
+            linkedMapOf("fresh" to mother),
+            mapOf("old" to bracketed),
+            preserveEmergencyBrackets = true
+        )
+        assertEquals("old", resolved["fresh"])
+        // Different credential = different quota, never merged.
+        val other = profile("Tun PRO").apply {
+            network = "ws"; host = "helixgaming.ir"
+            password = "11111111-2222-3333-4444-555555555555"
+        }
+        val kept = VeloceLogic.dedupeGuids(
+            linkedMapOf("fresh" to other),
+            mapOf("old" to bracketed),
+            preserveEmergencyBrackets = true
+        )
+        assertEquals("fresh", kept["fresh"])
+    }
+
+    @Test
     fun lanPortsBindAndQr() {
         assertEquals(
             listOf("socks" to 10808, "http" to 10809),

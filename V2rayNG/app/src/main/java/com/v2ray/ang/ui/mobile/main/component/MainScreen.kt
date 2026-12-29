@@ -117,7 +117,7 @@ fun MainScreen(
     var showSubImport by remember { mutableStateOf(false) }
     var showImportServers by remember { mutableStateOf(false) }
     var showModes by remember { mutableStateOf(false) }
-    // Multi-select: long-press (~3s) a config to enter; selection is
+    // Multi-select: long-press (1.5s) a config to enter; selection is
     // bound to one group and cleared on tab change / back / action.
     var selectionMode by remember { mutableStateOf(false) }
     var selectedGuids by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -545,6 +545,15 @@ fun MainScreen(
                         onAction(MainAction.MoveSelected(guids, targetId))
                     },
                     onSelectionAction = { selectionAction ->
+                        // Empty selection: only Select All / Cancel
+                        // make sense; Delete used to ask to delete
+                        // 0 configs and the rest exited silently.
+                        if (selectedGuids.isEmpty() &&
+                            selectionAction != SelectionMenuAction.SelectAll &&
+                            selectionAction != SelectionMenuAction.Cancel
+                        ) {
+                            return@MainTopBar
+                        }
                         when (selectionAction) {
                             SelectionMenuAction.Export -> {
                                 val guids = selectedGuids.toList()
@@ -700,6 +709,9 @@ fun MainScreen(
                                 mainViewModel = mainViewModel,
                                 selectedGuid = selectedGuid,
                                 locateTarget = uiState.locateTarget,
+                                testScrollLockId = if (
+                                    uiState.testScrollLockGroupId == group.id
+                                ) uiState.testScrollLockId else 0L,
                                 doubleColumnDisplay = doubleColumnDisplay,
                                 searchQuery = searchQuery,
                                 onSelectServer = { guid -> onAction(MainAction.SelectServer(guid)) },

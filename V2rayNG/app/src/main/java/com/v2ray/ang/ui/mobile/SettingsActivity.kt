@@ -345,6 +345,11 @@ fun SettingsScreen(
                             // measure, then scroll by the row's
                             // measured offset and flash it.
                             searchScope.launch {
+                                // Positions from before the search
+                                // (collapsed/other sections) are
+                                // stale: only rows measured after
+                                // this expansion may land the scroll.
+                                rowRegistry.windowY.clear()
                                 listState.scrollToItem(entry.section)
                                 delay(120)
                                 repeat(3) {
@@ -427,7 +432,10 @@ fun SettingsScreen(
                     title = stringResource(R.string.title_pref_dynamic_color),
                     summary = stringResource(R.string.summary_pref_dynamic_color),
                     checked = dynamicColor,
-                    enabled = dynamicColorSupported,
+                    // Black/Blue/Red/Green ignore dynamic colour;
+                    // a live-looking toggle there lied.
+                    enabled = dynamicColorSupported &&
+                        uiModeNight !in setOf("3", "4", "5", "6"),
                     onCheckedChange = {
                         dynamicColor = it
                         ThemeManager.setDynamicColorEnabled(it)
@@ -473,6 +481,7 @@ fun SettingsScreen(
                     title = stringResource(R.string.title_pref_prefer_ipv6),
                     summary = stringResource(R.string.summary_pref_prefer_ipv6),
                     checked = preferIpv6,
+                    enabled = ipv6Enabled,
                     onCheckedChange = { preferIpv6 = it }
                 )
                 SettingsSwitchItem(
@@ -541,7 +550,10 @@ fun SettingsScreen(
                     title = stringResource(R.string.silco_pref_kill_switch),
                     summary = stringResource(R.string.silco_pref_kill_switch_summary),
                     checked = killSwitchEnabled,
-                    onCheckedChange = { killSwitchEnabled = it }
+                    onCheckedChange = {
+                        killSwitchEnabled = it
+                        if (!it) com.v2ray.ang.core.LauncherManager.releaseKillSwitch(settingsContext)
+                    }
                 )
                 SettingsListItem(
                     title = stringResource(R.string.title_pref_hev_tunnel_loglevel),
@@ -1095,6 +1107,7 @@ fun SettingsScreen(
                     title = stringResource(R.string.title_root_lan_sharing),
                     summary = stringResource(R.string.summary_root_lan_sharing),
                     checked = lanSharing,
+                    enabled = enableRootMode,
                     onCheckedChange = { newValue ->
                         if (newValue && !RootManager.cachedRoot()) {
                             viewModel.checkAndRequestRoot {

@@ -139,11 +139,15 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
      * two notifications and the one shown is always correct-mode.
      */
     private fun enterForeground(): Boolean = runCatching {
+        // Notification text in the app language, not the system
+        // locale (this service has no localized base context).
+        val localized = com.v2ray.ang.handler.AppLocaleManager
+            .localizedContext(this)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(
                 com.v2ray.ang.AppConfig.RAY_NG_CHANNEL_ID,
-                getString(R.string.notification_channel_service),
+                localized.getString(R.string.notification_channel_service),
                 NotificationManager.IMPORTANCE_LOW
             )
         )
@@ -167,7 +171,7 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
             this, com.v2ray.ang.AppConfig.RAY_NG_CHANNEL_ID
         )
             .setContentTitle(com.v2ray.ang.core.SilcoConnect.PSIPHON_REMARKS)
-            .setContentText(getString(R.string.silco_psiphon_title))
+            .setContentText(localized.getString(R.string.silco_psiphon_title))
             .setSmallIcon(R.drawable.ic_stat_name)
             .setOngoing(true)
             .setContentIntent(contentIntent)
@@ -176,7 +180,7 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
                     android.graphics.drawable.Icon.createWithResource(
                         this, R.drawable.ic_delete_24dp
                     ),
-                    getString(R.string.notification_action_stop_v2ray),
+                    localized.getString(R.string.notification_action_stop_v2ray),
                     android.app.PendingIntent.getBroadcast(
                         this, 1, stopIntent, flags
                     )

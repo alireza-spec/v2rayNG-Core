@@ -2061,6 +2061,11 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         ) {
             return getString(R.string.silco_ping_invalid_server, p.remarks)
         }
+        // UDP protocols have no TCP listener; TCP ping would
+        // overwrite their real delay with a false failure.
+        if (p.configType.name in setOf("WIREGUARD", "HYSTERIA2", "HYSTERIA", "MASQUE")) {
+            return getString(R.string.silco_ping_no_answer, p.remarks)
+        }
         val timeout = MmkvManager.decodeSettingsInt(KEY_PING_TIMEOUT, 3000).coerceIn(200, 10_000)
         val samples = MmkvManager.decodeSettingsInt(KEY_PING_SAMPLES, 1).coerceIn(1, 3)
         val vals = (1..samples)

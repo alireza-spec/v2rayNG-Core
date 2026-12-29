@@ -226,6 +226,7 @@ fun PerAppProxyScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Switch(
                             checked = bypassApps,
+                            enabled = perAppProxyEnabled,
                             modifier = Modifier.scale(0.65f),
                             onCheckedChange = onBypassAppsChanged,
                             colors = SwitchDefaults.colors(
@@ -245,6 +246,14 @@ fun PerAppProxyScreen(
             }
             AppDivider()
 
+            if (!isLoading && apps.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.silco_search_no_results),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier

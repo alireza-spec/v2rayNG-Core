@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.viewModels
 import androidx.annotation.StringRes
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -293,6 +294,14 @@ fun SubSettingScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .then(
+                                        if (selecting) Modifier.clickable {
+                                            selected =
+                                                if (subCache.guid in selected)
+                                                    selected - subCache.guid
+                                                else selected + subCache.guid
+                                        } else Modifier
+                                    )
                                     .padding(horizontal = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -325,7 +334,7 @@ fun SubSettingScreen(
                                     }
                                 }
 
-                                Column(
+                                if (!selecting) Column(
                                     horizontalAlignment = Alignment.End,
                                     modifier = Modifier.padding(start = 8.dp)
                                 ) {

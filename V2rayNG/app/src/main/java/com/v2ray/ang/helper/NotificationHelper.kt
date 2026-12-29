@@ -21,7 +21,10 @@ import com.v2ray.ang.handler.AppLocaleManager
  */
 object NotificationHelper {
 
-    // Cached instances for performance
+    // Cached instances for performance. Builders are not
+    // thread-safe and updates arrive from service threads:
+    // every cache/builder access is under this lock.
+    private val lock = Any()
     private var cachedNotificationManager: NotificationManager? = null
     private val builderCache = mutableMapOf<Int, NotificationCompat.Builder>()
 
@@ -42,7 +45,13 @@ object NotificationHelper {
         ensureChannelCreated(channelType, context)
         val notificationManager = getNotificationManager(context)
         val builder = buildNotificationBuilder(channelType, context, title, content)
-        notificationManager.notify(channelType.notificationId, builder.build())
+        synchronized(lock) {
+            // A fresh builder replaces the cached foreground one,
+            // so a later update cannot resurrect its stale
+            // title/action.
+            builderCache[channelType.notificationId] = builder
+            notificationManager.notify(channelType.notificationId, builder.build())
+        }
     }
 
     /**
@@ -61,15 +70,18 @@ object NotificationHelper {
         content: String
     ) {
         val notificationManager = getNotificationManager(context)
-
-        // Get or create builder from cache
-        val builder = builderCache.getOrPut(channelType.notificationId) {
-            buildNotificationBuilder(channelType, context, title, content)
+        synchronized(lock) {
+            val builder = builderCache.getOrPut(channelType.notificationId) {
+                buildNotificationBuilder(channelType, context, title, content)
+            }
+            // Title too: the cached builder kept the first
+            // title forever when only the text was updated.
+            builder.setContentTitle(
+                title.ifEmpty { context.getString(R.string.app_name) }
+            )
+            builder.setContentText(content)
+            notificationManager.notify(channelType.notificationId, builder.build())
         }
-
-        // Update only the content text (fast operation)
-        builder.setContentText(content)
-        notificationManager.notify(channelType.notificationId, builder.build())
     }
 
     /**
@@ -90,7 +102,7 @@ object NotificationHelper {
     ) {
         ensureChannelCreated(channelType, service)
         val builder = buildNotificationBuilder(channelType, service, title, content, action)
-        builderCache[channelType.notificationId] = builder
+        synchronized(lock) { builderCache[channelType.notificationId] = builder }
         service.startForeground(channelType.notificationId, builder.build())
     }
 
@@ -114,7 +126,7 @@ object NotificationHelper {
         context: Context
     ) {
         getNotificationManager(context).cancel(channelType.notificationId)
-        builderCache.remove(channelType.notificationId)  // Clean up cache
+        synchronized(lock) { builderCache.remove(channelType.notificationId) }
     }
 
     // ====== Private helper methods ======

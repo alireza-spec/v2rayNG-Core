@@ -2529,13 +2529,13 @@ object SilcoConnect {
      * before the core ever starts; domain/private-IP plain VLESS and
      * every other protocol stay eligible.
      */
-    internal fun isConnectableProfile(p: ProfileItem): Boolean {
+    internal fun isConnectableProfile(p: ProfileItem, allowPlain: Boolean = allowPlainVless()): Boolean {
         if (p.configType != EConfigType.VLESS) return true
         // Plain VLESS toggle (default ON, like Veloce): ON lets
         // plain configs be candidates; OFF refuses them here and
         // at manual connect. Core acceptance is separate (see
         // report): current Xray rejects plain VLESS to public IPs.
-        if (allowPlainVless()) return true
+        if (allowPlain) return true
         val security = p.security.orEmpty().trim().lowercase()
         if (security == "tls" || security == "reality") return true
         val encryption = p.method.orEmpty().trim().lowercase()

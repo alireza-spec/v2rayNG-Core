@@ -95,8 +95,9 @@ class SilcoLaneSettingsTest {
                 this.server = server; this.security = security; this.method = method
             }
         // Plain VLESS to a public IP is allowed by default (toggle on).
-        assertTrue(SilcoConnect.isConnectableProfile(vless("203.0.113.7")))
-        assertTrue(SilcoConnect.isConnectableProfile(vless("8.8.8.8", security = "none")))
+        assertTrue(SilcoConnect.isConnectableProfile(vless("203.0.113.7"), allowPlain = true))
+        assertFalse(SilcoConnect.isConnectableProfile(vless("203.0.113.7"), allowPlain = false))
+        assertTrue(SilcoConnect.isConnectableProfile(vless("8.8.8.8", security = "none"), allowPlain = true))
         // TLS/REALITY, VLESS encryption, domain and private IP stay.
         assertTrue(SilcoConnect.isConnectableProfile(vless("203.0.113.7", security = "tls")))
         assertTrue(SilcoConnect.isConnectableProfile(vless("203.0.113.7", security = "reality")))

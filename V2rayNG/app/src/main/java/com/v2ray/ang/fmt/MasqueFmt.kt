@@ -47,7 +47,7 @@ object MasqueFmt : FmtBase() {
         config.secretKey = uri.userInfo?.trim().orEmpty()
         // A keyless MASQUE link can never connect; reject it at
         // import instead of storing a dead config.
-        if (config.secretKey.isBlank()) return null
+        if (config.secretKey.isNullOrBlank()) return null
         // publickey is canonical; pbk (already read into publicKey
         // by getItemFormQuery) is the fallback, never overwritten
         // with blank.

@@ -25,7 +25,8 @@ class ServerSocksActivity : BaseServerActivity() {
 
         ServerEditorScaffold(
             title = serverConfigType.toString(),
-            onSaveClick = { saveServer(uiState) }
+            onSaveClick = { saveServer(uiState) },
+            shareState = uiState
         ) {
             CommonBasicFields(uiState)
             SocksProtocolFields(uiState)

@@ -22,6 +22,24 @@
 
 SilcoNG is a Persian-first Android VPN client based on v2rayNG, with its own dedicated sections. Light, fast and smooth, even on weak phones.
 
+## What's new in v1.1.3
+
+- **Smart mode, subscription by subscription**: Smart tests one subscription at a time (test, sort, connect); a dead subscription moves to the next one, Psiphon and WARP stay last.
+- **Plain VLESS without TLS works** (default on, can be turned off in Settings): configs other clients connect to now connect here too.
+- **Kill switch** (Settings, off by default): blocks traffic if the tunnel drops unexpectedly; manual disconnect always releases it.
+- **Keep-alive** (on by default, toggle in Settings): a light in-tunnel check keeps the connection warm, never disconnects it.
+- **Fast DNS** (off by default): faster DNS with fallback when enabled; off means nothing changes.
+- **Auto-retry connect** and **prefer least-disconnect configs** (both off by default, in Settings).
+- **Disconnect memory** (on by default): remembers which config dropped on which network and ranks it lower next time, silently.
+- **Pre-connect** (on by default): warms up the best config, Psiphon and WARP in the background while the app is open, so connecting is faster.
+- **Speed test on the connection bar**: hold the bottom bar for 1.5 seconds to see live download/upload speed in the same bar; the result stays until you leave the app or tap elsewhere. The bar itself is unchanged by default.
+- **IP scanner**: scan clean IPs for WireGuard (real handshake check), MASQUE and a custom port, next to the clean-IP scanner; tap a result to apply or copy it.
+- **Share a config with its chain**: the share icon in the config editor copies one `silcong://c/` link; whoever imports it gets both configs, already chained. Deleting a chain target turns the config back to Alone automatically.
+- **masque:// link import**, including bare links without parameters.
+- **Live widget ping** with the correct flag in every mode; ping re-measures without disconnecting.
+- **Ping is light again**: the heavy real-ping path was reverted; test concurrency is a Settings dropdown (4/8/16/24/32/64, default 8).
+- **Auto-scroll to top** after ping/sort in every section, Emergency duplicate cleanup, one correct notification for the active mode, and the subscription panel follows the app language.
+
 ## Connection
 
 - **One-tap auto connect**: the best server is picked by real ping and connected; no fake ping, real traffic is measured.
@@ -70,6 +88,24 @@ SilcoNG is based on v2rayNG by 2dust and is released under GPL-3.0. The WARP eng
 
 # SilcoNG (فارسی)
 SilcoNG کلاینت VPN اندروید فارسی‌محور است؛ بر پایه v2rayNG ساخته شده و بخش‌های اختصاصی خودش را دارد. سبک، سریع و روان، حتی روی گوشی‌های ضعیف.
+
+## تازه‌های نسخه 1.1.3
+
+- **حالت Smart ساب‌به‌ساب**: Smart ساب‌ها را یکی‌یکی تست می‌گیرد (تست، سورت، اتصال)؛ ساب قطع باشد می‌رود ساب بعدی، Psiphon و WARP آخر می‌مانند.
+- **کانفیگ VLESS بدون TLS کار می‌کند** (پیش‌فرض روشن، در تنظیمات قابل خاموش کردن): کانفیگ‌هایی که بقیه کلاینت‌ها وصل می‌شوند اینجا هم وصل می‌شوند.
+- **Kill Switch** (در تنظیمات، پیش‌فرض خاموش): اگر تونل ناگهانی قطع شود ترافیک را می‌بندد؛ قطع دستی همیشه آزادش می‌کند.
+- **گرم نگه داشتن اتصال** (پیش‌فرض روشن، گزینه در تنظیمات): چک سبک داخل تونل اتصال را گرم نگه می‌دارد و هیچ‌وقت قطعش نمی‌کند.
+- **DNS سریع** (پیش‌فرض خاموش): وقتی روشن شود DNS سریع‌تر با جایگزین؛ خاموش یعنی هیچ تغییری نیست.
+- **تلاش دوباره خودکار برای اتصال** و **ترجیح کانفیگ‌های کم‌قطع‌تر** (هر دو پیش‌فرض خاموش، در تنظیمات).
+- **حافظه قطعی** (پیش‌فرض روشن): یادش می‌ماند کدام کانفیگ روی کدام شبکه قطع شده و دفعه بعد پایین‌ترش می‌آورد، بی‌سروصدا.
+- **پیش‌اتصال** (پیش‌فرض روشن): بهترین کانفیگ، Psiphon و WARP را وقتی اپ باز است در پس‌زمینه گرم می‌کند تا اتصال سریع‌تر شود.
+- **تست سرعت روی کادر اتصال**: کادر پایین را ۱.۵ ثانیه نگه دارید تا سرعت زنده دانلود و آپلود در همان کادر بیاید؛ نتیجه می‌ماند تا از اپ خارج شوید یا جای دیگری ضربه بزنید. خود کادر در حالت عادی مثل قبل است.
+- **اسکنر آی‌پی**: اسکن آی‌پی تمیز برای WireGuard (با چک هندشیک واقعی)، MASQUE و پورت دلخواه، کنار اسکنر آی‌پی تمیز؛ روی نتیجه بزنید تا اعمال یا کپی شود.
+- **اشتراک کانفیگ با زنجیره‌اش**: آیکن اشتراک در صفحه ویرایش کانفیگ یک لینک `silcong://c/` کپی می‌کند؛ هرکس ایمپورتش کند هر دو کانفیگ را زنجیره‌شده می‌گیرد. حذف مقصد زنجیره، کانفیگ را خودکار Alone می‌کند.
+- **ایمپورت لینک masque://**، حتی لینک ساده بدون پارامتر.
+- **پینگ زنده ویجت** با پرچم درست در همه حالت‌ها؛ پینگ بدون قطع اتصال دوباره سنجیده می‌شود.
+- **پینگ دوباره سبک شد**: مسیر سنگین پینگ برگشت؛ تعداد تست همزمان در تنظیمات قابل انتخاب است (۴/۸/۱۶/۲۴/۳۲/۶۴، پیش‌فرض ۸).
+- **اسکرول خودکار به بالا** بعد از پینگ و سورت در همه بخش‌ها، پاک‌سازی تکراری‌های Emergency، یک نوتیفیکیشن درست برای حالت فعال، و پنل ساب هم‌زبان با زبان اپ.
 
 ## اتصال
 

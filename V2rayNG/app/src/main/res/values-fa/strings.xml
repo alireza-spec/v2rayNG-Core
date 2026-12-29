@@ -1327,6 +1327,7 @@
     <string name="silco_subscription_no_link">این ساب لینک ندارد</string>
     <string name="silco_subscription_cannot_copy">این ساب قابل کپی کردن نیست</string>
     <string name="silco_chain">زنجیره (Chain)</string>
+    <string name="silco_share_with_chain">اشتراک‌گذاری کانفیگ با زنجیره</string>
     <string name="silco_chain_alone">تنها (Alone)</string>
     <string name="silco_chain_summary">این کانفیگ بعد از کانفیگ انتخابی وصل می‌شود؛ آی‌پی خروجی همین کانفیگ است. تنها یعنی مستقیم.</string>
     <string name="silco_spoof_sni">SNI جعلی (اسپوفینگ)</string>
@@ -1404,4 +1405,39 @@
     <string name="silco_copy_all_subscription_links">کپی لینک همه ساب‌ها</string>
     <string name="silco_update_selected">آپدیت انتخاب‌شده‌ها</string>
     <string name="silco_copy_selected_links">کپی لینک انتخاب‌شده‌ها</string>
+    <string name="silco_pref_kill_switch">کیل‌سوییچ</string>
+    <string name="silco_pref_kill_switch_summary">اگه VPN یهو قطع شد اینترنت بسته می‌مونه تا دوباره وصل شی یا خودت قطع کنی.</string>
+    <string name="silco_pref_allow_plain_vless">اجازه VLESS بدون TLS</string>
+    <string name="silco_pref_allow_plain_vless_summary">کانفیگای VLESS بدون TLS وصل می‌شن. خاموش کنی رد می‌شن.</string>
+    <string name="silco_pref_keep_alive">گرم نگه داشتن اتصال</string>
+    <string name="silco_pref_keep_alive_summary">هر چند ثانیه یه پیام کوچیک می‌فرسته تا اتصال نخوابه و قطع نشه.</string>
+    <string name="silco_pref_fast_dns">DNS سریع‌تر</string>
+    <string name="silco_pref_fast_dns_summary">از DNS سریع با جایگزین استفاده می‌کنه. اگه DNS فیلتر باشه ممکنه بعضی سایتا باز نشن.</string>
+    <string name="silco_pref_auto_retry">تلاش دوباره خودکار</string>
+    <string name="silco_pref_auto_retry_summary">اگه وصل نشد، دوباره همون کانفیگ رو تلاش می‌کنه، بعد می‌ره سراغ بعدی.</string>
+    <string name="silco_pref_prefer_stable">اولویت کانفیگ پایدار</string>
+    <string name="silco_pref_prefer_stable_summary">کانفیگی که قبلاً کمتر قطع شده اول انتخاب می‌شه.</string>
+    <string name="silco_pref_disconnect_memory">حافظه قطعی</string>
+    <string name="silco_pref_disconnect_memory_summary">یادش می‌مونه کدوم کانفیگ رو این اینترنت قطع شده و اول سراغ اون نمی‌ره.</string>
+    <string name="silco_pref_pre_connect">پیش‌اتصال</string>
+    <string name="silco_pref_pre_connect_summary">بهترین کانفیگ، سایفون و وارپ رو پس‌زمینه آماده می‌کنه تا وصل شدن فوری شه.</string>
+    <string name="silco_plain_vless_refused">VLESS بدون TLS تو تنظیمات خاموشه</string>
+    <!-- IP scanner: WireGuard / MASQUE / custom port -->
+    <string name="silco_scan_title">اسکنر آی‌پی</string>
+    <string name="silco_scan_desc">آی‌پی سالم واسه وایرگارد، مسک یا پورت دلخواه پیدا کن. هر نتیجه تو همین اسکن واقعاً جواب داده.</string>
+    <string name="silco_scan_kind">نوع اسکن</string>
+    <string name="silco_scan_wg">وایرگارد</string>
+    <string name="silco_scan_masque">مسک</string>
+    <string name="silco_scan_custom">پورت دلخواه</string>
+    <string name="silco_scan_port">پورت</string>
+    <string name="silco_scan_targets">آی‌پی / رنج خودت (اختیاری)</string>
+    <string name="silco_scan_targets_hint">خالی = رنج‌های آماده. مثال: 162.159.192.0/24</string>
+    <string name="silco_scan_need_wg">اول یه کانفیگ وایرگارد انتخاب کن؛ اسکن آی‌پی‌ها رو با کلیدای همون چک می‌کنه.</string>
+    <string name="silco_scan_masque_tls_note">کانفیگ مسک انتخاب نشده: فقط هندشیک TLS چک می‌شه. واسه چک کامل یکی انتخاب کن.</string>
+    <string name="silco_scan_run">اسکن آی‌پی</string>
+    <string name="silco_scan_none">هیچ آی‌پی جواب نداد؛ دوباره تلاش کن.</string>
+    <string name="silco_scan_tap_hint">رو نتیجه بزن تا رو کانفیگ انتخابی اعمال شه، یا کپی شه.</string>
+    <string name="silco_scan_applied">رو کانفیگ انتخابی اعمال شد: %1$s</string>
+    <string name="silco_scan_verified">تو همین اسکن چک شد</string>
+    <string name="silco_scan_tls_only">هندشیک TLS جواب داد</string>
 </resources>

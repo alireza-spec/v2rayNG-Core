@@ -29,6 +29,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
@@ -220,6 +227,12 @@ fun MainScreen(
     }
     // Height of the floating connection bar, so the server lists can scroll clear of it.
     var bottomBarHeightPx by remember { mutableIntStateOf(0) }
+    // Persistent speed result in the bottom bar: dismissed by a touch
+    // anywhere outside the bar (Alireza 2026-12-29).
+    var speedDismissSignal by remember { mutableIntStateOf(0) }
+    var bottomBarWindowOffset by remember { mutableStateOf(Offset.Zero) }
+    var bottomBarWindowSize by remember { mutableStateOf(IntSize.Zero) }
+    var rootWindowOffset by remember { mutableStateOf(Offset.Zero) }
 
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.settledPage }
@@ -448,6 +461,29 @@ fun MainScreen(
     }
 
     ModalNavigationDrawer(
+        modifier = Modifier
+            .onGloballyPositioned { rootWindowOffset = it.positionInWindow() }
+            .pointerInput(Unit) {
+                // Observe only (Initial pass, nothing consumed): a touch
+                // down outside the bottom bar dismisses its persistent
+                // speed result; normal taps/scrolls are untouched.
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val down = event.changes.firstOrNull { it.changedToDown() }
+                            ?: continue
+                        val pos = down.position + rootWindowOffset
+                        val bar = bottomBarWindowOffset
+                        val size = bottomBarWindowSize
+                        if (size.width > 0 &&
+                            (pos.x < bar.x || pos.x > bar.x + size.width ||
+                                pos.y < bar.y || pos.y > bar.y + size.height)
+                        ) {
+                            speedDismissSignal++
+                        }
+                    }
+                }
+            },
         drawerState = drawerState,
         drawerContent = {
             MainDrawerContent(
@@ -701,6 +737,11 @@ fun MainScreen(
                     onAction = wrappedOnAction,
                     isConnecting = silcoStatus.connecting,
                     connectMode = connectMode,
+                    speedDismissSignal = speedDismissSignal,
+                    onBoundsChanged = { offset, size ->
+                        bottomBarWindowOffset = offset
+                        bottomBarWindowSize = size
+                    },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .onSizeChanged { bottomBarHeightPx = it.height }

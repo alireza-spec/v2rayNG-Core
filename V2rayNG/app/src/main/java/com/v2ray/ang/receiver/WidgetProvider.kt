@@ -80,19 +80,32 @@ class WidgetProvider : AppWidgetProvider() {
         val lane = com.v2ray.ang.core.SilcoConnect.status.value
         val laneLive = live && lane.connected &&
             lane.lane != com.v2ray.ang.core.SilcoConnect.Lane.NONE
+        // Persisted live values survive process splits (widget in
+        // :daemon, lanes in UI): the live monitor writes them to
+        // MMKV every probe; cleared on disconnect.
+        val storedPing = if (live) {
+            runCatching { MmkvManager.decodeSettingsLong("silco_widget_ping", 0L) }
+                .getOrDefault(0L)
+        } else 0L
+        val storedCountry = if (live) {
+            runCatching { MmkvManager.decodeSettingsString("silco_widget_country") }
+                .getOrNull()
+        } else null
         val code = when {
             laneLive && lane.countryCode.isNotEmpty() -> lane.countryCode.lowercase()
-            live -> (liveCountryCode ?: profileCode)
+            live -> (liveCountryCode ?: storedCountry?.let { countryCode(it) }
+                ?: profileCode)
             else -> null
         }
         val location = when {
             laneLive && lane.countryName.isNotEmpty() -> lane.countryName
-            live -> (liveCountryName ?: profileLocation)
+            live -> (liveCountryName ?: storedCountry ?: profileLocation)
             else -> ""
         }
         val ping = when {
             laneLive && lane.pingMs > 0 -> lane.pingMs
-            live -> liveDelayMs
+            live && liveDelayMs > 0 -> liveDelayMs
+            live -> storedPing
             else -> 0L
         }
         when (state) {
@@ -185,7 +198,7 @@ class WidgetProvider : AppWidgetProvider() {
             AppConfig.BROADCAST_ACTION_WIDGET_CLICK -> {
                 if (CoreServiceManager.isRunning()) {
                     connecting = false
-                    LauncherManager.stopService(context)
+                    LauncherManager.stopService(context, manual = true)
                     refresh(context, SilcoWidgetState.OFF)
                 } else {
                     connecting = true
@@ -225,7 +238,15 @@ class WidgetProvider : AppWidgetProvider() {
         var liveCountryName: String? = null
 
         fun publishLive(context: Context, delayMs: Long, country: String?) {
-            if (delayMs > 0) liveDelayMs = delayMs
+            if (delayMs > 0) {
+                liveDelayMs = delayMs
+                runCatching { MmkvManager.encodeSettings("silco_widget_ping", delayMs) }
+            }
+            if (!country.isNullOrBlank()) {
+                runCatching {
+                    MmkvManager.encodeSettings("silco_widget_country", country)
+                }
+            }
             if (!country.isNullOrBlank()) {
                 liveCountryName = country
                 liveCountryCode = countryCode(country)
@@ -240,9 +261,14 @@ class WidgetProvider : AppWidgetProvider() {
             liveDelayMs = 0L
             liveCountryCode = null
             liveCountryName = null
+            runCatching {
+                MmkvManager.encodeSettings("silco_widget_ping", 0L)
+                MmkvManager.removeSettings("silco_widget_country")
+            }
         }
 
         private fun countryCode(name: String): String? =
+            name.trim().takeIf { it.length == 2 }?.lowercase() ?:
             java.util.Locale.getISOCountries().firstOrNull {
                 java.util.Locale("", it).getDisplayCountry(java.util.Locale.ENGLISH)
                     .equals(name, ignoreCase = true)

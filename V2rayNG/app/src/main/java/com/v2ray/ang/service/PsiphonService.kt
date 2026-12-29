@@ -131,7 +131,7 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
             .setContentText(getString(R.string.silco_psiphon_title))
             .setSmallIcon(R.drawable.ic_stat_name)
             .build()
-        startForeground(7919, notification)
+        startForeground(AppConfig.PSIPHON_NOTIFICATION_ID, notification)
         startUnderlyingNetworkBinding()
     }
 
@@ -139,6 +139,10 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
         // Never leave the Psiphon foreground notification behind for
         // another lane (WARP/Smart/config) to be mislabelled by.
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        runCatching {
+            getSystemService(NotificationManager::class.java)
+                ?.cancel(AppConfig.PSIPHON_NOTIFICATION_ID)
+        }
         val cm = getSystemService(ConnectivityManager::class.java)
         networkCallback?.let { runCatching { cm.unregisterNetworkCallback(it) } }
         networkCallback = null
@@ -266,7 +270,11 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
             runCatching { tunnel?.stop() }
             tunnel = null
             send(MSG_EXITING)
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            runCatching {
+                getSystemService(NotificationManager::class.java)
+                    ?.cancel(AppConfig.PSIPHON_NOTIFICATION_ID)
+            }
             stopSelf()
             // Psiphon stop can hang; this process exists only for the
             // tunnel, so exiting it is the reliable stop.

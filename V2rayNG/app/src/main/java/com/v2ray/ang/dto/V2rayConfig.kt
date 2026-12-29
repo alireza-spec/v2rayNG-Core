@@ -107,6 +107,8 @@ data class V2rayConfig(
             var mtu: Int? = null,
             var remoteDNS: List<String>? = null,
             var multiplex: MuxBean? = null,
+            /*Freedom redirect (plain VLESS loopback transform)*/
+            var redirect: String? = null,
         ) {
             data class WireGuardBean(
                 var publicKey: String = "",

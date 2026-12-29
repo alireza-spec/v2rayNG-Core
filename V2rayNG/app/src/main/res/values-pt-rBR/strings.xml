@@ -1320,6 +1320,7 @@
     <string name="silco_subscription_no_link">Esta assinatura não tem link</string>
     <string name="silco_subscription_cannot_copy">Esta assinatura não pode ser copiada</string>
     <string name="silco_chain">Cadeia (Chain)</string>
+    <string name="silco_share_with_chain">Compartilhar config com cadeia</string>
     <string name="silco_chain_alone">Sozinho (Alone)</string>
     <string name="silco_chain_summary">Esta configuração conecta após a escolhida; o IP de saída é esta configuração. Sozinho é direto.</string>
     <string name="silco_spoof_sni">SNI falso (spoofing de SNI)</string>
@@ -1397,4 +1398,39 @@
     <string name="silco_copy_all_subscription_links">Copiar todos os links</string>
     <string name="silco_update_selected">Atualizar selecionadas</string>
     <string name="silco_copy_selected_links">Copiar links selecionados</string>
+    <string name="silco_pref_kill_switch">Kill switch</string>
+    <string name="silco_pref_kill_switch_summary">Bloquear a internet se a VPN cair de repente, até reconectar ou desconectar.</string>
+    <string name="silco_pref_allow_plain_vless">Permitir VLESS sem TLS</string>
+    <string name="silco_pref_allow_plain_vless_summary">Configs VLESS sem TLS podem conectar. Desligue para recusá-las.</string>
+    <string name="silco_pref_keep_alive">Manter conexão ativa</string>
+    <string name="silco_pref_keep_alive_summary">Enviar um pequeno sinal periódico para o túnel não dormir nem cair.</string>
+    <string name="silco_pref_fast_dns">DNS rápido</string>
+    <string name="silco_pref_fast_dns_summary">Usar DNS rápido com reserva. Pode quebrar alguns sites se o DNS for bloqueado.</string>
+    <string name="silco_pref_auto_retry">Repetir conexão automaticamente</string>
+    <string name="silco_pref_auto_retry_summary">Se falhar, tentar de novo a mesma config e depois a próxima.</string>
+    <string name="silco_pref_prefer_stable">Preferir configs estáveis</string>
+    <string name="silco_pref_prefer_stable_summary">Preferir configs com menos quedas anteriores.</string>
+    <string name="silco_pref_disconnect_memory">Memória de quedas</string>
+    <string name="silco_pref_disconnect_memory_summary">Lembrar configs que caíram nesta rede e evitá-las primeiro.</string>
+    <string name="silco_pref_pre_connect">Pré-conexão</string>
+    <string name="silco_pref_pre_connect_summary">Preparar a melhor config, Psiphon e WARP em segundo plano para conectar na hora.</string>
+    <string name="silco_plain_vless_refused">VLESS sem TLS está desligado nas Configurações</string>
+    <!-- IP scanner: WireGuard / MASQUE / custom port -->
+    <string name="silco_scan_title">Scanner de IP</string>
+    <string name="silco_scan_desc">Encontre IPs funcionais para WireGuard, MASQUE ou uma porta personalizada. Cada resultado respondeu a um teste real neste escaneamento.</string>
+    <string name="silco_scan_kind">Tipo de escaneamento</string>
+    <string name="silco_scan_wg">WireGuard</string>
+    <string name="silco_scan_masque">MASQUE</string>
+    <string name="silco_scan_custom">Porta personalizada</string>
+    <string name="silco_scan_port">Porta</string>
+    <string name="silco_scan_targets">Seus IPs / faixas (opcional)</string>
+    <string name="silco_scan_targets_hint">Vazio = faixas integradas. Exemplo: 162.159.192.0/24</string>
+    <string name="silco_scan_need_wg">Selecione primeiro uma configuração WireGuard; o escaneamento verifica os IPs com as chaves dela.</string>
+    <string name="silco_scan_masque_tls_note">Nenhuma configuração MASQUE selecionada: apenas verificação de handshake TLS. Selecione uma para verificação completa.</string>
+    <string name="silco_scan_run">Escanear IPs</string>
+    <string name="silco_scan_none">Nenhum IP respondeu; tente novamente.</string>
+    <string name="silco_scan_tap_hint">Toque em um resultado para usá-lo na configuração selecionada ou copiá-lo.</string>
+    <string name="silco_scan_applied">Aplicado à configuração selecionada: %1$s</string>
+    <string name="silco_scan_verified">Verificado neste escaneamento</string>
+    <string name="silco_scan_tls_only">Handshake TLS respondeu</string>
 </resources>

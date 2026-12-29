@@ -58,12 +58,16 @@ object RealSpeedTestManager {
      * [onPhase] receives "download" / "upload" for live UI text.
      * Throws on failure/cancel; caller shows the honest error.
      */
-    suspend fun run(onPhase: (String) -> Unit = {}): Result = withContext(Dispatchers.IO) {
+    suspend fun run(
+        onPhase: (String) -> Unit = {},
+        /** Live measured Mbps (download, upload); -1 = leg not started. Throttled. */
+        onProgress: (Double, Double) -> Unit = { _, _ -> }
+    ): Result = withContext(Dispatchers.IO) {
         val http = client()
         onPhase("download")
         val loadedPings = mutableListOf<Long>()
         val (downBytes, downSecs) = coroutineScope {
-            val download = async { downloadLeg(http) }
+            val download = async { downloadLeg(http) { mbps -> onProgress(mbps, -1.0) } }
             // Ping under load: probe while the download leg saturates.
             val pinger = async {
                 repeat(5) {
@@ -80,7 +84,7 @@ object RealSpeedTestManager {
         val downloadMbps = downBytes * 8.0 / downSecs / 1_000_000.0
 
         onPhase("upload")
-        val (upBytes, upSecs) = uploadLeg(http)
+        val (upBytes, upSecs) = uploadLeg(http) { mbps -> onProgress(downloadMbps, mbps) }
         if (upBytes <= 0 || upSecs <= 0) error("upload measured no bytes")
         val uploadMbps = upBytes * 8.0 / upSecs / 1_000_000.0
 
@@ -94,7 +98,7 @@ object RealSpeedTestManager {
         Result(downloadMbps, uploadMbps, loadedPing, downBytes, upBytes)
     }
 
-    private suspend fun downloadLeg(http: OkHttpClient): Pair<Long, Double> {
+    private suspend fun downloadLeg(http: OkHttpClient, onMbps: (Double) -> Unit = {}): Pair<Long, Double> {
         val call = http.newCall(
             Request.Builder().url(DOWN_URL)
                 .header("User-Agent", "SilcoNG")
@@ -107,12 +111,18 @@ object RealSpeedTestManager {
                 val body = res.body ?: error("download empty body")
                 val start = System.nanoTime()
                 var bytes = 0L
+                var lastReport = 0L
                 body.byteStream().use { input ->
                     val buf = ByteArray(65_536)
                     while ((System.nanoTime() - start) / 1_000_000 < LEG_MS) {
                         val n = input.read(buf)
                         if (n < 0) break
                         bytes += n
+                        val elapsedMs = (System.nanoTime() - start) / 1_000_000
+                        if (elapsedMs - lastReport >= 250 && elapsedMs > 0) {
+                            lastReport = elapsedMs
+                            onMbps(bytes * 8.0 / (elapsedMs / 1000.0) / 1_000_000.0)
+                        }
                     }
                 }
                 bytes to (System.nanoTime() - start) / 1e9
@@ -120,7 +130,7 @@ object RealSpeedTestManager {
         }
     }
 
-    private suspend fun uploadLeg(http: OkHttpClient): Pair<Long, Double> {
+    private suspend fun uploadLeg(http: OkHttpClient, onMbps: (Double) -> Unit = {}): Pair<Long, Double> {
         val sent = AtomicReference(0L)
         val startRef = AtomicReference(0L)
         val body = object : RequestBody() {
@@ -130,11 +140,17 @@ object RealSpeedTestManager {
                 val start = System.nanoTime()
                 startRef.set(start)
                 var total = 0L
+                var lastReport = 0L
                 while ((System.nanoTime() - start) / 1_000_000 < LEG_MS) {
                     sink.write(chunk)
                     sink.flush()
                     total += chunk.size
                     sent.set(total)
+                    val elapsedMs = (System.nanoTime() - start) / 1_000_000
+                    if (elapsedMs - lastReport >= 250 && elapsedMs > 0) {
+                        lastReport = elapsedMs
+                        onMbps(total * 8.0 / (elapsedMs / 1000.0) / 1_000_000.0)
+                    }
                 }
             }
         }

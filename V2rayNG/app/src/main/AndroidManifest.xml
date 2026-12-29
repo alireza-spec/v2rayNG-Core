@@ -258,6 +258,7 @@
                 <data android:scheme="v2rayng" />
                 <data android:scheme="silcong" />
                 <data android:host="s" />
+                <data android:host="c" />
                 <data android:host="install-config" />
                 <data android:host="install-sub" />
             </intent-filter>

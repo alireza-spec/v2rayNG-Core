@@ -33,6 +33,16 @@ class CoreVpnService : VpnService(), ServiceControl {
     private var isRunning = false
     private var tun2SocksService: Tun2SocksControl? = null
     private val isStartingLock = AtomicBoolean(false)
+    /** Kill switch: TUN kept up with no core behind it, dropping
+     *  every packet, after an unexpected/internal stop. Released
+     *  only by a manual disconnect or a fresh connect. */
+    @Volatile private var killSwitchBlocking = false
+
+    private fun killSwitchEnabled(): Boolean =
+        MmkvManager.decodeSettingsBool(
+            AppConfig.PREF_KILL_SWITCH_ENABLED,
+            AppConfig.DEFAULT_KILL_SWITCH_ENABLED
+        )
 
     override fun onCreate() {
         super.onCreate()
@@ -59,7 +69,7 @@ class CoreVpnService : VpnService(), ServiceControl {
         // Ensure VPN interface is properly closed when the service is destroyed without
         // going through stopAllService() (e.g. when killed unexpectedly). isRunning is
         // set to false at the start of stopAllService(), so this guard prevents a double-close.
-        if (isRunning) {
+        if (isRunning || killSwitchBlocking) {
             try {
                 if (::mInterface.isInitialized) {
                     mInterface.close()
@@ -104,10 +114,17 @@ class CoreVpnService : VpnService(), ServiceControl {
         }
         if (!setupOk) {
             unlockStart()
+            if (killSwitchEnabled() && ::mInterface.isInitialized) {
+                // Interface exists but setup failed: hold the TUN as
+                // a blackhole instead of leaking traffic direct.
+                enterKillSwitchBlock("setup failed")
+                return START_STICKY
+            }
             // Stop service if setup fails to avoid infinite restart loops (START_STICKY)
             stopSelf()
             return START_NOT_STICKY
         }
+        killSwitchBlocking = false
         try {
             startService()
         } catch (t: Throwable) {
@@ -138,7 +155,38 @@ class CoreVpnService : VpnService(), ServiceControl {
     }
 
     override fun stopService() {
+        stopService(manual = false)
+    }
+
+    override fun stopService(manual: Boolean) {
+        if (!manual && killSwitchEnabled() && isRunning &&
+            ::mInterface.isInitialized
+        ) {
+            enterKillSwitchBlock("internal stop")
+            return
+        }
+        // Manual disconnect always releases, kill switch included.
+        killSwitchBlocking = false
         stopAllService(true)
+    }
+
+    /** Keep the TUN interface up with core/tun2socks stopped: every
+     *  packet routes into the unread interface and is dropped, so
+     *  the real IP never leaks. Foreground notification stays (its
+     *  stop action is manual and releases). A fresh connect
+     *  re-establishes over this interface. */
+    private fun enterKillSwitchBlock(reason: String) {
+        LogUtil.w(AppConfig.TAG, "StartCore-VPN: kill switch blocking ($reason)")
+        killSwitchBlocking = true
+        unlockStart()
+        isRunning = false
+        runCatching { tun2SocksService?.stopTun2Socks() }
+        tun2SocksService = null
+        runCatching { RootLanSharing.stopClientSharing(this) }
+        runCatching { CoreServiceManager.stopCoreLoop() }
+        // Manual stop must still reach us to release the block.
+        CoreServiceManager.reregisterMessageReceiver(this)
+        runCatching { NotificationManager.ensureForeground() }
     }
 
     override fun vpnProtect(socket: Int): Boolean {
@@ -187,22 +235,18 @@ class CoreVpnService : VpnService(), ServiceControl {
         // Configure app-specific settings (session name and per-app proxy)
         configurePerAppProxy(builder)
 
-        // Close the old interface since the parameters have been changed
-        try {
-            if (::mInterface.isInitialized) {
-                mInterface.close()
-            }
-        } catch (e: Exception) {
-            LogUtil.w(AppConfig.TAG, "Failed to close old interface", e)
-        }
-
         // Configure platform-specific features
         configurePlatformFeatures(builder)
 
-        // Create a new interface using the builder and save the parameters
+        // Establish the new interface BEFORE closing the old one:
+        // closing first opened a direct-traffic leak window on
+        // every reconnect (and would defeat the kill switch).
         try {
+            val old = if (::mInterface.isInitialized) mInterface else null
             mInterface = builder.establish()!!
             isRunning = true
+            killSwitchBlocking = false
+            runCatching { old?.close() }
             return true
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to establish VPN interface", e)

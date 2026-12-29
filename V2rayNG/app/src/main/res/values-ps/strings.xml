@@ -1256,6 +1256,7 @@
     <string name="silco_subscription_no_link">دا ګډون لینک نه لري</string>
     <string name="silco_subscription_cannot_copy">دا ګډون کاپي کیدی نشي</string>
     <string name="silco_chain">ځنځیر (Chain)</string>
+    <string name="silco_share_with_chain">کانفیګ له ځنځیر سره شریک کړئ</string>
     <string name="silco_chain_alone">یوازې (Alone)</string>
     <string name="silco_chain_summary">دا کانفیګ له ټاکل شوي کانفیګ وروسته نښلي؛ وتلو IP همدا کانفیګ دی. یوازې یعنې مستقیم.</string>
     <string name="silco_spoof_sni">جعلي SNI (SNI سپوفینګ)</string>
@@ -1333,4 +1334,39 @@
     <string name="silco_copy_all_subscription_links">د ټولو ګډونونو لینکونه کاپي کړئ</string>
     <string name="silco_update_selected">ټاکل شوي تازه کړئ</string>
     <string name="silco_copy_selected_links">ټاکل شوي لینکونه کاپي کړئ</string>
+    <string name="silco_pref_kill_switch">د بندولو سویچ</string>
+    <string name="silco_pref_kill_switch_summary">که VPN ناڅاپه پرې شي، تر بیا نښلېدو یا خپل پرې کولو پورې انټرنېټ بند وساته.</string>
+    <string name="silco_pref_allow_plain_vless">له TLS پرته VLESS ته اجازه ورکړه</string>
+    <string name="silco_pref_allow_plain_vless_summary">له TLS پرته VLESS کانفیګونه ونښلي. د ردولو لپاره یې بند کړه.</string>
+    <string name="silco_pref_keep_alive">نښلېدنه ګرمه وساته</string>
+    <string name="silco_pref_keep_alive_summary">کوچنی دوراني سیګنال لېږه چې تونل ویده یا پرې نه شي.</string>
+    <string name="silco_pref_fast_dns">چټک DNS</string>
+    <string name="silco_pref_fast_dns_summary">له بدیل سره چټک DNS سرورونه وکاروه. که DNS بند وي ځینې سایټونه ښايي خلاص نه شي.</string>
+    <string name="silco_pref_auto_retry">په خپله بیا هڅه</string>
+    <string name="silco_pref_auto_retry_summary">که نښلېدنه ناکامه شوه، هماغه کانفیګ بیا هڅه کړه، بیا بل ته لاړ شه.</string>
+    <string name="silco_pref_prefer_stable">ثابتو کانفیګونو ته لومړیتوب</string>
+    <string name="silco_pref_prefer_stable_summary">هغو کانفیګونو ته لومړیتوب ورکړه چې مخکې لږ پرې شوي.</string>
+    <string name="silco_pref_disconnect_memory">د پرې کېدو حافظه</string>
+    <string name="silco_pref_disconnect_memory_summary">هغه کانفیګونه یاد ساته چې په دې شبکه پرې شوي او لومړی ترې ډډه وکړه.</string>
+    <string name="silco_pref_pre_connect">مخکې نښلېدنه</string>
+    <string name="silco_pref_pre_connect_summary">د سمدستي نښلېدنې لپاره غوره کانفیګ، Psiphon او WARP په شالید کې چمتو کړه.</string>
+    <string name="silco_plain_vless_refused">له TLS پرته VLESS په تنظیماتو کې بند دی</string>
+    <!-- IP scanner: WireGuard / MASQUE / custom port -->
+    <string name="silco_scan_title">د IP سکینر</string>
+    <string name="silco_scan_desc">د WireGuard، MASQUE یا دودیز پورټ لپاره کارکوونکي IP ومومئ. هره پایله په دې سکین کې رښتیني ازمېښت ته ځواب ورکړی.</string>
+    <string name="silco_scan_kind">د سکین ډول</string>
+    <string name="silco_scan_wg">WireGuard</string>
+    <string name="silco_scan_masque">MASQUE</string>
+    <string name="silco_scan_custom">دودیز پورټ</string>
+    <string name="silco_scan_port">پورټ</string>
+    <string name="silco_scan_targets">ستاسو IP / رینجونه (اختیاري)</string>
+    <string name="silco_scan_targets_hint">تش = جوړ شوي رینجونه. بېلګه: 162.159.192.0/24</string>
+    <string name="silco_scan_need_wg">لومړی د WireGuard کانفیګ وټاکئ؛ سکین IP د هغه په کیليو ګوري.</string>
+    <string name="silco_scan_masque_tls_note">د MASQUE کانفیګ نه دی ټاکل شوی: یوازې د TLS لاس ورکول کتل کېږي. د بشپړې کتنې لپاره یو وټاکئ.</string>
+    <string name="silco_scan_run">IP سکین کړئ</string>
+    <string name="silco_scan_none">هیڅ IP ځواب ورنکړ؛ بیا هڅه وکړئ.</string>
+    <string name="silco_scan_tap_hint">په پایله ټک وکړئ چې په ټاکلي کانفیګ وکارول شي یا کاپي شي.</string>
+    <string name="silco_scan_applied">په ټاکلي کانفیګ وکارول شو: %1$s</string>
+    <string name="silco_scan_verified">په دې سکین کې وکتل شو</string>
+    <string name="silco_scan_tls_only">د TLS لاس ورکولو ځواب ورکړ</string>
 </resources>

@@ -18,7 +18,7 @@ class ScStopActivity : BaseComponentActivity() {
         LaunchedEffect(Unit) {
             moveTaskToBack(true)
             if (CoreServiceManager.isRunning()) {
-                LauncherManager.stopService(this@ScStopActivity)
+                LauncherManager.stopService(this@ScStopActivity, manual = true)
             }
             finish()
         }

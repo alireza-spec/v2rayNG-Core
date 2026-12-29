@@ -207,6 +207,14 @@ fun SettingsScreen(
     var subImportParallelism by rememberMmkvString(AppConfig.PREF_SUBSCRIPTION_IMPORT_PARALLELISM, AppConfig.DEFAULT_SUBSCRIPTION_IMPORT_PARALLELISM)
     val settingsContext = LocalContext.current
     var realSpeedTestEnabled by rememberMmkvBool(AppConfig.PREF_REAL_SPEED_TEST_ENABLED, true)
+    var killSwitchEnabled by rememberMmkvBool(AppConfig.PREF_KILL_SWITCH_ENABLED, AppConfig.DEFAULT_KILL_SWITCH_ENABLED)
+    var allowPlainVless by rememberMmkvBool(AppConfig.PREF_ALLOW_PLAIN_VLESS, AppConfig.DEFAULT_ALLOW_PLAIN_VLESS)
+    var keepAliveEnabled by rememberMmkvBool(AppConfig.PREF_KEEP_ALIVE_ENABLED, AppConfig.DEFAULT_KEEP_ALIVE_ENABLED)
+    var fastDnsEnabled by rememberMmkvBool(AppConfig.PREF_FAST_DNS_ENABLED, AppConfig.DEFAULT_FAST_DNS_ENABLED)
+    var autoRetryConnect by rememberMmkvBool(AppConfig.PREF_AUTO_RETRY_CONNECT, AppConfig.DEFAULT_AUTO_RETRY_CONNECT)
+    var preferStableConfigs by rememberMmkvBool(AppConfig.PREF_PREFER_STABLE_CONFIGS, AppConfig.DEFAULT_PREFER_STABLE_CONFIGS)
+    var disconnectMemoryEnabled by rememberMmkvBool(AppConfig.PREF_DISCONNECT_MEMORY_ENABLED, AppConfig.DEFAULT_DISCONNECT_MEMORY_ENABLED)
+    var preConnectEnabled by rememberMmkvBool(AppConfig.PREF_PRE_CONNECT_ENABLED, AppConfig.DEFAULT_PRE_CONNECT_ENABLED)
 
     val isVpn = mode == VPN
     val hevTunEnabled = isVpn && useHevTun
@@ -492,6 +500,12 @@ fun SettingsScreen(
                         }
                     }
                 )
+                SettingsSwitchItem(
+                    title = stringResource(R.string.silco_pref_kill_switch),
+                    summary = stringResource(R.string.silco_pref_kill_switch_summary),
+                    checked = killSwitchEnabled,
+                    onCheckedChange = { killSwitchEnabled = it }
+                )
                 SettingsListItem(
                     title = stringResource(R.string.title_pref_hev_tunnel_loglevel),
                     entries = hevLogEntries,
@@ -528,6 +542,12 @@ fun SettingsScreen(
                     summary = stringResource(R.string.summary_pref_route_only_enabled),
                     checked = routeOnlyEnabled,
                     onCheckedChange = { routeOnlyEnabled = it }
+                )
+                SettingsSwitchItem(
+                    title = stringResource(R.string.silco_pref_allow_plain_vless),
+                    summary = stringResource(R.string.silco_pref_allow_plain_vless_summary),
+                    checked = allowPlainVless,
+                    onCheckedChange = { allowPlainVless = it }
                 )
                 SettingsSwitchItem(
                     title = stringResource(R.string.title_pref_enable_local_proxy),
@@ -632,6 +652,12 @@ fun SettingsScreen(
                     checked = socksEnableUdp,
                     enabled = effectiveLocalProxy,
                     onCheckedChange = { socksEnableUdp = it }
+                )
+                SettingsSwitchItem(
+                    title = stringResource(R.string.silco_pref_fast_dns),
+                    summary = stringResource(R.string.silco_pref_fast_dns_summary),
+                    checked = fastDnsEnabled,
+                    onCheckedChange = { fastDnsEnabled = it }
                 )
                 SettingsEditItem(
                     title = stringResource(R.string.title_pref_remote_dns),
@@ -809,11 +835,12 @@ fun SettingsScreen(
                     value = delayTestUrl,
                     onValueChanged = { delayTestUrl = it }
                 )
-                SettingsEditItem(
+                SettingsListItem(
                     title = stringResource(R.string.title_pref_real_ping_concurrency),
-                    value = realPingConcurrency,
-                    keyboardNumber = true,
-                    onValueChanged = { realPingConcurrency = it }
+                    entries = listOf("4", "8", "16", "24", "32", "64"),
+                    values = listOf("4", "8", "16", "24", "32", "64"),
+                    selectedValue = realPingConcurrency,
+                    onSelected = { realPingConcurrency = it }
                 )
                 SettingsListItem(
                     title = stringResource(R.string.title_pref_delay_test_mode),
@@ -908,6 +935,36 @@ fun SettingsScreen(
                     summary = stringResource(R.string.summary_pref_real_speed_test_enabled),
                     checked = realSpeedTestEnabled,
                     onCheckedChange = { realSpeedTestEnabled = it }
+                )
+                SettingsSwitchItem(
+                    title = stringResource(R.string.silco_pref_keep_alive),
+                    summary = stringResource(R.string.silco_pref_keep_alive_summary),
+                    checked = keepAliveEnabled,
+                    onCheckedChange = { keepAliveEnabled = it }
+                )
+                SettingsSwitchItem(
+                    title = stringResource(R.string.silco_pref_pre_connect),
+                    summary = stringResource(R.string.silco_pref_pre_connect_summary),
+                    checked = preConnectEnabled,
+                    onCheckedChange = { preConnectEnabled = it }
+                )
+                SettingsSwitchItem(
+                    title = stringResource(R.string.silco_pref_auto_retry),
+                    summary = stringResource(R.string.silco_pref_auto_retry_summary),
+                    checked = autoRetryConnect,
+                    onCheckedChange = { autoRetryConnect = it }
+                )
+                SettingsSwitchItem(
+                    title = stringResource(R.string.silco_pref_prefer_stable),
+                    summary = stringResource(R.string.silco_pref_prefer_stable_summary),
+                    checked = preferStableConfigs,
+                    onCheckedChange = { preferStableConfigs = it }
+                )
+                SettingsSwitchItem(
+                    title = stringResource(R.string.silco_pref_disconnect_memory),
+                    summary = stringResource(R.string.silco_pref_disconnect_memory_summary),
+                    checked = disconnectMemoryEnabled,
+                    onCheckedChange = { disconnectMemoryEnabled = it }
                 )
             }
 

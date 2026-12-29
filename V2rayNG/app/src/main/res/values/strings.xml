@@ -1329,6 +1329,7 @@
     <string name="silco_subscription_no_link">This subscription has no link</string>
     <string name="silco_subscription_cannot_copy">This subscription cannot be copied</string>
     <string name="silco_chain">Chain</string>
+    <string name="silco_share_with_chain">Share config with chain</string>
     <string name="silco_chain_alone">Alone</string>
     <string name="silco_chain_summary">This config connects after the chosen config; exit IP is this config. Alone = direct.</string>
     <string name="silco_spoof_sni">Fake SNI (SNI spoofing)</string>
@@ -1406,4 +1407,39 @@
     <string name="silco_copy_all_subscription_links">Copy all subscription links</string>
     <string name="silco_update_selected">Update selected</string>
     <string name="silco_copy_selected_links">Copy selected links</string>
+    <string name="silco_pref_kill_switch">Kill switch</string>
+    <string name="silco_pref_kill_switch_summary">Block internet if the VPN drops unexpectedly, until you reconnect or disconnect.</string>
+    <string name="silco_pref_allow_plain_vless">Allow VLESS without TLS</string>
+    <string name="silco_pref_allow_plain_vless_summary">Let plain VLESS configs without TLS connect. Turn off to refuse them.</string>
+    <string name="silco_pref_keep_alive">Keep connection warm</string>
+    <string name="silco_pref_keep_alive_summary">Send a small periodic probe so the tunnel does not sleep or drop.</string>
+    <string name="silco_pref_fast_dns">Fast DNS</string>
+    <string name="silco_pref_fast_dns_summary">Use fast DNS servers with fallback. May break some sites if DNS is blocked.</string>
+    <string name="silco_pref_auto_retry">Auto-retry connection</string>
+    <string name="silco_pref_auto_retry_summary">If connecting fails, retry the same config, then try the next one.</string>
+    <string name="silco_pref_prefer_stable">Prefer stable configs</string>
+    <string name="silco_pref_prefer_stable_summary">Prefer configs with the fewest past disconnects.</string>
+    <string name="silco_pref_disconnect_memory">Disconnect memory</string>
+    <string name="silco_pref_disconnect_memory_summary">Remember configs that dropped on this network and avoid them first.</string>
+    <string name="silco_pref_pre_connect">Pre-connect</string>
+    <string name="silco_pref_pre_connect_summary">Prepare the best config, Psiphon and WARP in the background for instant connect.</string>
+    <string name="silco_plain_vless_refused">VLESS without TLS is turned off in Settings</string>
+    <!-- IP scanner: WireGuard / MASQUE / custom port -->
+    <string name="silco_scan_title">IP Scanner</string>
+    <string name="silco_scan_desc">Find working IPs for WireGuard, MASQUE or a custom port. Every result answered a real probe in this scan.</string>
+    <string name="silco_scan_kind">Scan type</string>
+    <string name="silco_scan_wg">WireGuard</string>
+    <string name="silco_scan_masque">MASQUE</string>
+    <string name="silco_scan_custom">Custom port</string>
+    <string name="silco_scan_port">Port</string>
+    <string name="silco_scan_targets">Your IPs / ranges (optional)</string>
+    <string name="silco_scan_targets_hint">Empty = built-in ranges. Example: 162.159.192.0/24</string>
+    <string name="silco_scan_need_wg">Select a WireGuard config first; the scan verifies IPs with its keys.</string>
+    <string name="silco_scan_masque_tls_note">No MASQUE config selected: TLS handshake check only. Select one for full verification.</string>
+    <string name="silco_scan_run">Scan IPs</string>
+    <string name="silco_scan_none">No IP answered; try again.</string>
+    <string name="silco_scan_tap_hint">Tap a result to use it on the selected config, or copy it.</string>
+    <string name="silco_scan_applied">Applied to selected config: %1$s</string>
+    <string name="silco_scan_verified">Verified in this scan</string>
+    <string name="silco_scan_tls_only">TLS handshake answered</string>
 </resources>

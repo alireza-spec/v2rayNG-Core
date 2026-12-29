@@ -33,7 +33,8 @@ class ServerHysteria2Activity : BaseServerActivity() {
 
         ServerEditorScaffold(
             title = serverConfigType.toString(),
-            onSaveClick = { saveServer(uiState) }
+            onSaveClick = { saveServer(uiState) },
+            shareState = uiState
         ) {
             CommonBasicFields(uiState)
             Hysteria2ProtocolFields(uiState)

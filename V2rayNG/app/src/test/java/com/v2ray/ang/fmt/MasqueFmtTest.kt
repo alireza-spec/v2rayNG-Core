@@ -62,11 +62,17 @@ class MasqueFmtTest {
     }
 
     @Test
-    fun parseReturnsNullWhenQueryIsEmpty() {
-        val uri = "masque://secret@example.com:443"
+    fun parseBareLinkWithoutQueryUsesDefaults() {
+        val uri = "masque://secret@example.com#bare"
         val profile = MasqueFmt.parse(uri)
 
-        assertNull(profile)
+        assertNotNull(profile)
+        profile!!
+        assertEquals("example.com", profile.server)
+        assertEquals("443", profile.serverPort)
+        assertEquals("secret", profile.secretKey)
+        assertEquals("h3", profile.alpn)
+        assertEquals("bare", profile.remarks)
     }
 
     @Test

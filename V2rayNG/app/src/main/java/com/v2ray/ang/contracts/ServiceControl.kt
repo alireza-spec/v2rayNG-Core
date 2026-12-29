@@ -20,6 +20,12 @@ interface ServiceControl {
      */
     fun stopService()
 
+    /** Stop with reason: manual user disconnect always releases;
+     *  internal stops may be held by the kill switch (VPN mode). */
+    fun stopService(manual: Boolean) {
+        stopService()
+    }
+
     /**
      * Protects the VPN socket.
      * @param socket The socket to protect.

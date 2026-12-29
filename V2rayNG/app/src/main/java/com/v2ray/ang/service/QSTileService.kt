@@ -85,7 +85,7 @@ class QSTileService : TileService() {
             }
 
             Tile.STATE_ACTIVE -> {
-                LauncherManager.stopService(this)
+                LauncherManager.stopService(this, manual = true)
             }
         }
     }

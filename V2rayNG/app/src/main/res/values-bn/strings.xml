@@ -1322,6 +1322,7 @@
     <string name="silco_subscription_no_link">এই সাবস্ক্রিপশনের কোনো লিঙ্ক নেই</string>
     <string name="silco_subscription_cannot_copy">এই সাবস্ক্রিপশন কপি করা যাবে না</string>
     <string name="silco_chain">চেইন (Chain)</string>
+    <string name="silco_share_with_chain">চেইনসহ কনফিগ শেয়ার করুন</string>
     <string name="silco_chain_alone">একা (Alone)</string>
     <string name="silco_chain_summary">এই কনফিগ নির্বাচিত কনফিগের পরে সংযোগ করে; প্রস্থান IP এই কনফিগের। একা মানে সরাসরি।</string>
     <string name="silco_spoof_sni">ভুয়া SNI (SNI স্পুফিং)</string>
@@ -1399,4 +1400,39 @@
     <string name="silco_copy_all_subscription_links">সব সাবস্ক্রিপশন লিঙ্ক কপি</string>
     <string name="silco_update_selected">নির্বাচিত আপডেট</string>
     <string name="silco_copy_selected_links">নির্বাচিত লিঙ্ক কপি</string>
+    <string name="silco_pref_kill_switch">কিল সুইচ</string>
+    <string name="silco_pref_kill_switch_summary">VPN হঠাৎ বন্ধ হলে আবার সংযোগ বা নিজে বন্ধ না করা পর্যন্ত ইন্টারনেট বন্ধ রাখুন।</string>
+    <string name="silco_pref_allow_plain_vless">TLS ছাড়া VLESS অনুমতি দিন</string>
+    <string name="silco_pref_allow_plain_vless_summary">TLS ছাড়া VLESS কনফিগ সংযোগ পাবে। প্রত্যাখ্যান করতে বন্ধ করুন।</string>
+    <string name="silco_pref_keep_alive">সংযোগ সক্রিয় রাখুন</string>
+    <string name="silco_pref_keep_alive_summary">টানেল ঘুমিয়ে না পড়ে বা বন্ধ না হয় সেজন্য ছোট পর্যায়ক্রমিক সংকেত পাঠান।</string>
+    <string name="silco_pref_fast_dns">দ্রুত DNS</string>
+    <string name="silco_pref_fast_dns_summary">বিকল্পসহ দ্রুত DNS সার্ভার ব্যবহার করুন। DNS ব্লক থাকলে কিছু সাইট নাও খুলতে পারে।</string>
+    <string name="silco_pref_auto_retry">স্বয়ংক্রিয় আবার চেষ্টা</string>
+    <string name="silco_pref_auto_retry_summary">সংযোগ ব্যর্থ হলে একই কনফিগ আবার চেষ্টা করে, তারপর পরেরটি।</string>
+    <string name="silco_pref_prefer_stable">স্থিতিশীল কনফিগ অগ্রাধিকার</string>
+    <string name="silco_pref_prefer_stable_summary">আগে সবচেয়ে কম বন্ধ হওয়া কনফিগ অগ্রাধিকার পাবে।</string>
+    <string name="silco_pref_disconnect_memory">বিচ্ছিন্নতার স্মৃতি</string>
+    <string name="silco_pref_disconnect_memory_summary">এই নেটওয়ার্কে বন্ধ হওয়া কনফিগ মনে রেখে প্রথমে এড়িয়ে চলুন।</string>
+    <string name="silco_pref_pre_connect">আগাম সংযোগ</string>
+    <string name="silco_pref_pre_connect_summary">তাৎক্ষণিক সংযোগের জন্য সেরা কনফিগ, Psiphon ও WARP পটভূমিতে প্রস্তুত রাখুন।</string>
+    <string name="silco_plain_vless_refused">সেটিংসে TLS ছাড়া VLESS বন্ধ আছে</string>
+    <!-- IP scanner: WireGuard / MASQUE / custom port -->
+    <string name="silco_scan_title">IP স্ক্যানার</string>
+    <string name="silco_scan_desc">WireGuard, MASQUE বা কাস্টম পোর্টের জন্য কার্যকর IP খুঁজুন। প্রতিটি ফলাফল এই স্ক্যানে সত্যিকারের প্রোবে সাড়া দিয়েছে।</string>
+    <string name="silco_scan_kind">স্ক্যানের ধরন</string>
+    <string name="silco_scan_wg">WireGuard</string>
+    <string name="silco_scan_masque">MASQUE</string>
+    <string name="silco_scan_custom">কাস্টম পোর্ট</string>
+    <string name="silco_scan_port">পোর্ট</string>
+    <string name="silco_scan_targets">আপনার IP / রেঞ্জ (ঐচ্ছিক)</string>
+    <string name="silco_scan_targets_hint">খালি = অন্তর্নির্মিত রেঞ্জ। উদাহরণ: 162.159.192.0/24</string>
+    <string name="silco_scan_need_wg">আগে একটি WireGuard কনফিগ নির্বাচন করুন; স্ক্যান তার কী দিয়ে IP যাচাই করে।</string>
+    <string name="silco_scan_masque_tls_note">MASQUE কনফিগ নির্বাচন করা হয়নি: শুধু TLS হ্যান্ডশেক যাচাই। পূর্ণ যাচাইয়ের জন্য একটি নির্বাচন করুন।</string>
+    <string name="silco_scan_run">IP স্ক্যান করুন</string>
+    <string name="silco_scan_none">কোনো IP সাড়া দেয়নি; আবার চেষ্টা করুন।</string>
+    <string name="silco_scan_tap_hint">ফলাফলে ট্যাপ করুন: নির্বাচিত কনফিগে ব্যবহার বা কপি হবে।</string>
+    <string name="silco_scan_applied">নির্বাচিত কনফিগে প্রয়োগ হয়েছে: %1$s</string>
+    <string name="silco_scan_verified">এই স্ক্যানে যাচাই হয়েছে</string>
+    <string name="silco_scan_tls_only">TLS হ্যান্ডশেক সাড়া দিয়েছে</string>
 </resources>

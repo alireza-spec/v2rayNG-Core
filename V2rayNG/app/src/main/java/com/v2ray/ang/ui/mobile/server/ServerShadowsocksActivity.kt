@@ -30,7 +30,8 @@ class ServerShadowsocksActivity : BaseServerActivity() {
 
         ServerEditorScaffold(
             title = serverConfigType.toString(),
-            onSaveClick = { saveServer(uiState) }
+            onSaveClick = { saveServer(uiState) },
+            shareState = uiState
         ) {
             CommonBasicFields(uiState)
             ShadowsocksProtocolFields(uiState, securityOptions)

@@ -554,10 +554,18 @@ object SettingsManager {
         val remoteDns =
             MmkvManager.decodeSettingsString(AppConfig.PREF_REMOTE_DNS) ?: AppConfig.DNS_PROXY
         val ret = parseDnsServers(remoteDns) { Utils.isPureIpAddress(it) || Utils.isCoreDNSAddress(it) }
-        if (ret.isEmpty()) {
-            return listOf(AppConfig.DNS_PROXY)
+        val base = ret.ifEmpty { listOf(AppConfig.DNS_PROXY) }
+        // Fast DNS (default off): fast anycast resolvers first,
+        // the user's configured DNS stays as fallback. Core queries
+        // in parallel once >2 servers exist. Off = untouched.
+        if (!MmkvManager.decodeSettingsBool(
+                AppConfig.PREF_FAST_DNS_ENABLED,
+                AppConfig.DEFAULT_FAST_DNS_ENABLED
+            )
+        ) {
+            return base
         }
-        return ret
+        return (listOf("1.1.1.1", "8.8.8.8", "9.9.9.9") + base).distinct()
     }
 
     /**
@@ -609,7 +617,7 @@ object SettingsManager {
     fun getRealPingConcurrency(): Int {
         val value = MmkvManager.decodeSettingsString(AppConfig.PREF_REAL_PING_CONCURRENCY)
             ?.trim()?.toIntOrNull() ?: 8
-        return value.coerceIn(1, 32)
+        return value.coerceIn(1, 64)
     }
 
     /** Warm (default): two requests, only the second is reported. Cold: one. */

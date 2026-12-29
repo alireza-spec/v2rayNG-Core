@@ -1323,6 +1323,7 @@
     <string name="silco_subscription_no_link">Bu abunəliyin linki yoxdur</string>
     <string name="silco_subscription_cannot_copy">Bu abunəliyi kopyalamaq olmaz</string>
     <string name="silco_chain">Zəncir (Chain)</string>
+    <string name="silco_share_with_chain">Konfiqi zəncirlə paylaş</string>
     <string name="silco_chain_alone">Tək (Alone)</string>
     <string name="silco_chain_summary">Bu konfiqurasiya seçilmiş konfiqurasiyadan sonra qoşulur; çıxış IP-si bu konfiqurasiyadır. Tək birbaşa deməkdir.</string>
     <string name="silco_spoof_sni">Saxta SNI (SNI spoofing)</string>
@@ -1400,4 +1401,39 @@
     <string name="silco_copy_all_subscription_links">Bütün abunəlik linklərini kopyala</string>
     <string name="silco_update_selected">Seçilənləri yenilə</string>
     <string name="silco_copy_selected_links">Seçilən linkləri kopyala</string>
+    <string name="silco_pref_kill_switch">Kill switch</string>
+    <string name="silco_pref_kill_switch_summary">VPN gözlənilmədən kəsilərsə, yenidən qoşulana və ya özün ayırana qədər interneti bağla.</string>
+    <string name="silco_pref_allow_plain_vless">TLS-siz VLESS-ə icazə ver</string>
+    <string name="silco_pref_allow_plain_vless_summary">TLS-siz VLESS konfiqləri qoşulsun. Rədd etmək üçün söndür.</string>
+    <string name="silco_pref_keep_alive">Bağlantını isti saxla</string>
+    <string name="silco_pref_keep_alive_summary">Tunel yatmasın və kəsilməsin deyə kiçik dövri siqnal göndər.</string>
+    <string name="silco_pref_fast_dns">Sürətli DNS</string>
+    <string name="silco_pref_fast_dns_summary">Ehtiyatlı sürətli DNS serverlərindən istifadə et. DNS bloklanıbsa bəzi saytlar açılmaya bilər.</string>
+    <string name="silco_pref_auto_retry">Avtomatik təkrar cəhd</string>
+    <string name="silco_pref_auto_retry_summary">Qoşulma alınmasa, eyni konfiqi təkrar yoxla, sonra növbətiyə keç.</string>
+    <string name="silco_pref_prefer_stable">Sabit konfiqlərə üstünlük ver</string>
+    <string name="silco_pref_prefer_stable_summary">Əvvəllər ən az kəsilən konfiqlərə üstünlük ver.</string>
+    <string name="silco_pref_disconnect_memory">Kəsilmə yaddaşı</string>
+    <string name="silco_pref_disconnect_memory_summary">Bu şəbəkədə kəsilən konfiqləri yadda saxla və əvvəlcə onlardan qaç.</string>
+    <string name="silco_pref_pre_connect">Öncə qoşulma</string>
+    <string name="silco_pref_pre_connect_summary">Ani qoşulma üçün ən yaxşı konfiqi, Psiphon və WARP-ı arxa planda hazırla.</string>
+    <string name="silco_plain_vless_refused">TLS-siz VLESS parametrlərdə söndürülüb</string>
+    <!-- IP scanner: WireGuard / MASQUE / custom port -->
+    <string name="silco_scan_title">IP skaneri</string>
+    <string name="silco_scan_desc">WireGuard, MASQUE və ya xüsusi port üçün işləyən IP-lər tapın. Hər nəticə bu skanda real sorğuya cavab verib.</string>
+    <string name="silco_scan_kind">Skan növü</string>
+    <string name="silco_scan_wg">WireGuard</string>
+    <string name="silco_scan_masque">MASQUE</string>
+    <string name="silco_scan_custom">Xüsusi port</string>
+    <string name="silco_scan_port">Port</string>
+    <string name="silco_scan_targets">Öz IP / diapazonlarınız (istəyə bağlı)</string>
+    <string name="silco_scan_targets_hint">Boş = daxili diapazonlar. Nümunə: 162.159.192.0/24</string>
+    <string name="silco_scan_need_wg">Əvvəlcə WireGuard konfiqi seçin; skan IP-ləri onun açarları ilə yoxlayır.</string>
+    <string name="silco_scan_masque_tls_note">MASQUE konfiqi seçilməyib: yalnız TLS əl sıxması yoxlanılır. Tam yoxlama üçün birini seçin.</string>
+    <string name="silco_scan_run">IP-ləri skan et</string>
+    <string name="silco_scan_none">Heç bir IP cavab vermədi; yenidən cəhd edin.</string>
+    <string name="silco_scan_tap_hint">Nəticəyə toxunun: seçilmiş konfiqə tətbiq olunsun və ya kopyalansın.</string>
+    <string name="silco_scan_applied">Seçilmiş konfiqə tətbiq olundu: %1$s</string>
+    <string name="silco_scan_verified">Bu skanda yoxlanıldı</string>
+    <string name="silco_scan_tls_only">TLS əl sıxması cavab verdi</string>
 </resources>

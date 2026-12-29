@@ -18,7 +18,7 @@ class ScSwitchActivity : BaseComponentActivity() {
         LaunchedEffect(Unit) {
             moveTaskToBack(true)
             if (CoreServiceManager.isRunning()) {
-                LauncherManager.stopService(this@ScSwitchActivity)
+                LauncherManager.stopService(this@ScSwitchActivity, manual = true)
             } else {
                 LauncherManager.startServiceFromToggle(this@ScSwitchActivity)
             }

@@ -3,6 +3,22 @@ package com.v2ray.ang.ui.mobile.main.component
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -104,10 +120,16 @@ fun MainDrawerContent(drawerState: DrawerState, onNavigate: (MainDestination) ->
                     verticalArrangement = Arrangement.Center
                 ) {
                     val isDarkTheme = LocalDarkTheme.current
+                    var showPanel by remember { mutableStateOf(false) }
+                    if (showPanel) {
+                        OwnerPanel { showPanel = false }
+                    }
                     Image(
                         painter = painterResource(R.mipmap.ic_launcher_foreground),
                         contentDescription = null,
-                        modifier = Modifier.size(112.dp),
+                        modifier = Modifier.size(112.dp).pointerInput(Unit) {
+                            detectTapGestures(onDoubleTap = { showPanel = true })
+                        },
                         colorFilter = if (isDarkTheme) {
                             ColorFilter.tint(Color.White, BlendMode.SrcIn)
                         } else {
@@ -148,6 +170,64 @@ fun MainDrawerContent(drawerState: DrawerState, onNavigate: (MainDestination) ->
                     },
                     modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                 )
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun OwnerPanel(onBack: () -> Unit) {
+    var input by remember { mutableStateOf("") }
+    var unlocked by remember { mutableStateOf(false) }
+    var stats by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    androidx.compose.ui.window.Dialog(onDismissRequest = onBack) {
+        Surface(shape = MaterialTheme.shapes.large) {
+            Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (!unlocked) {
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation()
+                    )
+                    Button(onClick = {
+                        val hash = MessageDigest.getInstance("SHA-256")
+                            .digest(input.toByteArray())
+                            .joinToString("") { "%02x".format(it) }
+                        if (hash == "6e25f7516e54e5f1ca3a8e1c8b76d04b24e5b6c32d5f8f28e2b0b9f191df932e") {
+                            unlocked = true
+                            scope.launch {
+                                stats = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val conn = URL("https://api.github.com/repos/alireza-spec/v2rayNG-Core/releases?per_page=20")
+                                            .openConnection() as HttpURLConnection
+                                        conn.setRequestProperty("User-Agent", "SilcoNG")
+                                        val arr = org.json.JSONArray(conn.inputStream.bufferedReader().readText())
+                                        buildString {
+                                            for (i in 0 until arr.length()) {
+                                                val r = arr.getJSONObject(i)
+                                                val assets = r.getJSONArray("assets")
+                                                var total = 0
+                                                for (j in 0 until assets.length()) {
+                                                    total += assets.getJSONObject(j).optInt("download_count")
+                                                }
+                                                append(r.optString("tag_name")).append(": ").append(total).append("\n")
+                                            }
+                                        }
+                                    }.getOrDefault("-")
+                                }
+                            }
+                        } else {
+                            input = ""
+                        }
+                    }) { Text("OK") }
+                } else {
+                    Text(stats.ifEmpty { "..." })
+                }
+                Button(onClick = onBack) { Text("Back") }
             }
         }
     }

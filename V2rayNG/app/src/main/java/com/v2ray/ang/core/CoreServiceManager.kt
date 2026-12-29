@@ -212,6 +212,21 @@ object CoreServiceManager {
      * Unregisters broadcast receivers, stops notifications, and shuts down plugins.
      * @return True if the core was stopped successfully, false otherwise.
      */
+    /** Re-register the service message receiver after a kill-switch
+     *  block: stopCoreLoop unregisters it, and the manual stop
+     *  broadcast must still reach the service to release the TUN. */
+    fun reregisterMessageReceiver(service: Service) {
+        runCatching {
+            val filter = IntentFilter(AppConfig.BROADCAST_ACTION_SERVICE)
+            filter.addAction(Intent.ACTION_SCREEN_ON)
+            filter.addAction(Intent.ACTION_SCREEN_OFF)
+            filter.addAction(Intent.ACTION_USER_PRESENT)
+            ContextCompat.registerReceiver(
+                service, mMsgReceive, filter, Utils.receiverFlags()
+            )
+        }
+    }
+
     fun stopCoreLoop(): Boolean {
         connectionTestScope.coroutineContext.cancelChildren()
         val service = getService() ?: return false
@@ -534,8 +549,9 @@ object CoreServiceManager {
                 }
 
                 AppConfig.MSG_STATE_STOP -> {
-                    LogUtil.i(AppConfig.TAG, "StartCore-Manager: Stop service")
-                    serviceControl.stopService()
+                    val manual = intent.getStringExtra("content") == "manual"
+                    LogUtil.i(AppConfig.TAG, "StartCore-Manager: Stop service manual=$manual")
+                    serviceControl.stopService(manual)
                 }
 
                 AppConfig.MSG_STATE_RESTART -> {

@@ -232,6 +232,7 @@ object CoreConfigManager {
 
         applyObservability(v2rayConfig, balancerStrategies)
         applySpeedDisabled(v2rayConfig)
+        applyPlainVlessTransform(v2rayConfig)
         resolveOutboundDomainsToHosts(v2rayConfig)
 
         return v2rayConfig
@@ -1396,4 +1397,86 @@ object CoreConfigManager {
     )
 
     //endregion
+    /**
+     * Plain VLESS without TLS to a public IP: current Xray refuses
+     * it at config load ("vless without TLS or other encryption is
+     * prohibited unless the server address is a private IP or
+     * domain"), while older cores (Veloce) connect fine. Runtime-
+     * only transform, stored profile untouched, no core downgrade:
+     * the VLESS outbound dials 127.0.0.1 (private, accepted) via a
+     * freedom outbound whose redirect rewrites the destination to
+     * the real server address:port. Wire bytes are identical to a
+     * direct plain VLESS dial. Toggle OFF = no transform, core
+     * refusal + app gating refuse the config. Chain dialerProxy is
+     * preserved by moving it onto the freedom hop.
+     */
+    private fun applyPlainVlessTransform(v2rayConfig: V2rayConfig) {
+        if (!MmkvManager.decodeSettingsBool(
+                AppConfig.PREF_ALLOW_PLAIN_VLESS,
+                AppConfig.DEFAULT_ALLOW_PLAIN_VLESS
+            )
+        ) return
+        val additions = mutableListOf<V2rayConfig.OutboundBean>()
+        v2rayConfig.outbounds.forEach { outbound ->
+            if (!outbound.protocol.equals("vless", ignoreCase = true)) {
+                return@forEach
+            }
+            val security = outbound.streamSettings?.security
+                .orEmpty().trim().lowercase()
+            if (security == "tls" || security == "reality") return@forEach
+            val encryption = outbound.settings?.encryption
+                .orEmpty().trim().lowercase()
+            if (encryption.isNotEmpty() && encryption != "none") {
+                return@forEach
+            }
+            val address = outbound.settings?.address?.toString()
+                ?.trim()?.trim('[', ']') ?: return@forEach
+            val port = outbound.settings?.port ?: return@forEach
+            if (!isPublicIpLiteral(address)) return@forEach
+            val redirectTag = "plain-redirect-${outbound.tag}"
+            if (v2rayConfig.outbounds.any { it.tag == redirectTag } ||
+                additions.any { it.tag == redirectTag }
+            ) return@forEach
+            val chainDialer = outbound.streamSettings?.sockopt?.dialerProxy
+            val freedom = V2rayConfig.OutboundBean(
+                tag = redirectTag,
+                protocol = "freedom",
+                settings = V2rayConfig.OutboundBean.OutSettingsBean(
+                    redirect = if (address.contains(":")) {
+                        "[$address]:$port"
+                    } else {
+                        "$address:$port"
+                    }
+                ),
+                streamSettings = V2rayConfig.OutboundBean.StreamSettingsBean()
+            )
+            if (!chainDialer.isNullOrBlank()) {
+                freedom.ensureSockopt().dialerProxy = chainDialer
+            }
+            outbound.settings?.address = "127.0.0.1"
+            outbound.ensureSockopt().dialerProxy = redirectTag
+            additions += freedom
+            LogUtil.i(AppConfig.TAG,
+                "Plain VLESS loopback transform applied for ${outbound.tag}")
+        }
+        v2rayConfig.outbounds.addAll(additions)
+    }
+
+    internal fun isPublicIpLiteral(host: String): Boolean {
+        val parts = host.split(".").map { it.toIntOrNull() }
+        if (parts.size == 4 && parts.all { it != null && it in 0..255 }) {
+            val a = parts[0]!!; val b = parts[1]!!
+            val private = a == 10 || a == 127 || a == 0 ||
+                (a == 172 && b in 16..31) || (a == 192 && b == 168) ||
+                (a == 169 && b == 254) || (a == 100 && b in 64..127)
+            return !private
+        }
+        if (host.contains(":")) {
+            val lower = host.lowercase()
+            return !(lower == "::1" || lower.startsWith("fe80:") ||
+                lower.startsWith("fc") || lower.startsWith("fd"))
+        }
+        return false // domain: core already allows plain VLESS
+    }
+
 }

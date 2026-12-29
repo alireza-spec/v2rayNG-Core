@@ -285,6 +285,8 @@ class MainViewModel(
 
     private var emergencySyncJob: Job? = null
     private var proofToastJob: Job? = null
+    private var lastAutoRetryAt = 0L
+    private var lastAutoRetryGuid: String? = null
 
     // New-subscription tab switch: group IDs seen by the last setup, plus a
     // newly added group still waiting for a setup job to actually select it
@@ -385,7 +387,31 @@ class MainViewModel(
                         }
                         ok
                     } else {
-                        SilcoConnect.awaitTrafficProof() != null
+                        var ping = SilcoConnect.awaitTrafficProof()
+                        if (ping == null && SilcoConnect.autoRetryEnabled() &&
+                            uiState.value.isRunning
+                        ) {
+                            // Auto-retry manual connect: restart the
+                            // same config once (guarded per guid/time
+                            // so the new proof cannot loop forever).
+                            val guid = MmkvManager.getSelectServer()
+                            val now = System.currentTimeMillis()
+                            if (guid != null &&
+                                !(guid == lastAutoRetryGuid &&
+                                    now - lastAutoRetryAt < 120_000L)
+                            ) {
+                                lastAutoRetryGuid = guid
+                                lastAutoRetryAt = now
+                                com.v2ray.ang.core.LauncherManager
+                                    .restartService(getApplication())
+                                delay(3_000)
+                                ping = SilcoConnect.awaitTrafficProof()
+                            }
+                        }
+                        if (ping != null) {
+                            SilcoConnect.markNormalConnected(getApplication(), ping)
+                        }
+                        ping != null
                     }
                     if (proven && uiState.value.isRunning) {
                         toastSuccess(R.string.toast_services_success)
@@ -432,11 +458,16 @@ class MainViewModel(
 
             is MainServiceEvent.MeasureConfigFinish -> {
                 if (AutoRealDelay.isAutoRequestId(event.requestId)) {
-                    // Pick up the sorted order + stored pings.
+                    // Pick up the sorted order + stored pings, reset
+                    // the live-scroll latch so the NEXT auto batch
+                    // scrolls again, and land on top of the selected
+                    // group whether Auto sort is on or off.
+                    liveSortScrolledRequestId = null
                     viewModelScope.launch(ioDispatcher) {
                         cacheMutex.withLock { groupDataCache.clear() }
                         reloadAllGroups(_uiState.value.groups.map { it.id })
                     }
+                    scrollSortedGroupToTop(_uiState.value.selectedGroupId)
                     return
                 }
                 val request = testRequests.bulk?.takeIf { it.id == event.requestId } ?: return
@@ -453,7 +484,14 @@ class MainViewModel(
                 //if (testRequests.completeCurrent(event.requestId)) resetTestStatus()
             }
 
-            is MainServiceEvent.MeasureConfigCancelled -> onTestsFinished(event.requestId, cancelled = true)
+            is MainServiceEvent.MeasureConfigCancelled -> {
+                if (AutoRealDelay.isAutoRequestId(event.requestId)) {
+                    liveSortScrolledRequestId = null
+                    scrollSortedGroupToTop(_uiState.value.selectedGroupId)
+                } else {
+                    onTestsFinished(event.requestId, cancelled = true)
+                }
+            }
 
             MainServiceEvent.SubUpdateFinish -> {
                 setupGroupTab(forceRefresh = true)
@@ -1156,6 +1194,8 @@ class MainViewModel(
                     val (count, countSub) =
                         if (com.v2ray.ang.ui.mobile.SilcoSubLink.isSubLink(configText)) {
                             AngConfigManager.importSilcoSubLink(configText) to 0
+                        } else if (com.v2ray.ang.ui.mobile.SilcoChainLink.isChainLink(configText)) {
+                            AngConfigManager.importChainLink(configText, destination) to 0
                         } else {
                             importBatchConfigFromText(configText, destination, true)
                         }
@@ -2079,11 +2119,10 @@ class MainViewModel(
             cacheMutex.withLock { groupDataCache.clear() }
             reloadAllGroups(_uiState.value.groups.map { it.id })
         }
-        // Manual test + Auto sort on: the group just reordered
-        // best-first; jump to its top like an auto sort does.
-        if (!cancelled && AutoRealDelay.autoSortEnabled() &&
-            request.groupId == _uiState.value.selectedGroupId
-        ) {
+        // Manual test finished or cancelled: the group reordered
+        // live best-first; jump to its top in every section
+        // (main/Emergency/every sub, list and grid alike).
+        if (request.groupId == _uiState.value.selectedGroupId) {
             scrollSortedGroupToTop(request.groupId)
         }
     }

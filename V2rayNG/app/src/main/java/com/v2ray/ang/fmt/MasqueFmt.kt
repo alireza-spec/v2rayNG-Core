@@ -14,14 +14,18 @@ object MasqueFmt : FmtBase() {
         val config = ProfileItem.create(EConfigType.MASQUE)
 
         val uri = URI(Utils.fixIllegalUrl(str))
-        if (uri.rawQuery.isNullOrEmpty()) return null
-        val queryParam = getQueryParam(uri)
+        // A bare masque://key@host link (no query) is valid: every
+        // query field has a default below.
+        val queryParam = if (uri.rawQuery.isNullOrEmpty()) emptyMap()
+        else getQueryParam(uri)
 
         getItemFormQuery(config, queryParam)
 
         config.remarks = Utils.decodeURIComponent(uri.fragment.orEmpty()).let { it.ifEmpty { "none" } }
         config.server = uri.idnHost
-        config.serverPort = uri.port.toString()
+        if (config.server.isNullOrBlank()) return null
+        config.serverPort =
+            (if (uri.port == -1) AppConfig.DEFAULT_PORT else uri.port).toString()
         config.secretKey = uri.userInfo.orEmpty()
         config.publicKey = queryParam["publickey"].orEmpty()
         config.security = AppConfig.TLS

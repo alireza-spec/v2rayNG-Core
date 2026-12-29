@@ -25,7 +25,8 @@ class UrlSchemeViewModel(application: Application) : BaseViewModel(application) 
             val text = when (source.action) {
                 Intent.ACTION_SEND -> source.getStringExtra(Intent.EXTRA_TEXT).takeIf { source.type == "text/plain" }
                 Intent.ACTION_VIEW -> when {
-                    uri?.scheme == "silcong" && uri.host == "s" -> uri.toString()
+                    uri?.scheme == "silcong" &&
+                        (uri.host == "s" || uri.host == "c") -> uri.toString()
                     uri?.host == "install-config" || uri?.host == "install-sub" ->
                         uri.getQueryParameter("url")
                     else -> {
@@ -55,6 +56,10 @@ class UrlSchemeViewModel(application: Application) : BaseViewModel(application) 
                 } else decoded
                 if (com.v2ray.ang.ui.mobile.SilcoSubLink.isSubLink(config)) {
                     AngConfigManager.importSilcoSubLink(config) > 0
+                } else if (com.v2ray.ang.ui.mobile.SilcoChainLink.isChainLink(config)) {
+                    AngConfigManager.importChainLink(
+                        config, AppConfig.DEFAULT_SUBSCRIPTION_ID
+                    ) > 0
                 } else {
                     val (profiles, subscriptions) =
                         AngConfigManager.importBatchConfig(config, "", false)

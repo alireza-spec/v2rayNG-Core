@@ -36,6 +36,12 @@ object SettingsChangeManager {
         AppConfig.PREF_AUTO_SWITCH_MAX,
         AppConfig.PREF_CONFIG_HEALTH_ENABLED,
         AppConfig.PREF_REAL_SPEED_TEST_ENABLED,
+        AppConfig.PREF_KILL_SWITCH_ENABLED,
+        AppConfig.PREF_KEEP_ALIVE_ENABLED,
+        AppConfig.PREF_AUTO_RETRY_CONNECT,
+        AppConfig.PREF_PREFER_STABLE_CONFIGS,
+        AppConfig.PREF_DISCONNECT_MEMORY_ENABLED,
+        AppConfig.PREF_PRE_CONNECT_ENABLED,
         AppConfig.PREF_CHECK_UPDATE_PRE_RELEASE,
         AppConfig.PREF_UPDATE_SUBSCRIPTION,
     )

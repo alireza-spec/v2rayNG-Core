@@ -49,6 +49,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
 import com.v2ray.ang.core.SilcoCdnFronting
+import com.v2ray.ang.core.SilcoIpScanner
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.CancellationException
@@ -104,6 +105,13 @@ fun SilcoCdnSection(
     var ipHits by remember { mutableStateOf(SilcoCdnFronting.ipResults()) }
     var ipScanJob by remember { mutableStateOf<Job?>(null) }
     var ipProgress by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
+
+    var scanKind by remember { mutableStateOf(SilcoIpScanner.Kind.WIREGUARD) }
+    var scanPort by remember { mutableStateOf("443") }
+    var scanTargets by remember { mutableStateOf("") }
+    var scanHits by remember { mutableStateOf<List<SilcoIpScanner.Hit>>(emptyList()) }
+    var scanJob by remember { mutableStateOf<Job?>(null) }
+    var scanProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
     LaunchedEffect(transport) {
         eligible = withContext(Dispatchers.IO) { SilcoCdnFronting.eligibleCount() }
@@ -810,6 +818,159 @@ fun SilcoCdnSection(
                     enabled = userIps.isNotEmpty(),
                     modifier = Modifier.weight(1f)
                 ) { Text(stringResource(R.string.silco_cdn_clear_saved_ips)) }
+            }
+        }
+
+        // ── IP scanner: WireGuard / MASQUE / custom port ─────────────
+        CdnCard(
+            title = stringResource(R.string.silco_scan_title),
+            iconRes = R.drawable.ic_scan_24dp
+        ) {
+            Text(
+                stringResource(R.string.silco_scan_desc),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            CdnPickerRow(
+                label = stringResource(R.string.silco_scan_kind),
+                value = scanKind,
+                options = SilcoIpScanner.Kind.entries,
+                optionLabel = {
+                    stringResource(
+                        when (it) {
+                            SilcoIpScanner.Kind.WIREGUARD -> R.string.silco_scan_wg
+                            SilcoIpScanner.Kind.MASQUE -> R.string.silco_scan_masque
+                            SilcoIpScanner.Kind.CUSTOM_PORT -> R.string.silco_scan_custom
+                        }
+                    )
+                },
+                onPick = { scanKind = it; scanHits = emptyList() }
+            )
+            if (scanKind == SilcoIpScanner.Kind.CUSTOM_PORT) {
+                OutlinedTextField(
+                    value = scanPort,
+                    onValueChange = { scanPort = it.filter { c -> c.isDigit() }.take(5) },
+                    label = { Text(stringResource(R.string.silco_scan_port)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            OutlinedTextField(
+                value = scanTargets,
+                onValueChange = { scanTargets = it },
+                label = { Text(stringResource(R.string.silco_scan_targets)) },
+                supportingText = { Text(stringResource(R.string.silco_scan_targets_hint)) },
+                minLines = 1,
+                maxLines = 3,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Uri,
+                    autoCorrectEnabled = false,
+                    capitalization = KeyboardCapitalization.None
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (scanKind != SilcoIpScanner.Kind.CUSTOM_PORT &&
+                SilcoIpScanner.selectedGuidFor(scanKind) == null
+            ) {
+                Text(
+                    stringResource(
+                        if (scanKind == SilcoIpScanner.Kind.WIREGUARD)
+                            R.string.silco_scan_need_wg
+                        else R.string.silco_scan_masque_tls_note
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
+            if (scanJob == null) {
+                Button(
+                    onClick = {
+                        val port = scanPort.toIntOrNull() ?: 443
+                        scanHits = emptyList()
+                        scanJob = scope.launch {
+                            try {
+                                val hits = SilcoIpScanner.scan(
+                                    context, scanKind, port, scanTargets
+                                ) { done, total, ranked ->
+                                    scanProgress = done to total
+                                    scanHits = ranked
+                                }
+                                scanHits = hits
+                                if (hits.isEmpty()) {
+                                    onStatus(context.getString(R.string.silco_scan_none))
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } finally {
+                                scanJob = null
+                                scanProgress = null
+                            }
+                        }
+                    },
+                    enabled = scanKind != SilcoIpScanner.Kind.WIREGUARD ||
+                        SilcoIpScanner.selectedGuidFor(scanKind) != null,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(stringResource(R.string.silco_scan_run)) }
+            } else {
+                ScanProgressRow(
+                    text = scanProgress?.let { (done, total) ->
+                        stringResource(R.string.silco_cdn_scanning, done, total)
+                    } ?: "",
+                    onStop = { scanJob?.cancel() }
+                )
+            }
+            if (scanHits.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.silco_scan_tap_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                ) {
+                    scanHits.take(15).forEach { hit ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clickable {
+                                    if (SilcoIpScanner.applyToSelected(scanKind, hit.ip)) {
+                                        onStatus(
+                                            context.getString(
+                                                R.string.silco_scan_applied, hit.ip
+                                            )
+                                        )
+                                    } else {
+                                        Utils.setClipboard(context, hit.ip)
+                                        onStatus(
+                                            context.getString(R.string.silco_tool_copied)
+                                        )
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(hit.ip, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    stringResource(
+                                        if (hit.verified) R.string.silco_scan_verified
+                                        else R.string.silco_scan_tls_only
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                stringResource(R.string.silco_cdn_host_ms, hit.ms),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
+                }
             }
         }
 

@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.mobile.server
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager.LayoutParams
 import androidx.activity.viewModels
@@ -58,7 +59,10 @@ import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.enums.NetworkType
 import com.v2ray.ang.core.SilcoChain
 import com.v2ray.ang.dto.entities.ProfileEntry
+import com.v2ray.ang.extension.toastError
+import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.util.Utils
 import com.v2ray.ang.ui.mobile.base.BaseComponentActivity
 import com.v2ray.ang.ui.mobile.compose.AppTopBar
 import com.v2ray.ang.ui.mobile.compose.DeleteConfirmDialog
@@ -659,6 +663,7 @@ abstract class BaseServerActivity : BaseComponentActivity() {
     protected fun ServerEditorScaffold(
         title: String,
         onSaveClick: () -> Unit,
+        shareState: ServerUiState? = null,
         content: @Composable ColumnScope.() -> Unit
     ) {
         var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
@@ -676,6 +681,22 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                         }
                     },
                     actions = {
+                        if (shareState != null) {
+                            val hasChain = shareState.chainAfterGuid.isNotBlank() ||
+                                shareState.chainAfterRemarks.isNotBlank()
+                            IconButton(
+                                onClick = { shareConfig(shareState) },
+                                modifier = focus.target()
+                            ) {
+                                Icon(
+                                    painterResource(R.drawable.ic_share_24dp),
+                                    stringResource(
+                                        if (hasChain) R.string.silco_share_with_chain
+                                        else R.string.title_configuration_share
+                                    )
+                                )
+                            }
+                        }
                         if (editGuid.isNotEmpty() && !isRunning) {
                             IconButton(onClick = { showDeleteDialog = true }, modifier = focus.target()) {
                                 Icon(
@@ -720,6 +741,35 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                 onDismiss = { showDeleteDialog = false }
             )
         }
+    }
+
+    /**
+     * Shares this config together with its chain as one
+     * silcong://c/ link (current unsaved edits included; Alone
+     * shares just the config). The link is also copied, so it can
+     * be pasted even if the share sheet is dismissed. Importing it
+     * in SilcoNG recreates both configs with the chain wired.
+     */
+    private fun shareConfig(state: ServerUiState) {
+        val link = AngConfigManager.shareChainLink(
+            state.toProfileItem(initialConfig), editGuid
+        )
+        if (link.isBlank()) {
+            toastError(R.string.toast_failure)
+            return
+        }
+        Utils.setClipboard(this, link)
+        val hasChain = state.chainAfterGuid.isNotBlank() ||
+            state.chainAfterRemarks.isNotBlank()
+        val title = getString(
+            if (hasChain) R.string.silco_share_with_chain
+            else R.string.title_configuration_share
+        )
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, link)
+        }
+        startActivity(Intent.createChooser(intent, title))
     }
 
     private fun deleteServer(guid: String) {

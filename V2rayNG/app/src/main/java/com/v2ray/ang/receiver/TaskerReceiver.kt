@@ -33,7 +33,7 @@ class TaskerReceiver : BroadcastReceiver() {
                     LauncherManager.startService(context, guid)
                 }
             } else {
-                LauncherManager.stopService(context)
+                LauncherManager.stopService(context, manual = true)
             }
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Error processing Tasker broadcast", e)

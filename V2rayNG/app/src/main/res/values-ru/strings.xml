@@ -1326,6 +1326,7 @@
     <string name="silco_subscription_no_link">У этой подписки нет ссылки</string>
     <string name="silco_subscription_cannot_copy">Эту подписку нельзя скопировать</string>
     <string name="silco_chain">Цепочка (Chain)</string>
+    <string name="silco_share_with_chain">Поделиться конфигом с цепочкой</string>
     <string name="silco_chain_alone">Один (Alone)</string>
     <string name="silco_chain_summary">Эта конфигурация подключается после выбранной; выходной IP — эта конфигурация. Один означает напрямую.</string>
     <string name="silco_spoof_sni">Фальшивый SNI (спуфинг SNI)</string>
@@ -1403,4 +1404,39 @@
     <string name="silco_copy_all_subscription_links">Копировать все ссылки подписок</string>
     <string name="silco_update_selected">Обновить выбранные</string>
     <string name="silco_copy_selected_links">Копировать выбранные ссылки</string>
+    <string name="silco_pref_kill_switch">Kill switch</string>
+    <string name="silco_pref_kill_switch_summary">Блокировать интернет при внезапном обрыве VPN, пока вы не подключитесь снова или не отключитесь.</string>
+    <string name="silco_pref_allow_plain_vless">Разрешить VLESS без TLS</string>
+    <string name="silco_pref_allow_plain_vless_summary">Конфиги VLESS без TLS смогут подключаться. Выключите, чтобы отклонять их.</string>
+    <string name="silco_pref_keep_alive">Поддерживать соединение</string>
+    <string name="silco_pref_keep_alive_summary">Периодически отправлять малый сигнал, чтобы туннель не засыпал и не рвался.</string>
+    <string name="silco_pref_fast_dns">Быстрый DNS</string>
+    <string name="silco_pref_fast_dns_summary">Быстрые DNS-серверы с резервом. Если DNS заблокирован, некоторые сайты могут не открываться.</string>
+    <string name="silco_pref_auto_retry">Автоповтор подключения</string>
+    <string name="silco_pref_auto_retry_summary">При неудаче повторить тот же конфиг, затем попробовать следующий.</string>
+    <string name="silco_pref_prefer_stable">Предпочитать стабильные конфиги</string>
+    <string name="silco_pref_prefer_stable_summary">Предпочитать конфиги с наименьшим числом прошлых обрывов.</string>
+    <string name="silco_pref_disconnect_memory">Память обрывов</string>
+    <string name="silco_pref_disconnect_memory_summary">Запоминать конфиги, рвавшиеся в этой сети, и избегать их первыми.</string>
+    <string name="silco_pref_pre_connect">Предподключение</string>
+    <string name="silco_pref_pre_connect_summary">Готовить лучший конфиг, Psiphon и WARP в фоне для мгновенного подключения.</string>
+    <string name="silco_plain_vless_refused">VLESS без TLS выключен в настройках</string>
+    <!-- IP scanner: WireGuard / MASQUE / custom port -->
+    <string name="silco_scan_title">Сканер IP</string>
+    <string name="silco_scan_desc">Найдите рабочие IP для WireGuard, MASQUE или своего порта. Каждый результат ответил на реальную проверку в этом сканировании.</string>
+    <string name="silco_scan_kind">Тип сканирования</string>
+    <string name="silco_scan_wg">WireGuard</string>
+    <string name="silco_scan_masque">MASQUE</string>
+    <string name="silco_scan_custom">Свой порт</string>
+    <string name="silco_scan_port">Порт</string>
+    <string name="silco_scan_targets">Ваши IP / диапазоны (необязательно)</string>
+    <string name="silco_scan_targets_hint">Пусто = встроенные диапазоны. Пример: 162.159.192.0/24</string>
+    <string name="silco_scan_need_wg">Сначала выберите конфиг WireGuard; сканирование проверяет IP его ключами.</string>
+    <string name="silco_scan_masque_tls_note">Конфиг MASQUE не выбран: только проверка TLS-рукопожатия. Выберите один для полной проверки.</string>
+    <string name="silco_scan_run">Сканировать IP</string>
+    <string name="silco_scan_none">Ни один IP не ответил; попробуйте ещё раз.</string>
+    <string name="silco_scan_tap_hint">Нажмите результат, чтобы применить к выбранному конфигу или скопировать.</string>
+    <string name="silco_scan_applied">Применено к выбранному конфигу: %1$s</string>
+    <string name="silco_scan_verified">Проверено в этом сканировании</string>
+    <string name="silco_scan_tls_only">TLS-рукопожатие ответило</string>
 </resources>

@@ -94,6 +94,16 @@ object NotificationManager {
      */
     fun showNotification(currentConfig: ProfileItem?): Unit = synchronized(lock) {
         val service = getService() ?: return@synchronized
+        // Exactly one current-mode notification: a non-Psiphon
+        // profile (normal config/WARP) cancels any stale Psiphon
+        // foreground notification immediately.
+        if (currentConfig?.remarks != "SilcoNG Psiphon") {
+            runCatching {
+                (service.getSystemService(Context.NOTIFICATION_SERVICE)
+                    as? NotificationManager)
+                    ?.cancel(AppConfig.PSIPHON_NOTIFICATION_ID)
+            }
+        }
 
         // Reset last query time to avoid querying stats too soon after showing the notification
         lastQueryTime = System.currentTimeMillis()
@@ -106,6 +116,7 @@ object NotificationManager {
         val stopV2RayIntent = Intent(AppConfig.BROADCAST_ACTION_SERVICE)
         stopV2RayIntent.`package` = AppConfig.ANG_PACKAGE
         stopV2RayIntent.putExtra("key", AppConfig.MSG_STATE_STOP)
+        stopV2RayIntent.putExtra("content", "manual")
         val stopV2RayPendingIntent = PendingIntent.getBroadcast(service, NOTIFICATION_PENDING_INTENT_STOP_V2RAY, stopV2RayIntent, flags)
 
         val restartV2RayIntent = Intent(AppConfig.BROADCAST_ACTION_SERVICE)

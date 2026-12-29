@@ -252,8 +252,18 @@ private fun expirySummaryText(subscription: SubscriptionItem): String {
 
 private const val PREF_SUB_PANEL_LANG = "pref_sub_panel_lang"
 
-/** Panel language: default English, independent of the app language. */
-internal fun panelIsFa(saved: String?): Boolean = saved == "fa"
+/** Panel language follows the APP language by default (explicit
+ *  app language first, Auto = system). A saved panel choice wins. */
+internal fun panelIsFa(saved: String?): Boolean =
+    saved?.let { it == "fa" } ?: run {
+        val appLang = com.v2ray.ang.handler.MmkvManager
+            .decodeSettingsString(com.v2ray.ang.AppConfig.PREF_LANGUAGE)
+        when {
+            appLang.isNullOrBlank() || appLang == "auto" ->
+                Locale.getDefault().language == "fa"
+            else -> appLang == "fa"
+        }
+    }
 
 /** Persian digits for FA panel numbers; Latin digits stay in EN. */
 internal fun localizePanelDigits(text: String, fa: Boolean): String {
@@ -307,8 +317,8 @@ private fun SubscriptionInfoDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    // Design B (ring gauge), bilingual panel: default English, selector at
-    // the top, choice persisted. Independent of the app language.
+    // Design B (ring gauge), bilingual panel: follows app language
+    // by default, selector at the top, choice persisted.
     var fa by remember {
         mutableStateOf(panelIsFa(MmkvManager.decodeSettingsString(PREF_SUB_PANEL_LANG)))
     }

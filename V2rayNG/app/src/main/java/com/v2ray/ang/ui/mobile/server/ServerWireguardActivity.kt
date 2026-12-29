@@ -27,7 +27,8 @@ class ServerWireguardActivity : BaseServerActivity() {
 
         ServerEditorScaffold(
             title = serverConfigType.toString(),
-            onSaveClick = { saveServer(uiState) }
+            onSaveClick = { saveServer(uiState) },
+            shareState = uiState
         ) {
             CommonBasicFields(uiState)
             WireguardProtocolFields(uiState)

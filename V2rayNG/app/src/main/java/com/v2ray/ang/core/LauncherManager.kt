@@ -52,9 +52,15 @@ object LauncherManager {
         }
     }
 
-    fun stopService(context: Context) {
-        //context.toast(R.string.toast_services_stop)
-        MessageHelper.sendMsg2Service(context, AppConfig.MSG_STATE_STOP, "")
+    /** [manual] = the user asked to disconnect (FAB/widget/QS/
+     *  shortcut/notification): always releases everything, kill
+     *  switch included. Internal stops (lane switch, candidate
+     *  proof, failure cleanup) pass false. */
+    fun stopService(context: Context, manual: Boolean = false) {
+        MessageHelper.sendMsg2Service(
+            context, AppConfig.MSG_STATE_STOP,
+            if (manual) "manual" else "internal"
+        )
     }
 
     /** Restarts the active daemon without starting a stopped service. */

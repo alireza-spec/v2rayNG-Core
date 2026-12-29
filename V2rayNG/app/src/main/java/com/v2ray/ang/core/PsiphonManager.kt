@@ -190,35 +190,52 @@ object PsiphonManager {
         }
     }
 
+    /** Cancels the Psiphon foreground notification right now, from
+     *  any process: same package, same notification id. */
+    fun cancelNotification(context: Context?) {
+        val ctx = context?.applicationContext ?: appContext ?: return
+        runCatching {
+            (ctx.getSystemService(Context.NOTIFICATION_SERVICE)
+                as? android.app.NotificationManager)
+                ?.cancel(AppConfig.PSIPHON_NOTIFICATION_ID)
+        }
+    }
+
     fun stop() {
-        // Kill the foreground notification synchronously first:
-        // the executor queue can lag behind a WARP connect, and
-        // the stale "SilcoNG / Psiphon" notification must never
-        // show while another lane is connecting.
+        // Synchronous first: generation bump, notification cancel,
+        // unbind and stopService must land before any other lane
+        // (config/WARP/Smart) shows its own notification. The old
+        // executor-queued stop left a stale "SilcoNG / Psiphon"
+        // notification beside a normal Germany TLS connection
+        // (phone screenshot 2026-12-29), because a bound service
+        // ignores stopService until unbound.
+        generation++
+        val gen = generation
+        cancelNotification(appContext)
+        val messenger = serviceMessenger
+        serviceMessenger = null
+        pendingStart = null
+        if (bound) {
+            runCatching { appContext?.unbindService(connection) }
+            bound = false
+        }
         appContext?.let { ctx ->
             runCatching { ctx.stopService(Intent(ctx, PsiphonService::class.java)) }
         }
+        startedRegion = null; currentAttempt = null
+        currentAttemptIndex = 0; currentAttemptTotal = 0
+        _state.value = State.Idle
         executor.execute {
-            generation++
-            if (serviceMessenger != null) {
+            if (messenger != null) {
                 expectedExits++
                 val m = Message.obtain(null, PsiphonService.MSG_STOP)
-                m.data = Bundle().apply { putInt(PsiphonService.KEY_GENERATION, generation) }
-                runCatching { serviceMessenger?.send(m) }
+                m.data = Bundle().apply { putInt(PsiphonService.KEY_GENERATION, gen) }
+                runCatching { messenger.send(m) }
             }
-            serviceMessenger = null
-            if (bound) { runCatching { appContext?.unbindService(connection) }; bound = false }
-            // Always stop the service itself: if the messenger was
-            // already lost, MSG_STOP never arrives and its foreground
-            // notification ("SilcoNG / Psiphon") would outlive the
-            // Psiphon lane and show during WARP connecting
-            // (phone screenshot 2026-12-26).
             appContext?.let { ctx ->
                 runCatching { ctx.stopService(Intent(ctx, PsiphonService::class.java)) }
             }
-            startedRegion = null; currentAttempt = null
-            currentAttemptIndex = 0; currentAttemptTotal = 0
-            _state.value = State.Idle
+            cancelNotification(appContext)
         }
     }
 

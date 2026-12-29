@@ -1320,6 +1320,7 @@
     <string name="silco_subscription_no_link">Đăng ký này không có liên kết</string>
     <string name="silco_subscription_cannot_copy">Không thể sao chép đăng ký này</string>
     <string name="silco_chain">Chuỗi (Chain)</string>
+    <string name="silco_share_with_chain">Chia sẻ config kèm chuỗi</string>
     <string name="silco_chain_alone">Một mình (Alone)</string>
     <string name="silco_chain_summary">Cấu hình này kết nối sau cấu hình đã chọn; IP đầu ra là cấu hình này. Một mình là trực tiếp.</string>
     <string name="silco_spoof_sni">SNI giả (giả mạo SNI)</string>
@@ -1397,4 +1398,39 @@
     <string name="silco_copy_all_subscription_links">Sao chép mọi liên kết đăng ký</string>
     <string name="silco_update_selected">Cập nhật mục đã chọn</string>
     <string name="silco_copy_selected_links">Sao chép liên kết đã chọn</string>
+    <string name="silco_pref_kill_switch">Công tắc ngắt</string>
+    <string name="silco_pref_kill_switch_summary">Chặn internet nếu VPN rớt bất ngờ, cho đến khi kết nối lại hoặc tự ngắt.</string>
+    <string name="silco_pref_allow_plain_vless">Cho phép VLESS không TLS</string>
+    <string name="silco_pref_allow_plain_vless_summary">Cấu hình VLESS không TLS được kết nối. Tắt để từ chối.</string>
+    <string name="silco_pref_keep_alive">Giữ kết nối ấm</string>
+    <string name="silco_pref_keep_alive_summary">Gửi tín hiệu nhỏ định kỳ để đường hầm không ngủ hay rớt.</string>
+    <string name="silco_pref_fast_dns">DNS nhanh</string>
+    <string name="silco_pref_fast_dns_summary">Dùng DNS nhanh có dự phòng. Một số trang có thể lỗi nếu DNS bị chặn.</string>
+    <string name="silco_pref_auto_retry">Tự thử kết nối lại</string>
+    <string name="silco_pref_auto_retry_summary">Nếu kết nối thất bại, thử lại cấu hình đó rồi sang cấu hình tiếp theo.</string>
+    <string name="silco_pref_prefer_stable">Ưu tiên cấu hình ổn định</string>
+    <string name="silco_pref_prefer_stable_summary">Ưu tiên cấu hình ít rớt nhất trước đây.</string>
+    <string name="silco_pref_disconnect_memory">Bộ nhớ ngắt kết nối</string>
+    <string name="silco_pref_disconnect_memory_summary">Nhớ cấu hình đã rớt trên mạng này và tránh chúng trước.</string>
+    <string name="silco_pref_pre_connect">Kết nối trước</string>
+    <string name="silco_pref_pre_connect_summary">Chuẩn bị cấu hình tốt nhất, Psiphon và WARP trong nền để kết nối ngay.</string>
+    <string name="silco_plain_vless_refused">VLESS không TLS đã tắt trong Cài đặt</string>
+    <!-- IP scanner: WireGuard / MASQUE / custom port -->
+    <string name="silco_scan_title">Quét IP</string>
+    <string name="silco_scan_desc">Tìm IP hoạt động cho WireGuard, MASQUE hoặc cổng tùy chỉnh. Mỗi kết quả đều trả lời một lần kiểm tra thật trong lần quét này.</string>
+    <string name="silco_scan_kind">Loại quét</string>
+    <string name="silco_scan_wg">WireGuard</string>
+    <string name="silco_scan_masque">MASQUE</string>
+    <string name="silco_scan_custom">Cổng tùy chỉnh</string>
+    <string name="silco_scan_port">Cổng</string>
+    <string name="silco_scan_targets">IP / dải của bạn (tùy chọn)</string>
+    <string name="silco_scan_targets_hint">Trống = dải có sẵn. Ví dụ: 162.159.192.0/24</string>
+    <string name="silco_scan_need_wg">Chọn cấu hình WireGuard trước; quét kiểm tra IP bằng khóa của nó.</string>
+    <string name="silco_scan_masque_tls_note">Chưa chọn cấu hình MASQUE: chỉ kiểm tra bắt tay TLS. Chọn một cấu hình để kiểm tra đầy đủ.</string>
+    <string name="silco_scan_run">Quét IP</string>
+    <string name="silco_scan_none">Không IP nào trả lời; thử lại.</string>
+    <string name="silco_scan_tap_hint">Chạm vào kết quả để dùng cho cấu hình đã chọn hoặc sao chép.</string>
+    <string name="silco_scan_applied">Đã áp dụng cho cấu hình đã chọn: %1$s</string>
+    <string name="silco_scan_verified">Đã kiểm tra trong lần quét này</string>
+    <string name="silco_scan_tls_only">Bắt tay TLS đã trả lời</string>
 </resources>

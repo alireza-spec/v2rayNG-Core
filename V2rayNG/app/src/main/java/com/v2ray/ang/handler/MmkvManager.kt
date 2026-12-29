@@ -661,6 +661,76 @@ object MmkvManager {
         // Explicit delete drops its pin; a subscription refresh
         // (removeServerViaSubid) keeps pins for re-attachment.
         PinnedManager.remove(listOf(guid))
+        clearChainReferences(mapOf(guid to config))
+    }
+
+    /**
+     * A deleted chain target must not leave a dangling chain: every
+     * remaining profile that dialed through a removed config becomes
+     * Alone (chain reference cleared), unless an identical twin of
+     * the removed config still exists (Emergency dedupe), in which
+     * case only the GUID is dropped and the remarks fallback
+     * reattaches to the twin. Remarks-only references clear when no
+     * remaining config carries that name.
+     */
+    private fun clearChainReferences(removed: Map<String, ProfileItem?>) {
+        if (removed.isEmpty()) return
+        val removedGuids = removed.keys
+        val removedRemarks = removed.values.mapNotNull {
+            it?.remarks?.takeIf { name -> name.isNotBlank() }
+        }.toSet()
+        fun identity(profile: ProfileItem): ProfileItem =
+            profile.duplicateIdentity()
+                .copy(chainAfterGuid = null, chainAfterRemarks = null)
+        val removedIdentities = removed.values.filterNotNull()
+            .map { identity(it) }.toSet()
+        val allGuids = decodeAllServerList()
+        allGuids.forEach { guid ->
+            if (guid in removedGuids) return@forEach
+            val raw = profileFullStorage.decodeString(guid) ?: return@forEach
+            // Cheap pre-filter: decode only profiles mentioning a
+            // removed GUID or name.
+            if (removedGuids.none { raw.contains(it) } &&
+                removedRemarks.none { raw.contains(it) }
+            ) return@forEach
+            val profile = JsonUtil.fromJsonSafe(raw, ProfileItem::class.java)
+                ?: return@forEach
+            val guidRef = profile.chainAfterGuid?.takeIf { it.isNotBlank() }
+            val remarksRef = profile.chainAfterRemarks?.takeIf { it.isNotBlank() }
+            val twinRemains = remarksRef != null &&
+                allGuids.any { other ->
+                    other != guid && other !in removedGuids &&
+                        profileFullStorage.decodeString(other)
+                            ?.contains(remarksRef) == true &&
+                        decodeServerConfig(other)?.let {
+                            it.remarks == remarksRef &&
+                                identity(it) in removedIdentities
+                        } == true
+                }
+            val namesakeRemains = remarksRef != null &&
+                allGuids.any { other ->
+                    other != guid && other !in removedGuids &&
+                        profileFullStorage.decodeString(other)
+                            ?.contains(remarksRef) == true &&
+                        decodeServerConfig(other)?.remarks == remarksRef
+                }
+            when {
+                guidRef != null && guidRef in removedGuids -> {
+                    if (twinRemains) {
+                        profile.chainAfterGuid = null
+                    } else {
+                        profile.chainAfterGuid = null
+                        profile.chainAfterRemarks = null
+                    }
+                    profileFullStorage.encode(guid, JsonUtil.toJson(profile))
+                }
+                guidRef == null && remarksRef != null &&
+                    remarksRef in removedRemarks && !namesakeRemains -> {
+                    profile.chainAfterRemarks = null
+                    profileFullStorage.encode(guid, JsonUtil.toJson(profile))
+                }
+            }
+        }
     }
 
     /**
@@ -694,6 +764,7 @@ object MmkvManager {
     fun removeServers(guidsIn: List<String>, subscriptionId: String) {
         val guids = guidsIn.filter { !isSystemProfile(it) }
         if (guids.isEmpty()) return
+        val removedProfiles = guids.associateWith { decodeServerConfig(it) }
         val subId = getSubscriptionId(subscriptionId)
         val serverList = decodeServerList(subId)
         if (serverList.removeAll(guids)) {
@@ -710,6 +781,7 @@ object MmkvManager {
             serverRawStorage.remove(guid)
         }
         PinnedManager.remove(guids)
+        clearChainReferences(removedProfiles)
     }
 
     /**
@@ -963,12 +1035,19 @@ object MmkvManager {
      * @param subid The subscription ID.
      */
     fun removeSubscription(subid: String) {
+        // Explicit subscription delete: configs chained through its
+        // profiles become Alone (system profiles survive the removal
+        // and are excluded).
+        val removedProfiles = decodeServerList(getSubscriptionId(subid))
+            .filter { !isSystemProfile(it) }
+            .associateWith { decodeServerConfig(it) }
         subStorage.remove(subid)
         val subsList = decodeSubsList()
         subsList.remove(subid)
         encodeSubsList(subsList)
 
         removeServerViaSubid(subid)
+        clearChainReferences(removedProfiles)
     }
 
     /**

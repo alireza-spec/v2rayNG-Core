@@ -140,6 +140,9 @@ open class MainActivity : HelperBaseComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Pre-connect (default on): background preparation only,
+        // never connects by itself.
+        SilcoConnect.maybePreConnect(this)
         // Connected config is where the user lands on return:
         // jump straight to its tab and row, no hunting for it.
         if (mainViewModel.uiState.value.isRunning) {
@@ -192,7 +195,7 @@ open class MainActivity : HelperBaseComponentActivity() {
             MainAction.RestartService -> LauncherManager.restartServiceOrStart(this, ::requestServiceStart)
             MainAction.LocateSelectedServer -> mainViewModel.triggerLocateSelectedServer()
             MainAction.Exit -> {
-                LauncherManager.stopService(this)
+                LauncherManager.stopService(this, manual = true)
                 finishAndRemoveTask()
             }
 
@@ -245,15 +248,19 @@ open class MainActivity : HelperBaseComponentActivity() {
                 SilcoConnect.Lane.SMART -> SilcoConnect.disconnectSmart(this)
                 SilcoConnect.Lane.NONE -> {
                     // One-tap/Reconnect cancel: stop core, clear claim.
-                    LauncherManager.stopService(this)
+                    LauncherManager.stopService(this, manual = true)
                     SilcoConnect.clear()
                 }
             }
         } else if (mainViewModel.uiState.value.isRunning) {
             // Manual disconnect: auto-switch monitor must not revive it.
             SilcoConnect.stopAutoSwitchMonitor()
-            LauncherManager.stopService(this)
+            SilcoConnect.clear()
+            LauncherManager.stopService(this, manual = true)
         } else {
+            // Normal config connect: no stale Psiphon engine or
+            // notification beside the config's own notification.
+            SilcoConnect.onNormalConfigConnect(this)
             requestServiceStart()
         }
     }
@@ -440,6 +447,20 @@ open class MainActivity : HelperBaseComponentActivity() {
         // VPN start while Psiphon/WARP claimed connected. MMKV is truth.
         if (MmkvManager.getSelectServer().isNullOrEmpty()) {
             toast(R.string.title_file_chooser)
+            return
+        }
+        // Plain VLESS toggle OFF: refuse manual connect too, but
+        // never block Psiphon/WARP lane profiles (they start the
+        // core through this same path with their own remarks).
+        val selectedProfile = MmkvManager.getSelectServer()
+            ?.let { MmkvManager.decodeServerConfig(it) }
+        if (selectedProfile != null &&
+            selectedProfile.remarks != SilcoConnect.PSIPHON_REMARKS &&
+            selectedProfile.remarks != SilcoConnect.WARP_REMARKS &&
+            !SilcoConnect.allowPlainVless() &&
+            !SilcoConnect.isConnectableProfile(selectedProfile)
+        ) {
+            toast(R.string.silco_plain_vless_refused)
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN

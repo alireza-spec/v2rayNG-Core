@@ -172,11 +172,10 @@ class RealPingWorkerService(
         ) {
             val url = config.server.orEmpty()
             val port = config.serverPort.orEmpty().toInt()
-            // TCP pre-check is advisory only: a filtered/throttled
-            // link can drop the bare TCP probe while the real
-            // tunnel (TLS/WS/Reality) still works, which marked
-            // healthy configs -1. Always run the real measure.
-            SpeedtestManager.socketConnectTime(url, port, TCP_CONNECT_TIMEOUT_MS, openSockets)
+            val tcpTime = SpeedtestManager.socketConnectTime(url, port, TCP_CONNECT_TIMEOUT_MS, openSockets)
+            if (tcpTime <= -1L) {
+                return retFailure
+            }
         }
 
         val configResult = CoreConfigManager.getV2rayConfig4Speedtest(context, guid)
@@ -206,13 +205,16 @@ class RealPingWorkerService(
         return if (config.configType == EConfigType.WIREGUARD) {
             // WireGuard handshakes are UDP and easily dropped on
             // filtered links: a healthy config that connects must
-            // also ping. Retry up to three times, chained ones
-            // serialized, and report the real measured delay even
-            // when it is several seconds.
+            // also ping, even near/above 5000ms. Direct WireGuard
+            // stays light (2 tries total: Octohide direct list was
+            // heavy/slow on the phone); chained WireGuard gets 5
+            // tries, serialized, so a healthy chain shows its real
+            // ping instead of -1.
+            val maxTries = if (chainedWireGuard) 5 else 2
             val attempts: suspend () -> Long = {
                 var result = measure()
                 var tries = 1
-                while (result <= 0 && tries < 5) {
+                while (result <= 0 && tries < maxTries) {
                     result = measure()
                     tries++
                 }
@@ -224,11 +226,7 @@ class RealPingWorkerService(
                 attempts()
             }
         } else {
-            // One retry for every protocol: a single dropped
-            // handshake on a filtered link must not mark a
-            // healthy config dead.
-            val first = measure()
-            if (first > 0) first else measure()
+            measure()
         }
     }
 

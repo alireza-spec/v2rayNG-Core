@@ -1320,6 +1320,7 @@
     <string name="silco_subscription_no_link">此订阅没有链接</string>
     <string name="silco_subscription_cannot_copy">此订阅无法复制</string>
     <string name="silco_chain">链式 (Chain)</string>
+    <string name="silco_share_with_chain">分享带链式的配置</string>
     <string name="silco_chain_alone">单独 (Alone)</string>
     <string name="silco_chain_summary">此配置在所选配置之后连接；出口 IP 为此配置。单独表示直连。</string>
     <string name="silco_spoof_sni">伪造 SNI（SNI 欺骗）</string>
@@ -1397,4 +1398,39 @@
     <string name="silco_copy_all_subscription_links">复制全部订阅链接</string>
     <string name="silco_update_selected">更新所选</string>
     <string name="silco_copy_selected_links">复制所选链接</string>
+    <string name="silco_pref_kill_switch">Kill switch</string>
+    <string name="silco_pref_kill_switch_summary">VPN 意外断开时阻断网络，直到重新连接或手动断开。</string>
+    <string name="silco_pref_allow_plain_vless">允许无 TLS 的 VLESS</string>
+    <string name="silco_pref_allow_plain_vless_summary">允许无 TLS 的 VLESS 配置连接。关闭则拒绝。</string>
+    <string name="silco_pref_keep_alive">保持连接活跃</string>
+    <string name="silco_pref_keep_alive_summary">定期发送小探针，防止隧道休眠或断开。</string>
+    <string name="silco_pref_fast_dns">快速 DNS</string>
+    <string name="silco_pref_fast_dns_summary">使用带备用的快速 DNS。若 DNS 被封，部分网站可能打不开。</string>
+    <string name="silco_pref_auto_retry">自动重试连接</string>
+    <string name="silco_pref_auto_retry_summary">连接失败时重试同一配置，再试下一个。</string>
+    <string name="silco_pref_prefer_stable">优先稳定配置</string>
+    <string name="silco_pref_prefer_stable_summary">优先选择过去断开次数最少的配置。</string>
+    <string name="silco_pref_disconnect_memory">断开记忆</string>
+    <string name="silco_pref_disconnect_memory_summary">记住在此网络断开过的配置，优先避开。</string>
+    <string name="silco_pref_pre_connect">预连接</string>
+    <string name="silco_pref_pre_connect_summary">在后台准备最佳配置、Psiphon 与 WARP，实现即时连接。</string>
+    <string name="silco_plain_vless_refused">设置中已关闭无 TLS 的 VLESS</string>
+    <!-- IP scanner: WireGuard / MASQUE / custom port -->
+    <string name="silco_scan_title">IP 扫描</string>
+    <string name="silco_scan_desc">查找可用于 WireGuard、MASQUE 或自定义端口的 IP。每个结果都在本次扫描中真实响应。</string>
+    <string name="silco_scan_kind">扫描类型</string>
+    <string name="silco_scan_wg">WireGuard</string>
+    <string name="silco_scan_masque">MASQUE</string>
+    <string name="silco_scan_custom">自定义端口</string>
+    <string name="silco_scan_port">端口</string>
+    <string name="silco_scan_targets">您的 IP / 范围（可选）</string>
+    <string name="silco_scan_targets_hint">为空 = 内置范围。例如：162.159.192.0/24</string>
+    <string name="silco_scan_need_wg">请先选择一个 WireGuard 配置；扫描会用它的密钥验证 IP。</string>
+    <string name="silco_scan_masque_tls_note">未选择 MASQUE 配置：仅检查 TLS 握手。选择一个可完整验证。</string>
+    <string name="silco_scan_run">扫描 IP</string>
+    <string name="silco_scan_none">没有 IP 响应；请重试。</string>
+    <string name="silco_scan_tap_hint">点按结果可应用到所选配置，或复制它。</string>
+    <string name="silco_scan_applied">已应用到所选配置：%1$s</string>
+    <string name="silco_scan_verified">已在本次扫描中验证</string>
+    <string name="silco_scan_tls_only">TLS 握手已响应</string>
 </resources>

@@ -1330,6 +1330,7 @@
     <string name="silco_subscription_no_link">هذا الاشتراك ليس له رابط</string>
     <string name="silco_subscription_cannot_copy">لا يمكن نسخ هذا الاشتراك</string>
     <string name="silco_chain">السلسلة (Chain)</string>
+    <string name="silco_share_with_chain">مشاركة الإعداد مع السلسلة</string>
     <string name="silco_chain_alone">وحده (Alone)</string>
     <string name="silco_chain_summary">يتصل هذا التكوين بعد التكوين المختار؛ عنوان الخروج هو هذا التكوين. وحده يعني مباشر.</string>
     <string name="silco_spoof_sni">SNI مزيف (انتحال SNI)</string>
@@ -1407,4 +1408,39 @@
     <string name="silco_copy_all_subscription_links">نسخ كل روابط الاشتراك</string>
     <string name="silco_update_selected">تحديث المحدد</string>
     <string name="silco_copy_selected_links">نسخ روابط المحدد</string>
+    <string name="silco_pref_kill_switch">مفتاح الإيقاف</string>
+    <string name="silco_pref_kill_switch_summary">حظر الإنترنت إذا انقطع VPN فجأة حتى تعيد الاتصال أو تفصل بنفسك.</string>
+    <string name="silco_pref_allow_plain_vless">السماح بـ VLESS بدون TLS</string>
+    <string name="silco_pref_allow_plain_vless_summary">السماح لملفات VLESS بدون TLS بالاتصال. أوقفها لرفضها.</string>
+    <string name="silco_pref_keep_alive">إبقاء الاتصال نشطًا</string>
+    <string name="silco_pref_keep_alive_summary">إرسال نبضة صغيرة دورية حتى لا ينام النفق أو ينقطع.</string>
+    <string name="silco_pref_fast_dns">DNS سريع</string>
+    <string name="silco_pref_fast_dns_summary">استخدام خوادم DNS سريعة مع بديل. قد تتعطل بعض المواقع إذا كان DNS محظورًا.</string>
+    <string name="silco_pref_auto_retry">إعادة المحاولة تلقائيًا</string>
+    <string name="silco_pref_auto_retry_summary">إذا فشل الاتصال، أعد المحاولة بنفس الملف ثم جرّب التالي.</string>
+    <string name="silco_pref_prefer_stable">تفضيل الملفات المستقرة</string>
+    <string name="silco_pref_prefer_stable_summary">تفضيل الملفات الأقل انقطاعًا في الماضي.</string>
+    <string name="silco_pref_disconnect_memory">ذاكرة الانقطاع</string>
+    <string name="silco_pref_disconnect_memory_summary">تذكّر الملفات التي انقطعت على هذه الشبكة وتجنّبها أولًا.</string>
+    <string name="silco_pref_pre_connect">الاتصال المسبق</string>
+    <string name="silco_pref_pre_connect_summary">تجهيز أفضل ملف وPsiphon وWARP في الخلفية لاتصال فوري.</string>
+    <string name="silco_plain_vless_refused">VLESS بدون TLS متوقف في الإعدادات</string>
+    <!-- IP scanner: WireGuard / MASQUE / custom port -->
+    <string name="silco_scan_title">ماسح IP</string>
+    <string name="silco_scan_desc">ابحث عن عناوين IP تعمل لـ WireGuard أو MASQUE أو منفذ مخصص. كل نتيجة ردّت على فحص حقيقي في هذا المسح.</string>
+    <string name="silco_scan_kind">نوع المسح</string>
+    <string name="silco_scan_wg">WireGuard</string>
+    <string name="silco_scan_masque">MASQUE</string>
+    <string name="silco_scan_custom">منفذ مخصص</string>
+    <string name="silco_scan_port">المنفذ</string>
+    <string name="silco_scan_targets">عناوين IP / النطاقات الخاصة بك (اختياري)</string>
+    <string name="silco_scan_targets_hint">فارغ = النطاقات المدمجة. مثال: 162.159.192.0/24</string>
+    <string name="silco_scan_need_wg">اختر إعداد WireGuard أولاً؛ يتحقق المسح من العناوين بمفاتيحه.</string>
+    <string name="silco_scan_masque_tls_note">لم يتم اختيار إعداد MASQUE: فحص مصافحة TLS فقط. اختر واحداً للتحقق الكامل.</string>
+    <string name="silco_scan_run">مسح العناوين</string>
+    <string name="silco_scan_none">لم يرد أي عنوان؛ حاول مرة أخرى.</string>
+    <string name="silco_scan_tap_hint">اضغط على نتيجة لاستخدامها في الإعداد المحدد أو نسخها.</string>
+    <string name="silco_scan_applied">طُبّق على الإعداد المحدد: %1$s</string>
+    <string name="silco_scan_verified">تم التحقق في هذا المسح</string>
+    <string name="silco_scan_tls_only">ردّت مصافحة TLS</string>
 </resources>

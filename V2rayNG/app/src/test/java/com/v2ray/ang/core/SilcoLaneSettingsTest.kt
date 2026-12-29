@@ -99,16 +99,17 @@ class SilcoLaneSettingsTest {
         assertFalse(SilcoConnect.isConnectableProfile(vless("203.0.113.7"), allowPlain = false))
         assertTrue(SilcoConnect.isConnectableProfile(vless("8.8.8.8", security = "none"), allowPlain = true))
         // TLS/REALITY, VLESS encryption, domain and private IP stay.
-        assertTrue(SilcoConnect.isConnectableProfile(vless("203.0.113.7", security = "tls")))
-        assertTrue(SilcoConnect.isConnectableProfile(vless("203.0.113.7", security = "reality")))
-        assertTrue(SilcoConnect.isConnectableProfile(vless("203.0.113.7", method = "mlkem768x25519plus")))
-        assertTrue(SilcoConnect.isConnectableProfile(vless("example.com")))
-        assertTrue(SilcoConnect.isConnectableProfile(vless("192.168.1.5")))
-        assertTrue(SilcoConnect.isConnectableProfile(vless("10.0.0.2")))
+        assertTrue(SilcoConnect.isConnectableProfile(vless("203.0.113.7", security = "tls"), allowPlain = false))
+        assertTrue(SilcoConnect.isConnectableProfile(vless("203.0.113.7", security = "reality"), allowPlain = false))
+        assertTrue(SilcoConnect.isConnectableProfile(vless("203.0.113.7", method = "mlkem768x25519plus"), allowPlain = false))
+        assertTrue(SilcoConnect.isConnectableProfile(vless("example.com"), allowPlain = false))
+        assertTrue(SilcoConnect.isConnectableProfile(vless("192.168.1.5"), allowPlain = false))
+        assertTrue(SilcoConnect.isConnectableProfile(vless("10.0.0.2"), allowPlain = false))
         // Other protocols untouched.
         assertTrue(
             SilcoConnect.isConnectableProfile(
-                ProfileItem(configType = EConfigType.SHADOWSOCKS).apply { server = "203.0.113.7" }
+                ProfileItem(configType = EConfigType.SHADOWSOCKS).apply { server = "203.0.113.7" },
+                allowPlain = false
             )
         )
     }

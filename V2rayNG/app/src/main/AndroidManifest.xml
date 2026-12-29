@@ -373,10 +373,16 @@
                 android:resource="@xml/app_widget_provider" />
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="${applicationId}.action.widget.click" />
                 <action android:name="${applicationId}.action.activity" />
             </intent-filter>
         </receiver>
+        <!-- Widget/notification clicks: explicit PendingIntents
+             only, never exported, so other apps cannot spoof a
+             toggle/stop/restart. -->
+        <receiver
+            android:name=".receiver.WidgetClickReceiver"
+            android:exported="false"
+            android:process=":daemon" />
         <receiver
             android:name=".receiver.BootReceiver"
             android:exported="true"

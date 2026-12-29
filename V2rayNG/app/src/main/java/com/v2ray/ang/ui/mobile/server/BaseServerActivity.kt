@@ -165,86 +165,146 @@ abstract class BaseServerActivity : BaseComponentActivity() {
         }
     }
 
+    /** One chain candidate with its stored (last real) ping. */
+    private data class ChainOption(
+        val label: String,
+        val entry: ProfileEntry,
+        val storedDelay: Long
+    )
+
     /**
      * Chain: Alone (default) or this config after another chosen config.
-     * Options load once, capped, system/complex/self excluded.
+     * Candidates decode OFF the main thread and uncapped (the old
+     * main-thread take(300) both janked the editor and silently hid
+     * every candidate past 300 — a selected chain beyond the cap even
+     * displayed as "Alone"). The selected entry is always present and
+     * first, even if it is no longer chainable.
      */
     @Composable
     protected fun CommonChainField(state: ServerUiState) {
         val alone = stringResource(R.string.silco_chain_alone)
-        val options = remember(editGuid) {
-            val seen = mutableSetOf<String>()
-            MmkvManager.decodeAllServerList().asSequence()
-                .filter { it != editGuid }
-                .mapNotNull { guid -> MmkvManager.decodeServerConfig(guid)?.let { ProfileEntry(guid, it) } }
-                .filter { SilcoChain.isChainable(it) }
-                .take(300)
-                .map { entry ->
+        val selectedGuid = state.chainAfterGuid
+        val selectedRemarks = state.chainAfterRemarks
+        var options by remember(editGuid) { mutableStateOf<List<ChainOption>>(emptyList()) }
+        LaunchedEffect(editGuid, selectedGuid, selectedRemarks) {
+            options = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val seen = mutableSetOf<String>()
+                fun labelOf(entry: ProfileEntry): String {
                     var label = "${entry.profile.remarks} \u00b7 ${entry.profile.configType}"
                     if (!seen.add(label)) label = "$label \u00b7 ${entry.guid.take(6)}"
-                    label to entry
-                }.toList()
+                    return label
+                }
+                fun optionOf(entry: ProfileEntry) = ChainOption(
+                    labelOf(entry), entry,
+                    MmkvManager.decodeServerAffiliationInfo(entry.guid)?.testDelayMillis ?: 0L
+                )
+                val all = MmkvManager.decodeAllServerList().asSequence()
+                    .filter { it != editGuid }
+                    .mapNotNull { guid ->
+                        MmkvManager.decodeServerConfig(guid)?.let { ProfileEntry(guid, it) }
+                    }
+                    .toList()
+                val selected = all.firstOrNull { it.guid == selectedGuid }
+                    ?: all.firstOrNull {
+                        selectedGuid.isBlank() && selectedRemarks.isNotBlank() &&
+                            it.profile.remarks == selectedRemarks
+                    }
+                val rest = all.filter { it.guid != selected?.guid && SilcoChain.isChainable(it) }
+                // Sorted ONCE by stored ping (best first, untested,
+                // dead last); live results never re-sort under the
+                // user's finger (scroll yank).
+                fun rank(delay: Long) = when {
+                    delay > 0 -> 0
+                    delay == 0L -> 1
+                    else -> 2
+                }
+                val sortedRest = rest.map { optionOf(it) }
+                    .sortedWith(compareBy({ rank(it.storedDelay) }, { it.storedDelay }))
+                listOfNotNull(selected?.let { optionOf(it) }) + sortedRest
+            }
         }
-        val selectedLabel = options.firstOrNull { it.second.guid == state.chainAfterGuid }?.first
+        val selectedLabel = options.firstOrNull { it.entry.guid == selectedGuid }?.label
             ?: options.firstOrNull {
-                state.chainAfterGuid.isBlank() && it.second.profile.remarks == state.chainAfterRemarks
-            }?.first
-            ?: alone
+                selectedGuid.isBlank() && selectedRemarks.isNotBlank() &&
+                    it.entry.profile.remarks == selectedRemarks
+            }?.label
+            // While candidates load, show the saved chain name, never
+            // a false "Alone".
+            ?: selectedRemarks.takeIf { it.isNotBlank() && it != com.v2ray.ang.core.SilcoChain.ALONE_MARKER } ?: alone
         ChainDropdownField(
             alone = alone,
             selectedLabel = selectedLabel,
+            selectedGuid = selectedGuid,
             options = options,
             onPick = { entry ->
                 state.chainAfterGuid = entry?.guid.orEmpty()
-                state.chainAfterRemarks = entry?.profile?.remarks.orEmpty()
+                state.chainAfterRemarks = entry?.profile?.remarks ?: com.v2ray.ang.core.SilcoChain.ALONE_MARKER
             }
         )
     }
 
     /**
-     * Chain picker with live ping: opening the list tests every
-     * candidate in place, ping shows at the row end (green fast,
-     * amber slow, red dead), and rows re-sort live as results
-     * land — best ping climbs to the top immediately, dead sink
-     * to the bottom, untested stay in between.
+     * Chain picker: opening it light-pings (TCP) only the rows on
+     * screen plus the selected one — never a real-ping of hundreds —
+     * and shows each row's stored ping until a fresh one lands.
+     * Pings clear on every expand (no stale values), the list scrolls
+     * to the top once on expand, and rows never re-sort live.
      */
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun ChainDropdownField(
         alone: String,
         selectedLabel: String,
-        options: List<Pair<String, ProfileEntry>>,
+        selectedGuid: String,
+        options: List<ChainOption>,
         onPick: (ProfileEntry?) -> Unit
     ) {
         var expanded by rememberSaveable { mutableStateOf(false) }
         val pings = remember { mutableStateMapOf<String, Long>() }
+        val pinged = remember { mutableSetOf<String>() }
+        val workers = remember {
+            mutableListOf<com.v2ray.ang.service.RealPingWorkerService>()
+        }
         val context = LocalContext.current
-        LaunchedEffect(expanded) {
-            if (!expanded || options.isEmpty()) return@LaunchedEffect
+        val chainListState = rememberLazyListState()
+
+        fun pingGuids(guids: List<String>) {
+            val fresh = guids.filter { pinged.add(it) }
+            if (fresh.isEmpty()) return
             val worker = com.v2ray.ang.service.RealPingWorkerService(
-                context.applicationContext,
-                options.map { it.second.guid }
+                context.applicationContext, fresh, onlyTcp = true
             ) { event ->
                 if (event is com.v2ray.ang.dto.RealPingEvent.Result) {
                     pings[event.guid] = event.delayMillis
                 }
             }
+            workers += worker
             worker.start()
-            try {
-                kotlinx.coroutines.awaitCancellation()
-            } finally {
-                worker.cancel()
-            }
         }
-        val sorted = remember(options, pings.toMap()) {
-            options.sortedWith(
-                compareBy<Pair<String, ProfileEntry>> { (_, entry) ->
-                    when (val ping = pings[entry.guid]) {
-                        null -> 1
-                        else -> if (ping > 0) 0 else 2
-                    }
-                }.thenBy { (_, entry) -> pings[entry.guid] ?: Long.MAX_VALUE }
-            )
+
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            onDispose { workers.forEach { it.cancel() }; workers.clear() }
+        }
+        LaunchedEffect(expanded) {
+            if (!expanded) {
+                workers.forEach { it.cancel() }
+                workers.clear()
+                return@LaunchedEffect
+            }
+            // Fresh open: no stale pings, top once, selected pinged.
+            pings.clear()
+            pinged.clear()
+            chainListState.scrollToItem(0)
+            if (selectedGuid.isNotBlank()) pingGuids(listOf(selectedGuid))
+        }
+        // Ping rows as they become visible (and only those).
+        LaunchedEffect(expanded, options) {
+            if (!expanded) return@LaunchedEffect
+            androidx.compose.runtime.snapshotFlow {
+                chainListState.layoutInfo.visibleItemsInfo.map { it.key }
+            }.collect { keys ->
+                pingGuids(keys.filterIsInstance<String>())
+            }
         }
         ExposedDropdownMenuBox(
             expanded = expanded,
@@ -274,32 +334,26 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                     text = { Text(alone) },
                     onClick = { onPick(null); expanded = false }
                 )
-                val chainListState = rememberLazyListState()
-                // Stay pinned to the top while live sorting runs:
-                // connected/green configs climb into view, the
-                // list never sits mid-way showing only reds.
-                LaunchedEffect(sorted.firstOrNull()?.second?.guid) {
-                    chainListState.scrollToItem(0)
-                }
                 LazyColumn(
                     state = chainListState,
                     modifier = Modifier.heightIn(max = 420.dp)
                 ) {
-                    items(sorted, key = { it.second.guid }) { (label, entry) ->
+                    items(options, key = { it.entry.guid }) { option ->
+                        val entry = option.entry
                         val ping = pings[entry.guid]
+                            ?: option.storedDelay.takeIf { it != 0L }
                         DropdownMenuItem(
-                            modifier = Modifier.animateItem(placementSpec = androidx.compose.animation.core.tween(220)),
                             text = {
                                 Row(modifier = Modifier.fillMaxWidth()) {
                                     Text(
-                                        label,
+                                        option.label,
                                         modifier = Modifier.weight(1f),
                                         maxLines = 1
                                     )
                                     Spacer(Modifier.padding(horizontal = 6.dp))
                                     Text(
                                         when {
-                                            ping == null -> "…"
+                                            ping == null -> "\u2026"
                                             ping > 0 -> "$ping ms"
                                             else -> "-1 ms"
                                         },
@@ -683,7 +737,7 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                     actions = {
                         if (shareState != null) {
                             val hasChain = shareState.chainAfterGuid.isNotBlank() ||
-                                shareState.chainAfterRemarks.isNotBlank()
+                                (shareState.chainAfterRemarks.isNotBlank() && shareState.chainAfterRemarks != com.v2ray.ang.core.SilcoChain.ALONE_MARKER)
                             IconButton(
                                 onClick = { shareConfig(shareState) },
                                 modifier = focus.target()
@@ -751,16 +805,27 @@ abstract class BaseServerActivity : BaseComponentActivity() {
      * in SilcoNG recreates both configs with the chain wired.
      */
     private fun shareConfig(state: ServerUiState) {
-        val link = AngConfigManager.shareChainLink(
+        val result = AngConfigManager.shareChainLinkResult(
             state.toProfileItem(initialConfig), editGuid
         )
+        val link = result.link
         if (link.isBlank()) {
-            toastError(R.string.toast_failure)
+            toastError(
+                when (result.error) {
+                    AngConfigManager.ShareChainError.MAIN_LOCKED ->
+                        R.string.silco_share_chain_locked
+                    AngConfigManager.ShareChainError.SYSTEM_HOP ->
+                        R.string.silco_share_chain_system
+                    AngConfigManager.ShareChainError.UNSUPPORTED ->
+                        R.string.silco_share_chain_unsupported
+                    else -> R.string.silco_share_chain_failed
+                }
+            )
             return
         }
         Utils.setClipboard(this, link)
         val hasChain = state.chainAfterGuid.isNotBlank() ||
-            state.chainAfterRemarks.isNotBlank()
+            (state.chainAfterRemarks.isNotBlank() && state.chainAfterRemarks != com.v2ray.ang.core.SilcoChain.ALONE_MARKER)
         val title = getString(
             if (hasChain) R.string.silco_share_with_chain
             else R.string.title_configuration_share

@@ -76,7 +76,24 @@ object CoreConfigContextBuilder {
             )
 
             EConfigType.PROXYCHAIN -> {
-                val chainEntries = resolveProxyChainEntries(entry)
+                // Chain OFF in Settings gates proxy-chain profiles
+                // too: every config connects Alone, so only the
+                // exit member runs. Saved members are kept.
+                val chainEnabled = MmkvManager.decodeSettingsBool(
+                    AppConfig.PREF_CHAIN_ENABLED, AppConfig.DEFAULT_CHAIN_ENABLED
+                )
+                val members = resolveProxyChainEntries(entry)
+                val chainEntries = if (!chainEnabled) {
+                    members.take(1)
+                } else {
+                    // Explicit hop cap: members after the exit are
+                    // hops, so at most maxHops of them may run.
+                    val maxHops = MmkvManager.decodeSettingsString(
+                        AppConfig.PREF_CHAIN_MAX_HOPS, AppConfig.DEFAULT_CHAIN_MAX_HOPS
+                    )?.toIntOrNull()?.coerceIn(0, SilcoChain.MAX_HOPS)
+                        ?: SilcoChain.MAX_HOPS
+                    members.take(1 + maxHops)
+                }
                 val type = if (chainEntries.size <= 1) CoreResolvedType.NORMAL else CoreResolvedType.PROXYCHAIN
                 Pair(chainEntries, type)
             }
@@ -96,11 +113,27 @@ object CoreConfigContextBuilder {
                         AppConfig.PREF_CHAIN_MAX_HOPS, AppConfig.DEFAULT_CHAIN_MAX_HOPS
                     )?.toIntOrNull() ?: SilcoChain.MAX_DEPTH
                     val perConfig = SilcoChain.resolve(entry, maxHops) { guid, remarks ->
-                        guid?.let { g -> MmkvManager.decodeServerConfig(g)?.let { ProfileEntry(g, it) } }
-                            ?: SettingsManager.getProfileEntryViaRemarks(remarks)
+                        // GUID primary; remarks only when the GUID
+                        // is gone/unusable, and only when unique --
+                        // duplicate remarks must not pick a twin.
+                        val byGuid = guid?.let { g ->
+                            MmkvManager.decodeServerConfig(g)
+                                ?.let { ProfileEntry(g, it) }
+                                ?.takeIf { SilcoChain.isChainable(it) }
+                        }
+                        byGuid ?: remarks?.let {
+                            SettingsManager.getUniqueProfileEntryViaRemarks(it)
+                        }
                     }
-                    if (perConfig.size > 1) perConfig
-                    else resolveProxyChainEntriesFromGroup(entry)
+                    when {
+                        perConfig.size > 1 -> perConfig
+                        // Explicit Alone, or an explicit target that
+                        // is missing/invalid: Alone wins. Neighbour
+                        // chaining is only for configs with no
+                        // per-config choice at all.
+                        SilcoChain.hasExplicitChoice(entry) -> listOf(entry)
+                        else -> resolveProxyChainEntriesFromGroup(entry, maxHops)
+                    }
                 }
                 val type = if (chainEntries.size <= 1) CoreResolvedType.NORMAL else CoreResolvedType.PROXYCHAIN
                 Pair(chainEntries, type)
@@ -208,7 +241,10 @@ object CoreConfigContextBuilder {
         try {
             return chainRemarks
                 .asSequence()
-                .mapNotNull { remark -> SettingsManager.getProfileEntryViaRemarks(remark) }
+                // Members are stored by remarks only; an ambiguous
+                // duplicate name drops the member instead of
+                // silently chaining through the wrong twin.
+                .mapNotNull { remark -> SettingsManager.getUniqueProfileEntryViaRemarks(remark) }
                 .filter { it.profile.server.isNotNullEmpty() }
                 .filter { Utils.isPureIpAddress(it.profile.server!!) || Utils.isValidUrl(it.profile.server!!) }
                 .filter { !it.profile.configType.isComplexType() }
@@ -225,17 +261,22 @@ object CoreConfigContextBuilder {
      *
      * When no chain is available, return a single-node result.
      */
-    private fun resolveProxyChainEntriesFromGroup(entry: ProfileEntry): List<ProfileEntry> {
-        if (entry.profile.subscriptionId.isEmpty()) {
+    private fun resolveProxyChainEntriesFromGroup(
+        entry: ProfileEntry,
+        maxHops: Int = SilcoChain.MAX_HOPS
+    ): List<ProfileEntry> {
+        // Neighbour chaining is two hops (next + prev); a lower
+        // hop cap means Alone, never a silently longer chain.
+        if (maxHops < 2 || entry.profile.subscriptionId.isEmpty()) {
             return listOf(entry)
         }
 
         try {
             val subItem = MmkvManager.decodeSubscription(entry.profile.subscriptionId) ?: return listOf(entry)
             val resolved = mutableListOf<ProfileEntry>()
-            SettingsManager.getProfileEntryViaRemarks(subItem.nextProfile)?.let { resolved.add(it) }
+            SettingsManager.getUniqueProfileEntryViaRemarks(subItem.nextProfile)?.let { resolved.add(it) }
             resolved.add(entry)
-            SettingsManager.getProfileEntryViaRemarks(subItem.prevProfile)?.let { resolved.add(it) }
+            SettingsManager.getUniqueProfileEntryViaRemarks(subItem.prevProfile)?.let { resolved.add(it) }
             return resolved
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to resolve proxy chain from group for '${entry.profile.remarks}'", e)

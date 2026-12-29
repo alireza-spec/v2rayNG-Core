@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
@@ -28,6 +29,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.annotation.ArrayRes
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -57,13 +60,16 @@ import com.v2ray.ang.ui.mobile.base.BaseComponentActivity
 import com.v2ray.ang.ui.mobile.compose.AppTopBar
 import com.v2ray.ang.ui.mobile.compose.CollapsiblePreferenceGroupHeader
 import com.v2ray.ang.ui.mobile.compose.NavigationBarsSpacer
+import com.v2ray.ang.ui.mobile.compose.LocalSettingsRowRegistry
 import com.v2ray.ang.ui.mobile.compose.SettingsEditItem
+import com.v2ray.ang.ui.mobile.compose.SettingsRowRegistry
 import com.v2ray.ang.ui.mobile.compose.SettingsListItem
 import com.v2ray.ang.ui.mobile.compose.SettingsMenuItem
 import com.v2ray.ang.ui.mobile.compose.SettingsSwitchItem
 import com.v2ray.ang.ui.mobile.compose.ThemeManager
 import com.v2ray.ang.ui.mobile.compose.verticalScrollbar
 import com.v2ray.ang.vm.SettingsViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class SettingsActivity : BaseComponentActivity() {
@@ -116,6 +122,8 @@ fun SettingsScreen(
     var modeSettingsExpanded by rememberSaveable { mutableStateOf(true) }
     var smartSettingsExpanded by rememberSaveable { mutableStateOf(true) }
     var chainSubsSettingsExpanded by rememberSaveable { mutableStateOf(false) }
+    val rowRegistry = remember { SettingsRowRegistry() }
+    var listWindowY by remember { mutableStateOf(0) }
     var searchActive by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var showResetConfirm by rememberSaveable { mutableStateOf(false) }
@@ -171,7 +179,7 @@ fun SettingsScreen(
         )
     }
     var uiModeNight by rememberMmkvString(AppConfig.PREF_UI_MODE_NIGHT, "0")
-    var dynamicColor by rememberMmkvBool(AppConfig.PREF_DYNAMIC_COLOR, true)
+    var dynamicColor by rememberMmkvBool(AppConfig.PREF_DYNAMIC_COLOR, false)
 
     var ipv6Enabled by rememberMmkvBool(AppConfig.PREF_IPV6_ENABLED, false)
     var preferIpv6 by rememberMmkvBool(AppConfig.PREF_PREFER_IPV6, false)
@@ -332,7 +340,30 @@ fun SettingsScreen(
                             }
                             searchActive = false
                             searchQuery = ""
-                            searchScope.launch { listState.scrollToItem(entry.section) }
+                            // Land on the ROW, not just its section:
+                            // scroll the section in, let its rows
+                            // measure, then scroll by the row's
+                            // measured offset and flash it.
+                            searchScope.launch {
+                                listState.scrollToItem(entry.section)
+                                delay(120)
+                                repeat(3) {
+                                    delay(50)
+                                    val rowY = rowRegistry.windowY[title]
+                                    if (rowY != null) {
+                                        val delta = rowY - listWindowY - 24
+                                        if (delta != 0) {
+                                            listState.scrollBy(delta.toFloat())
+                                        }
+                                        rowRegistry.highlighted = title
+                                        delay(2_000)
+                                        if (rowRegistry.highlighted == title) {
+                                            rowRegistry.highlighted = null
+                                        }
+                                        return@launch
+                                    }
+                                }
+                            }
                         }
                     )
                 }
@@ -342,11 +373,17 @@ fun SettingsScreen(
         // LazyColumn: only on-screen sections compose/measure on open.
         // A scrolling Column composed all ~100 rows of the six
         // default-expanded sections in the first frame (Helio G99 lag).
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalSettingsRowRegistry provides rowRegistry
+        ) {
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .onGloballyPositioned {
+                    listWindowY = it.positionInWindow().y.toInt()
+                }
                 .verticalScrollbar(listState)
         ) {
             item { Column {
@@ -1075,6 +1112,7 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(24.dp))
             NavigationBarsSpacer()
             } }
+        }
         }
     }
     if (showResetConfirm) {

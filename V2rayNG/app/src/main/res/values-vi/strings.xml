@@ -3,7 +3,7 @@
     <string name="app_name" translatable="false">SilcoNG</string>
     <string name="app_widget_name">Kết nối ngay</string>
     <string name="app_tile_name">Kết nối ngay</string>
-    <string name="app_tile_first_use">Vui lòng thêm một cấu hình vào v2rayNG để sử dụng!</string>
+    <string name="app_tile_first_use">Vui lòng thêm một cấu hình vào SilcoNG để sử dụng!</string>
     <string name="navigation_drawer_open">Mở Menu ứng dụng</string>
     <string name="navigation_drawer_close">Đóng Menu ứng dụng</string>
     <string name="migration_success">Đã chuyển dữ liệu!</string>
@@ -14,20 +14,20 @@
     <string name="pull_down_to_refresh">Kéo xuống để làm mới!</string>
 
     <!-- Notifications -->
-    <string name="notification_channel_service">Dịch vụ v2rayNG</string>
+    <string name="notification_channel_service">Dịch vụ SilcoNG</string>
     <string name="notification_channel_subscription_updates">Cập nhật gói đăng ký</string>
     <string name="notification_channel_connection_checks">Kiểm tra kết nối</string>
-    <string name="notification_action_stop_v2ray">Ngắt kết nối v2rayNG</string>
-    <string name="toast_permission_denied">Vui lòng cấp các quyền cần thiết cho v2rayNG. Bạn có thể đã từ chối quyền truy cập máy ảnh hoặc bộ nhớ.</string>
+    <string name="notification_action_stop_v2ray">Ngắt kết nối SilcoNG</string>
+    <string name="toast_permission_denied">Vui lòng cấp các quyền cần thiết cho SilcoNG. Bạn có thể đã từ chối quyền truy cập máy ảnh hoặc bộ nhớ.</string>
     <string name="toast_permission_denied_notification">Không thể nhận quyền thông báo</string>
     <string name="notification_action_more">Nhấn để biết thêm…</string>
-    <string name="toast_services_start">Đang khởi động v2rayNG…</string>
-    <string name="toast_services_stop">Đã dừng v2rayNG!</string>
-    <string name="toast_services_success">Đã khởi động v2rayNG!</string>
-    <string name="toast_services_failure">Không thể khởi động v2rayNG, kiểm tra lại cấu hình!</string>
+    <string name="toast_services_start">Đang khởi động SilcoNG…</string>
+    <string name="toast_services_stop">Đã dừng SilcoNG!</string>
+    <string name="toast_services_success">Đã khởi động SilcoNG!</string>
+    <string name="toast_services_failure">Không thể khởi động SilcoNG, kiểm tra lại cấu hình!</string>
 
     <!--ServerActivity-->
-    <string name="title_server">v2rayNG</string>
+    <string name="title_server">Cấu hình</string>
     <string name="menu_item_add_config">Thêm cấu hình</string>
     <string name="menu_item_save_config">Lưu cấu hình</string>
     <string name="menu_item_edit_config">Chỉnh sửa cấu hình</string>
@@ -405,7 +405,7 @@
     <string name="toast_server_not_found_in_group">Không tìm thấy máy chủ đã chọn trong nhóm hiện tại</string>
     <string name="title_locate_selected_config">Tìm cấu hình đã chọn</string>
 
-    <string name="tasker_start_service">Khởi động v2rayNG</string>
+    <string name="tasker_start_service">Khởi động SilcoNG</string>
     <string name="tasker_setting_confirm">Xác nhận</string>
 
     <!-- RoutingSettingActivity -->
@@ -955,7 +955,7 @@
     <string name="silco_warp_mtu">MTU</string>
     <string name="silco_warp_dns">DNS</string>
     <string name="silco_warp_noise">Tinh chỉnh nhiễu / phân mảnh</string>
-    <string name="silco_warp_noise_desc">Gửi gói nhiễu trước bắt tay WireGuard (Xray finalmask), phong cách MahsaNG.</string>
+    <string name="silco_warp_noise_desc">Gửi gói nhiễu trước bắt tay WireGuard (Xray finalmask).</string>
     <string name="silco_warp_noise_rand">Dải kích thước nhiễu, byte</string>
     <string name="silco_warp_noise_delay">Dải độ trễ nhiễu, ms</string>
     <string name="silco_warp_noise_count">Số gói nhiễu</string>
@@ -1169,7 +1169,7 @@
     <string name="silco_cdn_export_failed">Xuất cấu hình này thất bại.</string>
     <string name="silco_cdn_aes_password">Mật khẩu AES</string>
     <string name="silco_cdn_export_aes">Sao chép liên kết AES</string>
-    <string name="silco_cdn_aes_desc">Định dạng AES của SilcoNG (AES-256-GCM, khóa dẫn xuất từ mật khẩu). Không tương thích với MahsaNG — định dạng mã hóa của MahsaNG là đóng. Nhập bên dưới với cùng mật khẩu.</string>
+    <string name="silco_cdn_aes_desc">Định dạng AES của SilcoNG (AES-256-GCM, khóa dẫn xuất từ mật khẩu). Nhập bên dưới với cùng mật khẩu.</string>
     <string name="silco_cdn_aes_copied">Đã sao chép liên kết AES.</string>
     <string name="silco_cdn_aes_need_password">Hãy đặt mật khẩu AES trước.</string>
     <string name="silco_cdn_aes_import">Dán liên kết AES để nhập</string>
@@ -1321,6 +1321,10 @@
     <string name="silco_subscription_cannot_copy">Không thể sao chép đăng ký này</string>
     <string name="silco_chain">Chuỗi (Chain)</string>
     <string name="silco_share_with_chain">Chia sẻ config kèm chuỗi</string>
+    <string name="silco_share_chain_locked">Config này bị khóa và không thể chia sẻ</string>
+    <string name="silco_share_chain_system">Đích chuỗi là hồ sơ hệ thống và không thể chia sẻ</string>
+    <string name="silco_share_chain_unsupported">Loại config này không thể chia sẻ kèm chuỗi</string>
+    <string name="silco_share_chain_failed">Không tạo được liên kết chia sẻ</string>
     <string name="silco_chain_alone">Một mình (Alone)</string>
     <string name="silco_chain_summary">Cấu hình này kết nối sau cấu hình đã chọn; IP đầu ra là cấu hình này. Một mình là trực tiếp.</string>
     <string name="silco_spoof_sni">SNI giả (giả mạo SNI)</string>
@@ -1400,6 +1404,8 @@
     <string name="silco_copy_selected_links">Sao chép liên kết đã chọn</string>
     <string name="silco_pref_kill_switch">Công tắc ngắt</string>
     <string name="silco_pref_kill_switch_summary">Chặn internet nếu VPN rớt bất ngờ, cho đến khi kết nối lại hoặc tự ngắt.</string>
+    <string name="silco_kill_switch_blocking_title">Kill switch đang chặn lưu lượng</string>
+    <string name="silco_kill_switch_blocking_text">VPN đã ngắt. Internet bị chặn để IP thật của bạn không bị lộ. Kết nối lại, hoặc chạm Dừng để ngắt kết nối và bỏ chặn.</string>
     <string name="silco_pref_allow_plain_vless">Cho phép VLESS không TLS</string>
     <string name="silco_pref_allow_plain_vless_summary">Cấu hình VLESS không TLS được kết nối. Tắt để từ chối.</string>
     <string name="silco_pref_keep_alive">Giữ kết nối ấm</string>
@@ -1429,8 +1435,12 @@
     <string name="silco_scan_masque_tls_note">Chưa chọn cấu hình MASQUE: chỉ kiểm tra bắt tay TLS. Chọn một cấu hình để kiểm tra đầy đủ.</string>
     <string name="silco_scan_run">Quét IP</string>
     <string name="silco_scan_none">Không IP nào trả lời; thử lại.</string>
+    <string name="silco_scan_invalid_targets">IP hoặc dải không hợp lệ. Dùng địa chỉ IPv4 hoặc dải CIDR như 162.159.192.0/24.</string>
+    <string name="silco_scan_invalid_port">Cổng phải từ 1 đến 65535.</string>
     <string name="silco_scan_tap_hint">Chạm vào kết quả để dùng cho cấu hình đã chọn hoặc sao chép.</string>
     <string name="silco_scan_applied">Đã áp dụng cho cấu hình đã chọn: %1$s</string>
     <string name="silco_scan_verified">Đã kiểm tra trong lần quét này</string>
     <string name="silco_scan_tls_only">Bắt tay TLS đã trả lời</string>
+    <string name="silco_delete_subscriptions_confirm_count">Xóa %1$d gói đăng ký và cấu hình của chúng? Default và Emergency được giữ lại.</string>
+    <string name="silco_owner_try_again">Thử lại sau %1$d giây</string>
 </resources>

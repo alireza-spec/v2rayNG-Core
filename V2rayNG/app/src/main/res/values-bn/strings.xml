@@ -14,7 +14,7 @@
     <string name="pull_down_to_refresh">রিফ্রেশ করতে নিচে টানুন!</string>
 
     <!-- Notifications -->
-    <string name="notification_channel_service">v2rayNG সার্ভিস</string>
+    <string name="notification_channel_service">SilcoNG সার্ভিস</string>
     <string name="notification_channel_subscription_updates">সাবস্ক্রিপশন আপডেট</string>
     <string name="notification_channel_connection_checks">সংযোগ পরীক্ষা</string>
     <string name="notification_action_stop_v2ray">বন্ধ করুন</string>
@@ -957,7 +957,7 @@
     <string name="silco_warp_mtu">MTU</string>
     <string name="silco_warp_dns">DNS</string>
     <string name="silco_warp_noise">Noise / fragment টিউনিং</string>
-    <string name="silco_warp_noise_desc">WireGuard হ্যান্ডশেকের আগে noise প্যাকেট পাঠায় (Xray finalmask), MahsaNG স্টাইলে।</string>
+    <string name="silco_warp_noise_desc">WireGuard হ্যান্ডশেকের আগে noise প্যাকেট পাঠায় (Xray finalmask)।</string>
     <string name="silco_warp_noise_rand">Noise আকারের রেঞ্জ, বাইট</string>
     <string name="silco_warp_noise_delay">Noise ডিলে রেঞ্জ, ms</string>
     <string name="silco_warp_noise_count">Noise প্যাকেট</string>
@@ -1171,7 +1171,7 @@
     <string name="silco_cdn_export_failed">এই কনফিগের এক্সপোর্ট ব্যর্থ হয়েছে।</string>
     <string name="silco_cdn_aes_password">AES পাসওয়ার্ড</string>
     <string name="silco_cdn_export_aes">AES লিংক কপি করুন</string>
-    <string name="silco_cdn_aes_desc">SilcoNG AES ফরম্যাট (AES-256-GCM, পাসওয়ার্ড থেকে তৈরি কী)। এটি MahsaNG-এর সঙ্গে সামঞ্জস্যপূর্ণ নয় — MahsaNG-এর এনক্রিপশন ফরম্যাট বন্ধ। একই পাসওয়ার্ড দিয়ে নিচে ইমপোর্ট করুন।</string>
+    <string name="silco_cdn_aes_desc">SilcoNG AES ফরম্যাট (AES-256-GCM, পাসওয়ার্ড থেকে তৈরি কী)। একই পাসওয়ার্ড দিয়ে নিচে ইমপোর্ট করুন।</string>
     <string name="silco_cdn_aes_copied">AES লিংক কপি হয়েছে।</string>
     <string name="silco_cdn_aes_need_password">আগে একটি AES পাসওয়ার্ড সেট করুন।</string>
     <string name="silco_cdn_aes_import">ইমপোর্ট করতে AES লিংক পেস্ট করুন</string>
@@ -1323,6 +1323,10 @@
     <string name="silco_subscription_cannot_copy">এই সাবস্ক্রিপশন কপি করা যাবে না</string>
     <string name="silco_chain">চেইন (Chain)</string>
     <string name="silco_share_with_chain">চেইনসহ কনফিগ শেয়ার করুন</string>
+    <string name="silco_share_chain_locked">এই কনফিগটি লক করা, শেয়ার করা যাবে না</string>
+    <string name="silco_share_chain_system">চেইনের লক্ষ্য একটি সিস্টেম প্রোফাইল, শেয়ার করা যাবে না</string>
+    <string name="silco_share_chain_unsupported">এই ধরনের কনফিগ চেইনসহ শেয়ার করা যাবে না</string>
+    <string name="silco_share_chain_failed">শেয়ার লিংক তৈরি করা যায়নি</string>
     <string name="silco_chain_alone">একা (Alone)</string>
     <string name="silco_chain_summary">এই কনফিগ নির্বাচিত কনফিগের পরে সংযোগ করে; প্রস্থান IP এই কনফিগের। একা মানে সরাসরি।</string>
     <string name="silco_spoof_sni">ভুয়া SNI (SNI স্পুফিং)</string>
@@ -1402,6 +1406,8 @@
     <string name="silco_copy_selected_links">নির্বাচিত লিঙ্ক কপি</string>
     <string name="silco_pref_kill_switch">কিল সুইচ</string>
     <string name="silco_pref_kill_switch_summary">VPN হঠাৎ বন্ধ হলে আবার সংযোগ বা নিজে বন্ধ না করা পর্যন্ত ইন্টারনেট বন্ধ রাখুন।</string>
+    <string name="silco_kill_switch_blocking_title">কিল সুইচ ট্রাফিক ব্লক করছে</string>
+    <string name="silco_kill_switch_blocking_text">VPN বিচ্ছিন্ন হয়েছে। আপনার আসল IP যাতে ফাঁস না হয় সেজন্য ইন্টারনেট ব্লক করা হয়েছে। আবার সংযোগ করুন, অথবা বিচ্ছিন্ন করে ব্লক খুলতে Stop চাপুন।</string>
     <string name="silco_pref_allow_plain_vless">TLS ছাড়া VLESS অনুমতি দিন</string>
     <string name="silco_pref_allow_plain_vless_summary">TLS ছাড়া VLESS কনফিগ সংযোগ পাবে। প্রত্যাখ্যান করতে বন্ধ করুন।</string>
     <string name="silco_pref_keep_alive">সংযোগ সক্রিয় রাখুন</string>
@@ -1431,8 +1437,12 @@
     <string name="silco_scan_masque_tls_note">MASQUE কনফিগ নির্বাচন করা হয়নি: শুধু TLS হ্যান্ডশেক যাচাই। পূর্ণ যাচাইয়ের জন্য একটি নির্বাচন করুন।</string>
     <string name="silco_scan_run">IP স্ক্যান করুন</string>
     <string name="silco_scan_none">কোনো IP সাড়া দেয়নি; আবার চেষ্টা করুন।</string>
+    <string name="silco_scan_invalid_targets">অবৈধ IP বা রেঞ্জ। IPv4 ঠিকানা বা 162.159.192.0/24-এর মতো CIDR রেঞ্জ ব্যবহার করুন।</string>
+    <string name="silco_scan_invalid_port">পোর্ট 1 থেকে 65535-এর মধ্যে হতে হবে।</string>
     <string name="silco_scan_tap_hint">ফলাফলে ট্যাপ করুন: নির্বাচিত কনফিগে ব্যবহার বা কপি হবে।</string>
     <string name="silco_scan_applied">নির্বাচিত কনফিগে প্রয়োগ হয়েছে: %1$s</string>
     <string name="silco_scan_verified">এই স্ক্যানে যাচাই হয়েছে</string>
     <string name="silco_scan_tls_only">TLS হ্যান্ডশেক সাড়া দিয়েছে</string>
+    <string name="silco_delete_subscriptions_confirm_count">%1$dটি সাবস্ক্রিপশন ও তাদের কনফিগ মুছবেন? Default ও Emergency থাকবে।</string>
+    <string name="silco_owner_try_again">%1$d সেকেন্ড পরে আবার চেষ্টা করুন</string>
 </resources>

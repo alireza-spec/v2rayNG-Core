@@ -45,7 +45,7 @@ object MmkvManager {
     private const val ID_SETTING = "SETTING"
     private const val KEY_SELECTED_SERVER = "SELECTED_SERVER"
     val SYSTEM_REMARKS = setOf(
-        "SilcoNG Psiphon", "SilcoNG WARP", "SilcoNG WARP MASQUE",
+        "SilcoNG Psiphon", "SilcoNG WARP", "SilcoNG WARP Aether", "SilcoNG WARP MASQUE",
         "SilcoNG Psiphon → Config", "SilcoNG WARP → Config", "Config → SilcoNG WARP"
     )
     private const val KEY_ANG_CONFIGS = "ANG_CONFIGS"
@@ -231,7 +231,10 @@ object MmkvManager {
         return if (json.isNullOrBlank()) {
             mutableListOf()
         } else {
-            JsonUtil.fromJsonSafe(json, Array<String>::class.java)?.toMutableList() ?: mutableListOf()
+            // A duplicated GUID in a stored index crashed list UIs
+            // (duplicate LazyColumn keys); first occurrence wins.
+            JsonUtil.fromJsonSafe(json, Array<String>::class.java)
+                ?.distinct()?.toMutableList() ?: mutableListOf()
         }
     }
 
@@ -255,7 +258,8 @@ object MmkvManager {
             allServers.addAll(decodeServerList(guid))
         }
 
-        return allServers
+        // Same GUID indexed by two groups must appear once.
+        return allServers.distinct().toMutableList()
     }
 
 
@@ -548,6 +552,10 @@ object MmkvManager {
     internal fun hasEmergencyBracket(remarks: String): Boolean =
         EMERGENCY_BRACKET.containsMatchIn(remarks.trim())
 
+    /** Remarks without the Emergency suffix, for a plain copy. */
+    fun stripEmergencyBracket(remarks: String): String =
+        EMERGENCY_BRACKET.replace(remarks.trim(), "").trim()
+
     fun isEmergencySubscription(item: SubscriptionItem?): Boolean =
         item?.remarks == EMERGENCY_SUBSCRIPTION_NAME
 
@@ -684,48 +692,36 @@ object MmkvManager {
                 .copy(chainAfterGuid = null, chainAfterRemarks = null)
         val removedIdentities = removed.values.filterNotNull()
             .map { identity(it) }.toSet()
-        val allGuids = decodeAllServerList()
-        allGuids.forEach { guid ->
-            if (guid in removedGuids) return@forEach
-            val raw = profileFullStorage.decodeString(guid) ?: return@forEach
-            // Cheap pre-filter: decode only profiles mentioning a
-            // removed GUID or name.
-            if (removedGuids.none { raw.contains(it) } &&
-                removedRemarks.none { raw.contains(it) }
-            ) return@forEach
-            val profile = JsonUtil.fromJsonSafe(raw, ProfileItem::class.java)
-                ?: return@forEach
+        // Decode every remaining profile once. The old raw-JSON
+        // substring pre-filter missed remarks that JSON escapes
+        // (quotes, backslashes, \uXXXX), leaving dangling chains;
+        // comparing decoded fields is the only reliable check, and
+        // one pass replaces the old per-profile rescan.
+        val remaining = decodeAllServerList()
+            .filter { it !in removedGuids }
+            .mapNotNull { guid -> decodeServerConfig(guid)?.let { guid to it } }
+        remaining.forEach { (guid, profile) ->
             val guidRef = profile.chainAfterGuid?.takeIf { it.isNotBlank() }
             val remarksRef = profile.chainAfterRemarks?.takeIf { it.isNotBlank() }
-            val twinRemains = remarksRef != null &&
-                allGuids.any { other ->
-                    other != guid && other !in removedGuids &&
-                        profileFullStorage.decodeString(other)
-                            ?.contains(remarksRef) == true &&
-                        decodeServerConfig(other)?.let {
-                            it.remarks == remarksRef &&
-                                identity(it) in removedIdentities
-                        } == true
-                }
-            val namesakeRemains = remarksRef != null &&
-                allGuids.any { other ->
-                    other != guid && other !in removedGuids &&
-                        profileFullStorage.decodeString(other)
-                            ?.contains(remarksRef) == true &&
-                        decodeServerConfig(other)?.remarks == remarksRef
-                }
             when {
                 guidRef != null && guidRef in removedGuids -> {
-                    if (twinRemains) {
-                        profile.chainAfterGuid = null
-                    } else {
-                        profile.chainAfterGuid = null
-                        profile.chainAfterRemarks = null
+                    // An identical twin still carrying the remarks
+                    // name reattaches via the remarks fallback; only
+                    // the dead GUID is dropped then. The profile
+                    // itself never counts as its own twin/namesake.
+                    val twinRemains = remarksRef != null && remaining.any {
+                        it.first != guid && it.second.remarks == remarksRef &&
+                            identity(it.second) in removedIdentities
                     }
+                    profile.chainAfterGuid = null
+                    if (!twinRemains) profile.chainAfterRemarks = null
                     profileFullStorage.encode(guid, JsonUtil.toJson(profile))
                 }
                 guidRef == null && remarksRef != null &&
-                    remarksRef in removedRemarks && !namesakeRemains -> {
+                    remarksRef in removedRemarks &&
+                    remaining.none {
+                        it.first != guid && it.second.remarks == remarksRef
+                    } -> {
                     profile.chainAfterRemarks = null
                     profileFullStorage.encode(guid, JsonUtil.toJson(profile))
                 }
@@ -844,15 +840,26 @@ object MmkvManager {
      * @param guid The server GUID.
      * @param testResult The test delay in milliseconds.
      */
-    fun encodeServerTestDelayMillis(guid: String, testResult: Long) {
+    fun encodeServerTestDelayMillis(
+        guid: String,
+        testResult: Long,
+        recordHealth: Boolean = true
+    ) {
         if (guid.isBlank()) {
             return
         }
         val aff = decodeServerAffiliationInfo(guid) ?: ServerAffiliationInfo()
         aff.testDelayMillis = testResult
         serverAffStorage.encode(guid, JsonUtil.toJson(aff))
-        // Real measured ping feeds config health (never invented).
-        decodeServerConfig(guid)?.let { ConfigHealthManager.recordPing(it, testResult) }
+        // Real measured ping feeds config health (never invented),
+        // recorded once in the main process: the :tasks test service
+        // passes recordHealth=false and the main-process consumer of
+        // the same result records it, so failures never double-count.
+        if (recordHealth) {
+            decodeServerConfig(guid)?.let {
+                ConfigHealthManager.recordPing(it, testResult)
+            }
+        }
     }
 
     /**
@@ -878,6 +885,9 @@ object MmkvManager {
         val all = decodeAllServerList()
         val keep = all.filter { isShareLockedProfile(decodeServerConfig(it)) }.toSet()
         val removed = all.filter { it !in keep }
+        // Snapshot before deletion: kept (locked) profiles chained
+        // through a removed config must become Alone, not dangle.
+        val removedProfiles = removed.associateWith { decodeServerConfig(it) }
         removed.forEach { guid ->
             profileFullStorage.remove(guid)
             serverAffStorage.remove(guid)
@@ -887,6 +897,7 @@ object MmkvManager {
             encodeServerList(decodeServerList(sub.guid).filter { it in keep }.toMutableList(), sub.guid)
         }
         if (getSelectServer() !in keep) setSelectServer(keep.firstOrNull().orEmpty())
+        clearChainReferences(removedProfiles)
         return removed.size
     }
 
@@ -897,25 +908,23 @@ object MmkvManager {
      * @return The number of server configurations removed.
      */
     fun removeInvalidServer(guid: String): Int {
-        var count = 0
         if (guid.isNotEmpty()) {
-            decodeServerAffiliationInfo(guid)?.let { aff ->
-                if (aff.testDelayMillis < 0L && !isSystemProfile(guid)) {
-                    removeServer(guid)
-                    count++
-                }
-            }
-        } else {
-            serverAffStorage.allKeys()?.forEach { key ->
-                decodeServerAffiliationInfo(key)?.let { aff ->
-                    if (aff.testDelayMillis < 0L && !isSystemProfile(key)) {
-                        removeServer(key)
-                        count++
-                    }
-                }
-            }
+            val aff = decodeServerAffiliationInfo(guid) ?: return 0
+            if (aff.testDelayMillis >= 0L || isSystemProfile(guid)) return 0
+            removeServer(guid)
+            return 1
         }
-        return count
+        // Batched by group: one removeServer per invalid config was
+        // O(n^2) on a 1,000-config archive (list rewrite + full
+        // chain-reference scan per config).
+        val invalid = serverAffStorage.allKeys().orEmpty().filter { key ->
+            val aff = decodeServerAffiliationInfo(key)
+            aff != null && aff.testDelayMillis < 0L && !isSystemProfile(key)
+        }
+        invalid.groupBy { key ->
+            getSubscriptionId(decodeServerConfig(key)?.subscriptionId)
+        }.forEach { (subId, guids) -> removeServers(guids, subId) }
+        return invalid.size
     }
 
     /**
@@ -977,10 +986,16 @@ object MmkvManager {
             ) ?: return@synchronized null
 
             if (orphans.isNotEmpty()) {
+                // Snapshot before deletion so profiles chained
+                // through an orphan become Alone, not dangling.
+                val removedProfiles = orphans.associateWith {
+                    decodeServerConfig(it)
+                }
                 val keys = orphans.toTypedArray()
                 profileFullStorage.removeValuesForKeys(keys)
                 serverAffStorage.removeValuesForKeys(keys)
                 serverRawStorage.removeValuesForKeys(keys)
+                clearChainReferences(removedProfiles)
             }
             orphans.size
         } finally {

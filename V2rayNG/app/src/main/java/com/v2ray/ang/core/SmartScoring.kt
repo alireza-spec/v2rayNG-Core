@@ -28,7 +28,7 @@ object SmartScoring {
                 if (p.size != 7 || p[0].isBlank()) return null
                 return p[0] to History(
                     pingMs = p[1].toLongOrNull() ?: -1,
-                    speedMbps = p[2].toDoubleOrNull() ?: -1.0,
+                    speedMbps = p[2].toDoubleOrNull()?.takeIf { it.isFinite() } ?: -1.0,
                     successes = (p[3].toIntOrNull() ?: 0).coerceAtLeast(0),
                     failures = (p[4].toIntOrNull() ?: 0).coerceAtLeast(0),
                     disconnects = (p[5].toIntOrNull() ?: 0).coerceAtLeast(0),
@@ -65,7 +65,16 @@ object SmartScoring {
     }
 
     fun <T> rank(items: List<T>, history: (T) -> History, nowMs: Long = System.currentTimeMillis()): List<T> =
-        items.sortedBy { score(history(it), nowMs) }
+        // Score once per item: sortedBy recomputes its selector on
+        // every comparison, and a score that changes mid-sort
+        // (concurrent ping/history writes) breaks TimSort's contract
+        // ("Comparison method violates its general contract!").
+        items.map { it to finiteScore(score(history(it), nowMs)) }
+            .sortedBy { it.second }.map { it.first }
+
+    /** NaN/Infinity scores sort last, never poison the comparator. */
+    fun finiteScore(score: Double): Double =
+        if (score.isFinite()) score else Double.MAX_VALUE
 
     /** Live status line, e.g. "Smart Connecting - Emergency - attempt 2/5 - Name". */
     fun statusLine(stage: Stage, attempt: Int, total: Int, detail: String = ""): String {

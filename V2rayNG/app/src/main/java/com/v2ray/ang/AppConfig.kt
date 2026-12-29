@@ -108,7 +108,9 @@ object AppConfig {
     const val PREF_AUTO_SWITCH_MAX = "pref_auto_switch_max"
     const val PREF_CONFIG_HEALTH_ENABLED = "pref_config_health_enabled"
     const val PREF_REAL_SPEED_TEST_ENABLED = "pref_real_speed_test_enabled"
-    const val PSIPHON_NOTIFICATION_ID = 7919
+    /** Shared with the core foreground notification (id 1): Psiphon
+     *  lane shows exactly one notification, never Psiphon + core. */
+    const val PSIPHON_NOTIFICATION_ID = 1
     const val PREF_KILL_SWITCH_ENABLED = "pref_kill_switch_enabled"
     const val DEFAULT_KILL_SWITCH_ENABLED = false
     const val PREF_ALLOW_PLAIN_VLESS = "pref_allow_plain_vless"
@@ -153,6 +155,11 @@ object AppConfig {
 
     /** Intent extras. */
     const val EXTRA_REFRESH_AFTER_IMPORT = "$ANG_PACKAGE.extra.REFRESH_AFTER_IMPORT"
+
+    /** Lane dispatch to MainActivity (widget/QS/boot/shortcut):
+     *  value is a SilcoConnect.Lane name (PSIPHON/WARP/SMART).
+     *  Same key SilcoExtrasActivity already returns to MainActivity. */
+    const val EXTRA_CONNECT_LANE = "silco_connect_lane"
 
     /** Tasker extras. */
     const val TASKER_EXTRA_BUNDLE = "com.twofortyfouram.locale.intent.extra.BUNDLE"

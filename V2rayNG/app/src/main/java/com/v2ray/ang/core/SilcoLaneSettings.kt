@@ -1081,6 +1081,7 @@ object SilcoLaneSettings {
 
     private val LANE_REMARKS = setOf(
         SilcoConnect.PSIPHON_REMARKS, SilcoConnect.WARP_REMARKS,
+        SilcoConnect.AETHER_REMARKS,
         CHAIN_PSI_BEFORE, CHAIN_WARP_BEFORE, CHAIN_WARP_AFTER
     )
 
@@ -1314,9 +1315,13 @@ object SilcoLaneSettings {
      * confirmed delete, like every system lane profile.
      */
     fun selectAetherProfile(socksPort: Int): String {
-        val guid = ensureProfile(SilcoConnect.WARP_REMARKS) {
+        // Separate profile from the WireGuard WARP identity:
+        // sharing the "SilcoNG WARP" remarks made ensureProfile
+        // rewrite the registered WG profile into a SOCKS profile
+        // and destroy its keys on every Aether connect.
+        val guid = ensureProfile(SilcoConnect.AETHER_REMARKS) {
             ProfileItem(configType = EConfigType.SOCKS).apply {
-                remarks = SilcoConnect.WARP_REMARKS
+                remarks = SilcoConnect.AETHER_REMARKS
                 description = warpRemark()
                 server = "127.0.0.1"
                 serverPort = socksPort.toString()
@@ -1336,9 +1341,14 @@ object SilcoLaneSettings {
             MmkvManager.setSelectServer(warpGuid)
             return
         }
+        // Chain members name the ACTUAL profile (Aether SOCKS vs
+        // WG WARP), resolved by GUID here, not a fixed remarks
+        // that could resolve to the other identity's profile.
+        val warpRemarks = MmkvManager.decodeServerConfig(warpGuid)?.remarks
+            ?: SilcoConnect.WARP_REMARKS
         val (remarks, members) = when (mode) {
-            ChainMode.BEFORE -> CHAIN_WARP_BEFORE to listOf(SilcoConnect.WARP_REMARKS, target)
-            ChainMode.AFTER -> CHAIN_WARP_AFTER to listOf(target, SilcoConnect.WARP_REMARKS)
+            ChainMode.BEFORE -> CHAIN_WARP_BEFORE to listOf(warpRemarks, target)
+            ChainMode.AFTER -> CHAIN_WARP_AFTER to listOf(target, warpRemarks)
             ChainMode.ONLY -> return
         }
         val chainGuid = ensureChainProfile(remarks, members)
@@ -1367,7 +1377,8 @@ object SilcoLaneSettings {
         MmkvManager.decodeAllServerList()
             .filter {
                 val r = MmkvManager.decodeServerConfig(it)?.remarks
-                r == SilcoConnect.WARP_REMARKS || r == SilcoConnect.WARP_MASQUE_REMARKS
+                r == SilcoConnect.WARP_REMARKS || r == SilcoConnect.WARP_MASQUE_REMARKS ||
+                    r == SilcoConnect.AETHER_REMARKS
             }
             .forEach { MmkvManager.removeServer(it, force = true) }
         MmkvManager.removeSettings(K_WARP_REG_ID)

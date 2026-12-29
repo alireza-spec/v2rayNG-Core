@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">SilcoNG</string>
-    <string name="app_widget_name">v2rayNG</string>
-    <string name="app_tile_name">v2rayNG</string>
+    <string name="app_widget_name">SilcoNG</string>
+    <string name="app_tile_name">SilcoNG</string>
     <string name="app_tile_first_use">Добавьте профиль в приложении перед использованием этой функции.</string>
     <string name="navigation_drawer_open">Открыть панель навигации</string>
     <string name="navigation_drawer_close">Закрыть панель навигации</string>
@@ -14,7 +14,7 @@
     <string name="pull_down_to_refresh">Потяните вниз для обновления!</string>
 
     <!-- Notifications -->
-    <string name="notification_channel_service">Служба v2rayNG</string>
+    <string name="notification_channel_service">Служба SilcoNG</string>
     <string name="notification_channel_subscription_updates">Обновления подписок</string>
     <string name="notification_channel_connection_checks">Проверки соединения</string>
     <string name="notification_action_stop_v2ray">Остановить</string>
@@ -961,7 +961,7 @@
     <string name="silco_warp_mtu">MTU</string>
     <string name="silco_warp_dns">DNS</string>
     <string name="silco_warp_noise">Настройка шума / фрагментации</string>
-    <string name="silco_warp_noise_desc">Отправляет шумовые пакеты перед рукопожатием WireGuard (Xray finalmask), в стиле MahsaNG.</string>
+    <string name="silco_warp_noise_desc">Отправляет шумовые пакеты перед рукопожатием WireGuard (Xray finalmask).</string>
     <string name="silco_warp_noise_rand">Диапазон размера шума, байты</string>
     <string name="silco_warp_noise_delay">Диапазон задержки шума, ms</string>
     <string name="silco_warp_noise_count">Количество шумовых пакетов</string>
@@ -1175,7 +1175,7 @@
     <string name="silco_cdn_export_failed">Не удалось экспортировать этот конфиг.</string>
     <string name="silco_cdn_aes_password">Пароль AES</string>
     <string name="silco_cdn_export_aes">Копировать AES-ссылку</string>
-    <string name="silco_cdn_aes_desc">Формат AES в SilcoNG (AES-256-GCM, ключ на основе пароля). Несовместим с MahsaNG — формат шифрования MahsaNG закрыт. Импортируйте его ниже с тем же паролем.</string>
+    <string name="silco_cdn_aes_desc">Формат AES в SilcoNG (AES-256-GCM, ключ на основе пароля). Импортируйте его ниже с тем же паролем.</string>
     <string name="silco_cdn_aes_copied">AES-ссылка скопирована.</string>
     <string name="silco_cdn_aes_need_password">Сначала задайте пароль AES.</string>
     <string name="silco_cdn_aes_import">Вставьте AES-ссылку для импорта</string>
@@ -1327,6 +1327,10 @@
     <string name="silco_subscription_cannot_copy">Эту подписку нельзя скопировать</string>
     <string name="silco_chain">Цепочка (Chain)</string>
     <string name="silco_share_with_chain">Поделиться конфигом с цепочкой</string>
+    <string name="silco_share_chain_locked">Этот конфиг заблокирован и не может быть передан</string>
+    <string name="silco_share_chain_system">Цель цепочки — системный профиль, его нельзя передать</string>
+    <string name="silco_share_chain_unsupported">Этот тип конфига нельзя передать с цепочкой</string>
+    <string name="silco_share_chain_failed">Не удалось создать ссылку для передачи</string>
     <string name="silco_chain_alone">Один (Alone)</string>
     <string name="silco_chain_summary">Эта конфигурация подключается после выбранной; выходной IP — эта конфигурация. Один означает напрямую.</string>
     <string name="silco_spoof_sni">Фальшивый SNI (спуфинг SNI)</string>
@@ -1406,6 +1410,8 @@
     <string name="silco_copy_selected_links">Копировать выбранные ссылки</string>
     <string name="silco_pref_kill_switch">Kill switch</string>
     <string name="silco_pref_kill_switch_summary">Блокировать интернет при внезапном обрыве VPN, пока вы не подключитесь снова или не отключитесь.</string>
+    <string name="silco_kill_switch_blocking_title">Kill switch блокирует трафик</string>
+    <string name="silco_kill_switch_blocking_text">VPN отключился. Интернет заблокирован, чтобы ваш настоящий IP не утёк. Подключитесь снова или нажмите «Стоп», чтобы отключиться и снять блокировку.</string>
     <string name="silco_pref_allow_plain_vless">Разрешить VLESS без TLS</string>
     <string name="silco_pref_allow_plain_vless_summary">Конфиги VLESS без TLS смогут подключаться. Выключите, чтобы отклонять их.</string>
     <string name="silco_pref_keep_alive">Поддерживать соединение</string>
@@ -1435,8 +1441,12 @@
     <string name="silco_scan_masque_tls_note">Конфиг MASQUE не выбран: только проверка TLS-рукопожатия. Выберите один для полной проверки.</string>
     <string name="silco_scan_run">Сканировать IP</string>
     <string name="silco_scan_none">Ни один IP не ответил; попробуйте ещё раз.</string>
+    <string name="silco_scan_invalid_targets">Неверный IP или диапазон. Используйте адреса IPv4 или диапазоны CIDR, например 162.159.192.0/24.</string>
+    <string name="silco_scan_invalid_port">Порт должен быть от 1 до 65535.</string>
     <string name="silco_scan_tap_hint">Нажмите результат, чтобы применить к выбранному конфигу или скопировать.</string>
     <string name="silco_scan_applied">Применено к выбранному конфигу: %1$s</string>
     <string name="silco_scan_verified">Проверено в этом сканировании</string>
     <string name="silco_scan_tls_only">TLS-рукопожатие ответило</string>
+    <string name="silco_delete_subscriptions_confirm_count">Удалить подписок: %1$d и их конфигурации? Default и Emergency останутся.</string>
+    <string name="silco_owner_try_again">Повторите через %1$d с</string>
 </resources>

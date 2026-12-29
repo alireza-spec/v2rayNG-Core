@@ -164,4 +164,29 @@ class SubscriptionsViewModel private constructor(application: Application, loadI
             onUpdated = { reload() }
         )
     }
+
+    /** Selected subs in ONE batch call (see SubscriptionUpdateViewModel). */
+    fun updateSubscriptionsOnly(subIds: List<String>) {
+        if (subIds.isEmpty()) return
+        SubscriptionUpdateViewModel(app).updateSubscriptionsOnly(
+            subIds = subIds,
+            onLoadingStateChanged = { loading -> setLoading(loading) },
+            onUpdated = { reload() }
+        )
+    }
+
+    /**
+     * Bulk delete: Emergency and Default are never removed here,
+     * whatever the caller selected. Returns how many were deleted.
+     */
+    fun removeBulk(subIds: Collection<String>): Int {
+        val deletable = subscriptions.filter {
+            it.guid in subIds &&
+                it.guid != AppConfig.DEFAULT_SUBSCRIPTION_ID &&
+                !MmkvManager.isEmergencySubscription(it.subscription)
+        }.map { it.guid }
+        deletable.forEach { remove(it) }
+        if (deletable.isNotEmpty()) reload()
+        return deletable.size
+    }
 }

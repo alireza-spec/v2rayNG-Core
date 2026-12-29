@@ -14,7 +14,7 @@
     <string name="pull_down_to_refresh">Puxe para baixo para atualizar!</string>
 
     <!-- Notifications -->
-    <string name="notification_channel_service">Serviço do v2rayNG</string>
+    <string name="notification_channel_service">Serviço do SilcoNG</string>
     <string name="notification_channel_subscription_updates">Atualizações de subscrições</string>
     <string name="notification_channel_connection_checks">Verificações de ligação</string>
     <string name="notification_action_stop_v2ray">Parar</string>
@@ -949,7 +949,7 @@
     <string name="silco_warp_mtu">MTU</string>
     <string name="silco_warp_dns">DNS</string>
     <string name="silco_warp_noise">Ajuste de ruído / fragmentação</string>
-    <string name="silco_warp_noise_desc">Envia pacotes de ruído antes do handshake do WireGuard (Xray finalmask), ao estilo MahsaNG.</string>
+    <string name="silco_warp_noise_desc">Envia pacotes de ruído antes do handshake do WireGuard (Xray finalmask).</string>
     <string name="silco_warp_noise_rand">Intervalo de tamanho do ruído, bytes</string>
     <string name="silco_warp_noise_delay">Intervalo de atraso do ruído, ms</string>
     <string name="silco_warp_noise_count">Pacotes de ruído</string>
@@ -1277,7 +1277,7 @@
     <string name="silco_cdn_export_failed">Falha ao exportar esta configuração.</string>
     <string name="silco_cdn_aes_password">Palavra-passe AES</string>
     <string name="silco_cdn_export_aes">Copiar link AES</string>
-    <string name="silco_cdn_aes_desc">Formato AES do SilcoNG (AES-256-GCM, chave derivada da palavra-passe). Não é compatível com o MahsaNG — o formato de criptografia do MahsaNG é fechado. Importe-o abaixo com a mesma palavra-passe.</string>
+    <string name="silco_cdn_aes_desc">Formato AES do SilcoNG (AES-256-GCM, chave derivada da palavra-passe). Importe-o abaixo com a mesma palavra-passe.</string>
     <string name="silco_cdn_aes_copied">Link AES copiado.</string>
     <string name="silco_cdn_aes_need_password">Defina uma palavra-passe AES primeiro.</string>
     <string name="silco_cdn_aes_import">Cole o link AES para importar</string>
@@ -1321,6 +1321,10 @@
     <string name="silco_subscription_cannot_copy">Esta subscrição não pode ser copiada</string>
     <string name="silco_chain">Cadeia (Chain)</string>
     <string name="silco_share_with_chain">Partilhar config com cadeia</string>
+    <string name="silco_share_chain_locked">Esta config está bloqueada e não pode ser partilhada</string>
+    <string name="silco_share_chain_system">O destino da cadeia é um perfil do sistema e não pode ser partilhado</string>
+    <string name="silco_share_chain_unsupported">Este tipo de config não pode ser partilhado com a cadeia</string>
+    <string name="silco_share_chain_failed">Não foi possível criar a ligação de partilha</string>
     <string name="silco_chain_alone">Sozinho (Alone)</string>
     <string name="silco_chain_summary">Esta configuração liga após a escolhida; o IP de saída é esta configuração. Sozinho é direto.</string>
     <string name="silco_spoof_sni">SNI falso (spoofing de SNI)</string>
@@ -1400,6 +1404,8 @@
     <string name="silco_copy_selected_links">Copiar ligações selecionadas</string>
     <string name="silco_pref_kill_switch">Kill switch</string>
     <string name="silco_pref_kill_switch_summary">Bloquear a internet se a VPN cair de repente, até reconectar ou desligar.</string>
+    <string name="silco_kill_switch_blocking_title">Kill switch a bloquear o tráfego</string>
+    <string name="silco_kill_switch_blocking_text">A VPN caiu. A internet está bloqueada para o seu IP real não ser exposto. Volte a ligar ou toque em Parar para desligar e desbloquear.</string>
     <string name="silco_pref_allow_plain_vless">Permitir VLESS sem TLS</string>
     <string name="silco_pref_allow_plain_vless_summary">Configs VLESS sem TLS podem ligar. Desligue para as recusar.</string>
     <string name="silco_pref_keep_alive">Manter ligação ativa</string>
@@ -1429,8 +1435,12 @@
     <string name="silco_scan_masque_tls_note">Nenhuma configuração MASQUE selecionada: apenas verificação de handshake TLS. Selecione uma para verificação completa.</string>
     <string name="silco_scan_run">Escanear IPs</string>
     <string name="silco_scan_none">Nenhum IP respondeu; tente novamente.</string>
+    <string name="silco_scan_invalid_targets">IP ou faixa inválida. Use endereços IPv4 ou faixas CIDR como 162.159.192.0/24.</string>
+    <string name="silco_scan_invalid_port">A porta deve estar entre 1 e 65535.</string>
     <string name="silco_scan_tap_hint">Toque num resultado para o usar na configuração selecionada ou copiá-lo.</string>
     <string name="silco_scan_applied">Aplicado à configuração selecionada: %1$s</string>
     <string name="silco_scan_verified">Verificado neste escaneamento</string>
     <string name="silco_scan_tls_only">Handshake TLS respondeu</string>
+    <string name="silco_delete_subscriptions_confirm_count">Eliminar %1$d subscrições e as suas configurações? Default e Emergency permanecem.</string>
+    <string name="silco_owner_try_again">Tente novamente dentro de %1$d s</string>
 </resources>

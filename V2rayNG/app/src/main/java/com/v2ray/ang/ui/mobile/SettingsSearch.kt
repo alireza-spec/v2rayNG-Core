@@ -87,6 +87,7 @@ object SettingsSearch {
         Entry(5, R.string.title_advanced, R.string.title_pref_auto_sort_after_test, R.string.summary_pref_auto_sort_after_test, "Auto sort after testing Test results may not be accurate; Advanced Settings"),
         Entry(5, R.string.title_advanced, R.string.title_pref_auto_real_delay_after_subscription, R.string.summary_pref_auto_real_delay_after_subscription, "Auto real delay test after adding a subscription Only the new configs of that subscription are tested; existing pings stay. Advanced Settings"),
         Entry(5, R.string.title_advanced, R.string.title_pref_auto_real_delay_after_configs, R.string.summary_pref_auto_real_delay_after_configs, "Auto real delay test after adding configs Only newly added configs are tested; existing pings stay. Advanced Settings"),
+        Entry(5, R.string.title_advanced, R.string.silco_reset_settings_title, R.string.silco_reset_settings_summary, "Reset all settings to default restore defaults Advanced Settings"),
         Entry(6, R.string.title_smart_settings, R.string.title_pref_auto_switch_enabled, R.string.summary_pref_auto_switch_enabled, "Auto-switch on disconnect If the config dies, silently move to the next healthy config Smart connection"),
         Entry(6, R.string.title_smart_settings, R.string.title_pref_auto_switch_interval, null, "Health check interval (seconds) Smart connection"),
         Entry(6, R.string.title_smart_settings, R.string.title_pref_auto_switch_failures, null, "Failures before switching Smart connection"),

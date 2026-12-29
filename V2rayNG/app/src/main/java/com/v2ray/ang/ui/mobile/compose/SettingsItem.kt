@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.mobile.compose
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,12 +16,16 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.painter.Painter
@@ -32,6 +37,19 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
+
+/**
+ * Measured window-Y of every settings row by title, provided only
+ * by the Settings screen. Search uses it to land on the exact row
+ * (sections are single LazyColumn items, so item scroll alone only
+ * reaches the section top) and to flash the row it landed on.
+ */
+class SettingsRowRegistry {
+    val windowY = mutableMapOf<String, Int>()
+    var highlighted by mutableStateOf<String?>(null)
+}
+
+val LocalSettingsRowRegistry = compositionLocalOf<SettingsRowRegistry?> { null }
 
 @Composable
 fun PreferenceGroupHeader(title: String, modifier: Modifier = Modifier) {
@@ -91,9 +109,20 @@ private fun SettingsItemRow(
     val descriptionColor = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
     else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
 
+    val rowRegistry = LocalSettingsRowRegistry.current
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (rowRegistry != null) Modifier.onGloballyPositioned {
+                    rowRegistry.windowY[title] = it.positionInWindow().y.toInt()
+                } else Modifier
+            )
+            .background(
+                if (rowRegistry?.highlighted == title)
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                else Color.Transparent
+            )
             .then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically

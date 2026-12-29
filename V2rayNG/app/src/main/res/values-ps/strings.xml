@@ -11,7 +11,7 @@
     <string name="action_cancel">لغوه کول</string>
     <string name="migration_fail">د معلوماتو لېږد ناکام شو!</string>
     <string name="pull_down_to_refresh">مهرباني وکړئ د تازه کولو لپاره ښکته یې راکاږئ!</string>
-    <string name="notification_channel_service">د v2rayNG خدمت</string>
+    <string name="notification_channel_service">د SilcoNG خدمت</string>
     <string name="notification_channel_subscription_updates">د ګډون تازه کېدل</string>
     <string name="notification_channel_connection_checks">د اتصال ازموینې</string>
     <string name="notification_action_stop_v2ray">درول</string>
@@ -860,7 +860,7 @@
     <string name="silco_warp_mtu">MTU</string>
     <string name="silco_warp_dns">DNS</string>
     <string name="silco_warp_noise">شور / ټوټه کولو سمون</string>
-    <string name="silco_warp_noise_desc">له WireGuard لاس ورکولو مخکې د شور پاکټونه لېږي (Xray finalmask)، د MahsaNG په ډول.</string>
+    <string name="silco_warp_noise_desc">له WireGuard لاس ورکولو مخکې د شور پاکټونه لېږي (Xray finalmask).</string>
     <string name="silco_warp_noise_rand">د شور اندازې لړۍ، بایټونه</string>
     <string name="silco_warp_noise_delay">د شور ځنډ لړۍ، ms</string>
     <string name="silco_warp_noise_count">د شور پاکټونه</string>
@@ -1074,7 +1074,7 @@
     <string name="silco_cdn_export_failed">د دې کانفیګ صادرول ناکام شول.</string>
     <string name="silco_cdn_aes_password">د AES پاسورډ</string>
     <string name="silco_cdn_export_aes">د AES لینک کاپي کړئ</string>
-    <string name="silco_cdn_aes_desc">د SilcoNG AES بڼه (AES-256-GCM، له پاسورډ څخه اخیستل شوې کیلي). له MahsaNG سره سمون نه‌خوري — د MahsaNG کوډ کولو بڼه تړلې ده. لاندې یې په هماغه پاسورډ وارد کړئ.</string>
+    <string name="silco_cdn_aes_desc">د SilcoNG AES بڼه (AES-256-GCM، له پاسورډ څخه اخیستل شوې کیلي). لاندې یې په هماغه پاسورډ وارد کړئ.</string>
     <string name="silco_cdn_aes_copied">د AES لینک کاپي شو.</string>
     <string name="silco_cdn_aes_need_password">لومړی د AES پاسورډ وټاکئ.</string>
     <string name="silco_cdn_aes_import">د واردولو لپاره د AES لینک پېسټ کړئ</string>
@@ -1257,6 +1257,10 @@
     <string name="silco_subscription_cannot_copy">دا ګډون کاپي کیدی نشي</string>
     <string name="silco_chain">ځنځیر (Chain)</string>
     <string name="silco_share_with_chain">کانفیګ له ځنځیر سره شریک کړئ</string>
+    <string name="silco_share_chain_locked">دا کانفیګ تړل شوی دی او نه شریکېږي</string>
+    <string name="silco_share_chain_system">د ځنځیر هدف سیسټم پروفایل دی او نه شریکېږي</string>
+    <string name="silco_share_chain_unsupported">دا ډول کانفیګ له ځنځیر سره نه شریکېږي</string>
+    <string name="silco_share_chain_failed">د شریکولو لینک جوړ نه شو</string>
     <string name="silco_chain_alone">یوازې (Alone)</string>
     <string name="silco_chain_summary">دا کانفیګ له ټاکل شوي کانفیګ وروسته نښلي؛ وتلو IP همدا کانفیګ دی. یوازې یعنې مستقیم.</string>
     <string name="silco_spoof_sni">جعلي SNI (SNI سپوفینګ)</string>
@@ -1336,6 +1340,8 @@
     <string name="silco_copy_selected_links">ټاکل شوي لینکونه کاپي کړئ</string>
     <string name="silco_pref_kill_switch">د بندولو سویچ</string>
     <string name="silco_pref_kill_switch_summary">که VPN ناڅاپه پرې شي، تر بیا نښلېدو یا خپل پرې کولو پورې انټرنېټ بند وساته.</string>
+    <string name="silco_kill_switch_blocking_title">کیل سویچ ترافیک بندوي</string>
+    <string name="silco_kill_switch_blocking_text">VPN پرې شو. انټرنېټ بند دی ترڅو ستاسو اصلي IP افشا نه شي. بیا وصل شئ، یا د پرې کولو او خلاصولو لپاره Stop کېکاږئ.</string>
     <string name="silco_pref_allow_plain_vless">له TLS پرته VLESS ته اجازه ورکړه</string>
     <string name="silco_pref_allow_plain_vless_summary">له TLS پرته VLESS کانفیګونه ونښلي. د ردولو لپاره یې بند کړه.</string>
     <string name="silco_pref_keep_alive">نښلېدنه ګرمه وساته</string>
@@ -1365,8 +1371,12 @@
     <string name="silco_scan_masque_tls_note">د MASQUE کانفیګ نه دی ټاکل شوی: یوازې د TLS لاس ورکول کتل کېږي. د بشپړې کتنې لپاره یو وټاکئ.</string>
     <string name="silco_scan_run">IP سکین کړئ</string>
     <string name="silco_scan_none">هیڅ IP ځواب ورنکړ؛ بیا هڅه وکړئ.</string>
+    <string name="silco_scan_invalid_targets">ناسم IP یا رینج. د IPv4 پتې یا د 162.159.192.0/24 په څېر CIDR رینج وکاروئ.</string>
+    <string name="silco_scan_invalid_port">پورټ باید د 1 او 65535 ترمنځ وي.</string>
     <string name="silco_scan_tap_hint">په پایله ټک وکړئ چې په ټاکلي کانفیګ وکارول شي یا کاپي شي.</string>
     <string name="silco_scan_applied">په ټاکلي کانفیګ وکارول شو: %1$s</string>
     <string name="silco_scan_verified">په دې سکین کې وکتل شو</string>
     <string name="silco_scan_tls_only">د TLS لاس ورکولو ځواب ورکړ</string>
+    <string name="silco_delete_subscriptions_confirm_count">%1$d ګډونونه او د هغوی کانفیګونه حذف شي؟ Default او Emergency پاتې کېږي.</string>
+    <string name="silco_owner_try_again">په %1$d ثانیو کې بیا هڅه وکړئ</string>
 </resources>

@@ -96,17 +96,38 @@ object ConfigHealthManager {
 
     private const val KEY = "silco_config_health"
 
+    /**
+     * Identity includes everything that makes two configs on the
+     * same endpoint actually different servers: credentials, path,
+     * host/SNI, flow and keys. The old endpoint-only key merged the
+     * health of distinct configs sharing host:port (different UUIDs
+     * on one panel), and 32-bit hashCode collided across a large
+     * archive. SHA-256 over the joined fields; credentials only
+     * ever appear hashed, never stored raw.
+     */
     fun identityKey(p: ProfileItem): String {
         val raw = listOf(
-            p.configType.name, p.server.orEmpty().lowercase(),
-            p.serverPort.orEmpty(), p.network.orEmpty().lowercase(),
-            p.security.orEmpty().lowercase()
+            p.configType.name, p.server.orEmpty().trim().lowercase(),
+            p.serverPort.orEmpty().trim(), p.network.orEmpty().lowercase(),
+            p.security.orEmpty().lowercase(), p.method.orEmpty(),
+            p.flow.orEmpty(), p.username.orEmpty(), p.password.orEmpty(),
+            p.secretKey.orEmpty(), p.publicKey.orEmpty(),
+            p.preSharedKey.orEmpty(), p.path.orEmpty(),
+            p.host.orEmpty().lowercase(), p.sni.orEmpty().lowercase(),
+            p.serviceName.orEmpty(), p.alpn.orEmpty().lowercase(),
+            p.obfs.orEmpty(), p.localAddress.orEmpty()
         ).joinToString("|")
-        return raw.hashCode().toUInt().toString(16)
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(raw.toByteArray(Charsets.UTF_8))
+        return digest.take(8).joinToString("") { "%02x".format(it) }
     }
 
     @Volatile private var cache: MutableMap<String, Record>? = null
 
+    // All cache access is synchronized on this object: recordPing
+    // fires from test-result threads while rows read records on the
+    // main thread and the debounced save swaps the cache map.
+    @Synchronized
     private fun all(): MutableMap<String, Record> {
         cache?.let { return it }
         val out = mutableMapOf<String, Record>()
@@ -119,7 +140,31 @@ object ConfigHealthManager {
         return out
     }
 
+    // Debounced persistence: save() rewrites the whole 600-record
+    // blob, and recordPing fires per test result — a 1,000-config
+    // batch meant 1,000 full sort+serialize+MMKV rewrites. Coalesce
+    // to one write per 2s; the in-memory cache stays authoritative
+    // for reads, health is advisory so a lost tail on process kill
+    // costs nothing but the last seconds of ping history.
+    @Volatile private var saveScheduled = false
+    private val saveExecutor =
+        java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "ConfigHealthSave").apply { isDaemon = true }
+        }
+
     private fun save() {
+        synchronized(this) {
+            if (saveScheduled) return
+            saveScheduled = true
+        }
+        saveExecutor.schedule({
+            synchronized(this) { saveScheduled = false }
+            saveNow()
+        }, 2, java.util.concurrent.TimeUnit.SECONDS)
+    }
+
+    @Synchronized
+    private fun saveNow() {
         val map = all()
         // Keep the most recently tested 600 records; weak-phone storage.
         val kept = map.entries.sortedByDescending { it.value.lastTestAt }.take(600)
@@ -134,6 +179,7 @@ object ConfigHealthManager {
     fun enabled(): Boolean =
         MmkvManager.decodeSettingsBool(AppConfig.PREF_CONFIG_HEALTH_ENABLED, true)
 
+    @Synchronized
     fun recordFor(p: ProfileItem): Record? =
         if (enabled()) all()[identityKey(p)] else null
 

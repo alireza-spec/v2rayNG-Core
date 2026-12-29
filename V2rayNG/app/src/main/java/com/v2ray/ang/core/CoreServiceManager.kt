@@ -227,7 +227,7 @@ object CoreServiceManager {
         }
     }
 
-    fun stopCoreLoop(): Boolean {
+    fun stopCoreLoop(manual: Boolean = false): Boolean {
         connectionTestScope.coroutineContext.cancelChildren()
         val service = getService() ?: return false
 
@@ -252,7 +252,17 @@ object CoreServiceManager {
             browserDialer = null
         }
 
-        MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_STOP_SUCCESS, "")
+        currentConfig = null
+        runCatching {
+            com.v2ray.ang.receiver.WidgetProvider.clearLive()
+        }
+        if (manual) {
+            SilcoConnect.persistDisconnected()
+        }
+        MessageHelper.sendMsg2UI(
+            service, AppConfig.MSG_STATE_STOP_SUCCESS,
+            if (manual) "manual" else ""
+        )
         NotificationManager.cancelNotification()
 
         try {
@@ -295,23 +305,48 @@ object CoreServiceManager {
         val service = getService() ?: return false
         if (!isRunning()) return false
 
-        return try {
-            val tunFd = currentVpnInterface
-
-            isReloading = true
-            connectionTestScope.coroutineContext.cancelChildren()
-            LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload start...")
-
-            coreController?.stopLoop()
-            launchCore(service, tunFd, isReload = true)
-
-            LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload finished")
-            true
-        } catch (t: Throwable) {
-            val message = t.message?.takeUnless { it.isBlank() } ?: t.javaClass.simpleName
-            LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to reload core: $message", t)
-            MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)
-            false
+        val tunFd = currentVpnInterface
+        isReloading = true
+        connectionTestScope.coroutineContext.cancelChildren()
+        try {
+            // Retry once: a handover reload that fails transiently
+            // must recover; one that keeps failing must never
+            // leave a fake Connected claim over a dead core.
+            var lastError: Throwable? = null
+            repeat(2) { attempt ->
+                try {
+                    LogUtil.i(
+                        AppConfig.TAG,
+                        "StartCore-Manager: Core reload start (attempt ${attempt + 1})..."
+                    )
+                    coreController?.stopLoop()
+                    launchCore(service, tunFd, isReload = true)
+                    LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload finished")
+                    return true
+                } catch (t: Throwable) {
+                    lastError = t
+                    LogUtil.e(
+                        AppConfig.TAG,
+                        "StartCore-Manager: Core reload attempt ${attempt + 1} failed",
+                        t
+                    )
+                }
+            }
+            val message = lastError?.message?.takeUnless { it.isBlank() }
+                ?: lastError?.javaClass?.simpleName ?: "core reload failed"
+            MessageHelper.sendMsg2UI(
+                service, AppConfig.MSG_STATE_START_FAILURE, message
+            )
+            currentConfig = null
+            runCatching {
+                com.v2ray.ang.receiver.WidgetProvider.clearLive()
+            }
+            SilcoConnect.persistDisconnected()
+            // Kill switch + live TUN: internal stop enters the
+            // kill block in CoreVpnService. Otherwise stop+clear
+            // fully. Either way no fake Connected survives.
+            runCatching { serviceControl?.get()?.stopService(false) }
+            return false
         } finally {
             isReloading = false
         }
@@ -395,40 +430,38 @@ object CoreServiceManager {
             }
 
             ensureActive()
-            val initialResult = ConnectionTestResult(
-                delayMillis = time,
-                errorMessage = errorStr,
-                country = null,
-                ipAddress = null,
-            )
             if (time > 0) {
                 com.v2ray.ang.receiver.WidgetProvider.publishLive(service, time, null)
             }
-            withContext(Dispatchers.Main.immediate) {
-                if (isRunning()) {
-                    MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_RESULT, initialResult, requestId)
-                } else {
-                    MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_CANCEL, "", requestId)
-                    return@withContext
-                }
-            }
-
+            // One complete result only: the bare delay-only line
+            // (no flag, no country/IP) was an intermediate state
+            // that replaced the classic two-line bar. Fetch the
+            // exit country/IP first, then send once. If that
+            // lookup fails, the delay-only result is sent as-is.
+            var country: String? = null
+            var ipAddress: String? = null
             if (time >= 0) {
                 val endpoint = SpeedtestManager.getRemoteIPInfo()
-                if (endpoint != null && (endpoint.country != null || endpoint.ipAddress != null)) {
-                    ensureActive()
-                    val fullResult = ConnectionTestResult(
-                        delayMillis = time,
-                        errorMessage = errorStr,
-                        country = endpoint.country,
-                        ipAddress = endpoint.ipAddress,
-                    )
-                    com.v2ray.ang.receiver.WidgetProvider.publishLive(service, time, endpoint.country)
-                    withContext(Dispatchers.Main.immediate) {
-                        if (isRunning()) {
-                            MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_RESULT, fullResult, requestId)
-                        }
+                if (endpoint != null) {
+                    country = endpoint.country
+                    ipAddress = endpoint.ipAddress
+                    if (country != null || ipAddress != null) {
+                        com.v2ray.ang.receiver.WidgetProvider.publishLive(service, time, country)
                     }
+                }
+            }
+            ensureActive()
+            val result = ConnectionTestResult(
+                delayMillis = time,
+                errorMessage = errorStr,
+                country = country,
+                ipAddress = ipAddress,
+            )
+            withContext(Dispatchers.Main.immediate) {
+                if (isRunning()) {
+                    MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_RESULT, result, requestId)
+                } else {
+                    MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_CANCEL, "", requestId)
                 }
             }
         }.invokeOnCompletion { cause ->
@@ -551,6 +584,21 @@ object CoreServiceManager {
                 AppConfig.MSG_STATE_STOP -> {
                     val manual = intent.getStringExtra("content") == "manual"
                     LogUtil.i(AppConfig.TAG, "StartCore-Manager: Stop service manual=$manual")
+                    if (isOrderedBroadcast) resultCode = Activity.RESULT_OK
+                    if (manual) {
+                        // Tell the UI process first: its connect
+                        // job/monitors cancel there, so nothing
+                        // revives this manual stop. (stopCoreLoop
+                        // also reports manual when it runs.)
+                        MessageHelper.sendMsg2UI(
+                            serviceControl.getService(),
+                            AppConfig.MSG_STATE_STOP_SUCCESS, "manual"
+                        )
+                        SilcoConnect.persistDisconnected()
+                        runCatching {
+                            com.v2ray.ang.receiver.WidgetProvider.clearLive()
+                        }
+                    }
                     serviceControl.stopService(manual)
                 }
 
@@ -563,6 +611,11 @@ object CoreServiceManager {
                     val pendingResult = goAsync()
                     CoroutineScope(Dispatchers.Default).launch {
                         try {
+                            // Manual restart always runs (auto-retry
+                            // toggle gates automatic retries only).
+                            // Internal stop: kill switch may hold
+                            // the TUN, then the fresh start
+                            // re-establishes over it.
                             serviceControl.stopService()
                             delay(500L)
                             LauncherManager.startService(serviceControl.getService())

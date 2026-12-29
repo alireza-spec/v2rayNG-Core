@@ -233,6 +233,16 @@ fun MainScreen(
     var bottomBarWindowOffset by remember { mutableStateOf(Offset.Zero) }
     var bottomBarWindowSize by remember { mutableStateOf(IntSize.Zero) }
     var rootWindowOffset by remember { mutableStateOf(Offset.Zero) }
+    // Taps on a dialog/menu/drawer are not "outside the bar" taps:
+    // they must not dismiss the persistent speed result.
+    val anyDialogOpen = showDelAllConfirm || showDelDuplicateConfirm ||
+        showDelInvalidConfirm || showRemoveConfirm != null ||
+        deleteCurrentSubTarget != null || showDeleteAllSubsConfirm ||
+        shareTarget != null || shareQRCodeBitmap != null ||
+        showSubscriptionUpdateDialog || showModes || showConnectMenu ||
+        showSubImport || showImportServers || pendingImport != null ||
+        showDeleteSelectedConfirm || drawerState.isOpen
+    val latestAnyDialogOpen by rememberUpdatedState(anyDialogOpen)
 
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.settledPage }
@@ -472,6 +482,7 @@ fun MainScreen(
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val down = event.changes.firstOrNull { it.changedToDown() }
                             ?: continue
+                        if (latestAnyDialogOpen) continue
                         val pos = down.position + rootWindowOffset
                         val bar = bottomBarWindowOffset
                         val size = bottomBarWindowSize
@@ -719,19 +730,24 @@ fun MainScreen(
                     }
                 }
                 MainBottomBar(
+                    // Classic bar, exactly as before: a connected
+                    // normal config shows flag + "Connection
+                    // succeeded in X ms" + "(CC) IP" (displayText).
+                    // Lane messages (Psiphon/WARP/Smart) and
+                    // connecting progress still override; a normal
+                    // config's name never does.
                     displayText = if (silcoStatus.message.isNotEmpty() &&
-                        (silcoStatus.connecting || silcoStatus.connected)
+                        (silcoStatus.connecting ||
+                            (silcoStatus.connected &&
+                                silcoStatus.lane != SilcoConnect.Lane.NONE))
                     ) silcoStatus.message else displayText,
-                    flagCountryCode = when {
-                        silcoStatus.connected && silcoStatus.countryCode.length == 2 ->
-                            silcoStatus.countryCode
-                        // Generic test result after a process restart:
-                        // its country is the real exit code.
-                        uiState.status is MainStatus.ConnectionTest ->
-                            (uiState.status as MainStatus.ConnectionTest)
-                                .result.country.orEmpty()
-                        else -> ""
-                    },
+                    // Flag only in the classic connected state
+                    // (normal config, lane NONE): not beside lane,
+                    // connecting, speed or disconnected/test text.
+                    flagCountryCode = if (silcoStatus.connected &&
+                        silcoStatus.lane == SilcoConnect.Lane.NONE &&
+                        silcoStatus.countryCode.length == 2
+                    ) silcoStatus.countryCode else "",
                     isRunning = isRunning || silcoStatus.connected || silcoStatus.connecting,
                     isDarkTheme = isDarkTheme,
                     onAction = wrappedOnAction,

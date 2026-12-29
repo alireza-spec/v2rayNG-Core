@@ -440,7 +440,16 @@ object Utils {
      * @param ts timestamp in milliseconds or null
      * @param pattern SimpleDateFormat pattern, default "yyyy-MM-dd HH:mm"
      */
-    fun formatTimestamp(ts: Long?, pattern: String = "yyyy-MM-dd HH:mm", locale: Locale = Locale.getDefault()): String {
+    /**
+     * The APP language (Settings picker), not the system locale:
+     * dates/traffic in panels must follow the language the user
+     * picked in SilcoNG. Falls back to system for "auto".
+     */
+    fun appLocale(): Locale =
+        androidx.appcompat.app.AppCompatDelegate.getApplicationLocales().get(0)
+            ?: Locale.getDefault()
+
+    fun formatTimestamp(ts: Long?, pattern: String = "yyyy-MM-dd HH:mm", locale: Locale = appLocale()): String {
         if (ts == null || ts <= 0L) return ""
         return try {
             val sdf = SimpleDateFormat(pattern, locale)

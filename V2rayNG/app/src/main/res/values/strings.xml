@@ -907,7 +907,7 @@
     <string name="silco_warp_mtu">MTU</string>
     <string name="silco_warp_dns">DNS</string>
     <string name="silco_warp_noise">Noise / fragment tuning</string>
-    <string name="silco_warp_noise_desc">Sends noise packets before WireGuard handshake (Xray finalmask), MahsaNG style.</string>
+    <string name="silco_warp_noise_desc">Sends noise packets before the WireGuard handshake (Xray finalmask).</string>
     <string name="silco_warp_noise_rand">Noise size range, bytes</string>
     <string name="silco_warp_noise_delay">Noise delay range, ms</string>
     <string name="silco_warp_noise_count">Noise packets</string>
@@ -1125,7 +1125,7 @@
     <string name="silco_cdn_export_failed">Export failed for this config.</string>
     <string name="silco_cdn_aes_password">AES password</string>
     <string name="silco_cdn_export_aes">Copy AES link</string>
-    <string name="silco_cdn_aes_desc">SilcoNG AES format (AES-256-GCM, password-derived key). It is not MahsaNG-compatible — MahsaNG\'s encryption format is closed. Import it below with the same password.</string>
+    <string name="silco_cdn_aes_desc">SilcoNG AES format (AES-256-GCM, password-derived key). Import it below with the same password.</string>
     <string name="silco_cdn_aes_copied">AES link copied.</string>
     <string name="silco_cdn_aes_need_password">Set an AES password first.</string>
     <string name="silco_cdn_aes_import">Paste AES link to import</string>
@@ -1330,6 +1330,10 @@
     <string name="silco_subscription_cannot_copy">This subscription cannot be copied</string>
     <string name="silco_chain">Chain</string>
     <string name="silco_share_with_chain">Share config with chain</string>
+    <string name="silco_share_chain_locked">This config is locked and cannot be shared</string>
+    <string name="silco_share_chain_system">The chain target is a system profile and cannot be shared</string>
+    <string name="silco_share_chain_unsupported">This config type cannot be shared with its chain</string>
+    <string name="silco_share_chain_failed">Could not create the share link</string>
     <string name="silco_chain_alone">Alone</string>
     <string name="silco_chain_summary">This config connects after the chosen config; exit IP is this config. Alone = direct.</string>
     <string name="silco_spoof_sni">Fake SNI (SNI spoofing)</string>
@@ -1409,6 +1413,8 @@
     <string name="silco_copy_selected_links">Copy selected links</string>
     <string name="silco_pref_kill_switch">Kill switch</string>
     <string name="silco_pref_kill_switch_summary">Block internet if the VPN drops unexpectedly, until you reconnect or disconnect.</string>
+    <string name="silco_kill_switch_blocking_title">Kill switch blocking traffic</string>
+    <string name="silco_kill_switch_blocking_text">VPN dropped. Internet is blocked so your real IP does not leak. Reconnect, or tap Stop to disconnect and unblock.</string>
     <string name="silco_pref_allow_plain_vless">Allow VLESS without TLS</string>
     <string name="silco_pref_allow_plain_vless_summary">Let plain VLESS configs without TLS connect. Turn off to refuse them.</string>
     <string name="silco_pref_keep_alive">Keep connection warm</string>
@@ -1438,8 +1444,12 @@
     <string name="silco_scan_masque_tls_note">No MASQUE config selected: TLS handshake check only. Select one for full verification.</string>
     <string name="silco_scan_run">Scan IPs</string>
     <string name="silco_scan_none">No IP answered; try again.</string>
+    <string name="silco_scan_invalid_targets">Invalid IP or range. Use IPv4 addresses or CIDR ranges like 162.159.192.0/24.</string>
+    <string name="silco_scan_invalid_port">Port must be between 1 and 65535.</string>
     <string name="silco_scan_tap_hint">Tap a result to use it on the selected config, or copy it.</string>
     <string name="silco_scan_applied">Applied to selected config: %1$s</string>
     <string name="silco_scan_verified">Verified in this scan</string>
     <string name="silco_scan_tls_only">TLS handshake answered</string>
+    <string name="silco_delete_subscriptions_confirm_count">Delete %1$d subscriptions and their configs? Default and Emergency stay.</string>
+    <string name="silco_owner_try_again">Try again in %1$d s</string>
 </resources>

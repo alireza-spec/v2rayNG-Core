@@ -14,7 +14,7 @@
     <string name="pull_down_to_refresh">اسحب لأسفل للتحديث!</string>
 
     <!-- Notifications -->
-    <string name="notification_channel_service">خدمة v2rayNG</string>
+    <string name="notification_channel_service">خدمة SilcoNG</string>
     <string name="notification_channel_subscription_updates">تحديثات الاشتراكات</string>
     <string name="notification_channel_connection_checks">فحوص الاتصال</string>
     <string name="notification_action_stop_v2ray">إيقاف</string>
@@ -965,7 +965,7 @@
     <string name="silco_warp_mtu">MTU</string>
     <string name="silco_warp_dns">DNS</string>
     <string name="silco_warp_noise">ضبط التشويش / التفتيت</string>
-    <string name="silco_warp_noise_desc">يرسل حزم تشويش قبل مصافحة WireGuard (Xray finalmask)، على طريقة MahsaNG.</string>
+    <string name="silco_warp_noise_desc">يرسل حزم تشويش قبل مصافحة WireGuard ‏(Xray finalmask).</string>
     <string name="silco_warp_noise_rand">نطاق حجم التشويش، بايت</string>
     <string name="silco_warp_noise_delay">نطاق تأخير التشويش، ms</string>
     <string name="silco_warp_noise_count">حزم التشويش</string>
@@ -1179,7 +1179,7 @@
     <string name="silco_cdn_export_failed">فشل التصدير لهذا التكوين.</string>
     <string name="silco_cdn_aes_password">كلمة مرور AES</string>
     <string name="silco_cdn_export_aes">نسخ رابط AES</string>
-    <string name="silco_cdn_aes_desc">صيغة AES الخاصة بـSilcoNG ‏(AES-256-GCM، مفتاح مشتق من كلمة المرور). ليست متوافقة مع MahsaNG — صيغة تشفير MahsaNG مغلقة. استوردها أدناه بكلمة المرور نفسها.</string>
+    <string name="silco_cdn_aes_desc">صيغة AES الخاصة بـSilcoNG ‏(AES-256-GCM، مفتاح مشتق من كلمة المرور). استوردها أدناه بكلمة المرور نفسها.</string>
     <string name="silco_cdn_aes_copied">نُسخ رابط AES.</string>
     <string name="silco_cdn_aes_need_password">عيّن كلمة مرور AES أولًا.</string>
     <string name="silco_cdn_aes_import">الصق رابط AES للاستيراد</string>
@@ -1331,6 +1331,10 @@
     <string name="silco_subscription_cannot_copy">لا يمكن نسخ هذا الاشتراك</string>
     <string name="silco_chain">السلسلة (Chain)</string>
     <string name="silco_share_with_chain">مشاركة الإعداد مع السلسلة</string>
+    <string name="silco_share_chain_locked">هذا الإعداد مقفل ولا يمكن مشاركته</string>
+    <string name="silco_share_chain_system">هدف السلسلة ملف نظام ولا يمكن مشاركته</string>
+    <string name="silco_share_chain_unsupported">لا يمكن مشاركة هذا النوع من الإعداد مع سلسلته</string>
+    <string name="silco_share_chain_failed">تعذر إنشاء رابط المشاركة</string>
     <string name="silco_chain_alone">وحده (Alone)</string>
     <string name="silco_chain_summary">يتصل هذا التكوين بعد التكوين المختار؛ عنوان الخروج هو هذا التكوين. وحده يعني مباشر.</string>
     <string name="silco_spoof_sni">SNI مزيف (انتحال SNI)</string>
@@ -1410,6 +1414,8 @@
     <string name="silco_copy_selected_links">نسخ روابط المحدد</string>
     <string name="silco_pref_kill_switch">مفتاح الإيقاف</string>
     <string name="silco_pref_kill_switch_summary">حظر الإنترنت إذا انقطع VPN فجأة حتى تعيد الاتصال أو تفصل بنفسك.</string>
+    <string name="silco_kill_switch_blocking_title">مفتاح الإيقاف يحظر حركة المرور</string>
+    <string name="silco_kill_switch_blocking_text">انقطع VPN. الإنترنت محظور حتى لا يتسرب عنوان IP الحقيقي. أعد الاتصال، أو اضغط إيقاف للفصل وإلغاء الحظر.</string>
     <string name="silco_pref_allow_plain_vless">السماح بـ VLESS بدون TLS</string>
     <string name="silco_pref_allow_plain_vless_summary">السماح لملفات VLESS بدون TLS بالاتصال. أوقفها لرفضها.</string>
     <string name="silco_pref_keep_alive">إبقاء الاتصال نشطًا</string>
@@ -1439,8 +1445,12 @@
     <string name="silco_scan_masque_tls_note">لم يتم اختيار إعداد MASQUE: فحص مصافحة TLS فقط. اختر واحداً للتحقق الكامل.</string>
     <string name="silco_scan_run">مسح العناوين</string>
     <string name="silco_scan_none">لم يرد أي عنوان؛ حاول مرة أخرى.</string>
+    <string name="silco_scan_invalid_targets">عنوان IP أو نطاق غير صالح. استخدم عناوين IPv4 أو نطاقات CIDR مثل 162.159.192.0/24.</string>
+    <string name="silco_scan_invalid_port">يجب أن يكون المنفذ بين 1 و65535.</string>
     <string name="silco_scan_tap_hint">اضغط على نتيجة لاستخدامها في الإعداد المحدد أو نسخها.</string>
     <string name="silco_scan_applied">طُبّق على الإعداد المحدد: %1$s</string>
     <string name="silco_scan_verified">تم التحقق في هذا المسح</string>
     <string name="silco_scan_tls_only">ردّت مصافحة TLS</string>
+    <string name="silco_delete_subscriptions_confirm_count">حذف %1$d اشتراكًا وإعداداته؟ يبقى الافتراضي والطوارئ.</string>
+    <string name="silco_owner_try_again">حاول مجددًا بعد %1$d ث</string>
 </resources>

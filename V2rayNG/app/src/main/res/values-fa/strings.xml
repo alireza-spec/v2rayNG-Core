@@ -894,7 +894,7 @@
     <string name="silco_warp_mtu">MTU</string>
     <string name="silco_warp_dns">DNS</string>
     <string name="silco_warp_noise">نویز / تنظیم فرگمنت</string>
-    <string name="silco_warp_noise_desc">قبل از هندشیک WireGuard پکت نویز می‌فرسته، به سبک MahsaNG.</string>
+    <string name="silco_warp_noise_desc">قبل از هندشیک WireGuard پکت نویز می‌فرسته (Xray finalmask).</string>
     <string name="silco_warp_noise_rand">بازه اندازه نویز، بایت</string>
     <string name="silco_warp_noise_delay">بازه تأخیر نویز، میلی‌ثانیه</string>
     <string name="silco_warp_noise_count">تعداد پکت نویز</string>
@@ -1112,7 +1112,7 @@
     <string name="silco_cdn_export_failed">خروجی این کانفیگ نشد.</string>
     <string name="silco_cdn_aes_password">رمز AES</string>
     <string name="silco_cdn_export_aes">کپی لینک AES</string>
-    <string name="silco_cdn_aes_desc">فرمت AES سیلکونگه (AES-256-GCM با کلید ساخته‌شده از رمز). با مهساانگ سازگار نیست؛ فرمت رمزنگاری مهساانگ بسته‌ست. پایین با همون رمز واردش کن.</string>
+    <string name="silco_cdn_aes_desc">فرمت AES سیلکونگه (AES-256-GCM با کلید ساخته‌شده از رمز). پایین با همون رمز واردش کن.</string>
     <string name="silco_cdn_aes_copied">لینک AES کپی شد.</string>
     <string name="silco_cdn_aes_need_password">اول یه رمز AES بذار.</string>
     <string name="silco_cdn_aes_import">لینک AES رو برای ورود بچسبون</string>
@@ -1328,6 +1328,10 @@
     <string name="silco_subscription_cannot_copy">این ساب قابل کپی کردن نیست</string>
     <string name="silco_chain">زنجیره (Chain)</string>
     <string name="silco_share_with_chain">اشتراک‌گذاری کانفیگ با زنجیره</string>
+    <string name="silco_share_chain_locked">این کانفیگ قفل است و اشتراک‌گذاری نمی‌شود</string>
+    <string name="silco_share_chain_system">هدف زنجیره پروفایل سیستمی است و اشتراک‌گذاری نمی‌شود</string>
+    <string name="silco_share_chain_unsupported">این نوع کانفیگ با زنجیره‌اش اشتراک‌گذاری نمی‌شود</string>
+    <string name="silco_share_chain_failed">لینک اشتراک ساخته نشد</string>
     <string name="silco_chain_alone">تنها (Alone)</string>
     <string name="silco_chain_summary">این کانفیگ بعد از کانفیگ انتخابی وصل می‌شود؛ آی‌پی خروجی همین کانفیگ است. تنها یعنی مستقیم.</string>
     <string name="silco_spoof_sni">SNI جعلی (اسپوفینگ)</string>
@@ -1407,6 +1411,8 @@
     <string name="silco_copy_selected_links">کپی لینک انتخاب‌شده‌ها</string>
     <string name="silco_pref_kill_switch">کیل‌سوییچ</string>
     <string name="silco_pref_kill_switch_summary">اگه VPN یهو قطع شد اینترنت بسته می‌مونه تا دوباره وصل شی یا خودت قطع کنی.</string>
+    <string name="silco_kill_switch_blocking_title">کیل‌سوییچ ترافیکو بسته</string>
+    <string name="silco_kill_switch_blocking_text">VPN قطع شد. اینترنت بسته‌ست تا آی‌پی واقعیت لو نره. دوباره وصل شو، یا Stop رو بزن تا قطع کنی و باز بشه.</string>
     <string name="silco_pref_allow_plain_vless">اجازه VLESS بدون TLS</string>
     <string name="silco_pref_allow_plain_vless_summary">کانفیگای VLESS بدون TLS وصل می‌شن. خاموش کنی رد می‌شن.</string>
     <string name="silco_pref_keep_alive">گرم نگه داشتن اتصال</string>
@@ -1436,8 +1442,12 @@
     <string name="silco_scan_masque_tls_note">کانفیگ مسک انتخاب نشده: فقط هندشیک TLS چک می‌شه. واسه چک کامل یکی انتخاب کن.</string>
     <string name="silco_scan_run">اسکن آی‌پی</string>
     <string name="silco_scan_none">هیچ آی‌پی جواب نداد؛ دوباره تلاش کن.</string>
+    <string name="silco_scan_invalid_targets">آی‌پی یا رنج نامعتبره. آی‌پی نسخه ۴ یا رنج CIDR مثل 162.159.192.0/24 بزن.</string>
+    <string name="silco_scan_invalid_port">پورت باید بین ۱ تا ۶۵۵۳۵ باشه.</string>
     <string name="silco_scan_tap_hint">رو نتیجه بزن تا رو کانفیگ انتخابی اعمال شه، یا کپی شه.</string>
     <string name="silco_scan_applied">رو کانفیگ انتخابی اعمال شد: %1$s</string>
     <string name="silco_scan_verified">تو همین اسکن چک شد</string>
     <string name="silco_scan_tls_only">هندشیک TLS جواب داد</string>
+    <string name="silco_delete_subscriptions_confirm_count">%1$d اشتراک و کانفیگ‌هاشون حذف بشن؟ پیش‌فرض و Emergency می‌مونن.</string>
+    <string name="silco_owner_try_again">%1$d ثانیه دیگه دوباره تلاش کن</string>
 </resources>

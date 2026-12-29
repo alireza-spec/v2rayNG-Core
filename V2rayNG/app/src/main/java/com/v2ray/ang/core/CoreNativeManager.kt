@@ -32,6 +32,11 @@ object CoreNativeManager {
      * and test processes ("keeps stopping", testing stuck forever).
      * Callers that need the core check the result / a null controller.
      */
+    // Synchronized: probe threads may race the first init; later
+    // callers wait for the real init instead of seeing the CAS flag
+    // set early and probing before the env exists. Never call this
+    // on a foreground-service main thread (5s FGS deadline).
+    @Synchronized
     fun initCoreEnv(context: Context?): Boolean {
         if (!initialized.compareAndSet(false, true)) {
             LogUtil.d(AppConfig.TAG, "V2Ray core environment already initialized, skipping")

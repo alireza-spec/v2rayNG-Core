@@ -14,7 +14,7 @@
     <string name="pull_down_to_refresh">請下拉重新整理！</string>
 
     <!-- Notifications -->
-    <string name="notification_channel_service">v2rayNG 服務</string>
+    <string name="notification_channel_service">SilcoNG 服務</string>
     <string name="notification_channel_subscription_updates">訂閱更新</string>
     <string name="notification_channel_connection_checks">連線檢查</string>
     <string name="notification_action_stop_v2ray">停止</string>
@@ -955,7 +955,7 @@
     <string name="silco_warp_mtu">MTU</string>
     <string name="silco_warp_dns">DNS</string>
     <string name="silco_warp_noise">雜訊 / 分段調校</string>
-    <string name="silco_warp_noise_desc">在 WireGuard 握手前傳送雜訊包（Xray finalmask），MahsaNG 風格。</string>
+    <string name="silco_warp_noise_desc">在 WireGuard 握手前傳送雜訊包（Xray finalmask）。</string>
     <string name="silco_warp_noise_rand">雜訊大小範圍，位元組</string>
     <string name="silco_warp_noise_delay">雜訊延遲範圍，ms</string>
     <string name="silco_warp_noise_count">雜訊包數量</string>
@@ -1169,7 +1169,7 @@
     <string name="silco_cdn_export_failed">此設定檔匯出失敗。</string>
     <string name="silco_cdn_aes_password">AES 密碼</string>
     <string name="silco_cdn_export_aes">複製 AES 連結</string>
-    <string name="silco_cdn_aes_desc">SilcoNG AES 格式（AES-256-GCM，金鑰由密碼派生）。不相容 MahsaNG —— MahsaNG\'s 加密格式並未公開。請在下方使用相同密碼匯入。</string>
+    <string name="silco_cdn_aes_desc">SilcoNG AES 格式（AES-256-GCM，金鑰由密碼派生）。請在下方使用相同密碼匯入。</string>
     <string name="silco_cdn_aes_copied">已複製 AES 連結。</string>
     <string name="silco_cdn_aes_need_password">請先設定 AES 密碼。</string>
     <string name="silco_cdn_aes_import">貼上 AES 連結以匯入</string>
@@ -1321,6 +1321,10 @@
     <string name="silco_subscription_cannot_copy">此訂閱無法複製</string>
     <string name="silco_chain">鏈式 (Chain)</string>
     <string name="silco_share_with_chain">分享帶鏈式的設定</string>
+    <string name="silco_share_chain_locked">此設定已鎖定，無法分享</string>
+    <string name="silco_share_chain_system">鏈式目標是系統設定，無法分享</string>
+    <string name="silco_share_chain_unsupported">此類型的設定無法帶鏈式分享</string>
+    <string name="silco_share_chain_failed">無法建立分享連結</string>
     <string name="silco_chain_alone">單獨 (Alone)</string>
     <string name="silco_chain_summary">此設定在所選設定之後連線；出口 IP 為此設定。單獨表示直連。</string>
     <string name="silco_spoof_sni">偽造 SNI（SNI 欺騙）</string>
@@ -1400,6 +1404,8 @@
     <string name="silco_copy_selected_links">複製所選連結</string>
     <string name="silco_pref_kill_switch">Kill switch</string>
     <string name="silco_pref_kill_switch_summary">VPN 意外中斷時阻斷網路，直到重新連線或手動中斷。</string>
+    <string name="silco_kill_switch_blocking_title">Kill switch 正在阻斷流量</string>
+    <string name="silco_kill_switch_blocking_text">VPN 已中斷。網際網路已被阻斷，以免洩漏您的真實 IP。請重新連線，或點按「停止」中斷並解除阻斷。</string>
     <string name="silco_pref_allow_plain_vless">允許無 TLS 的 VLESS</string>
     <string name="silco_pref_allow_plain_vless_summary">允許無 TLS 的 VLESS 設定連線。關閉則拒絕。</string>
     <string name="silco_pref_keep_alive">保持連線活躍</string>
@@ -1429,8 +1435,12 @@
     <string name="silco_scan_masque_tls_note">未選擇 MASQUE 設定：僅檢查 TLS 交握。選擇一個可完整驗證。</string>
     <string name="silco_scan_run">掃描 IP</string>
     <string name="silco_scan_none">沒有 IP 回應；請重試。</string>
+    <string name="silco_scan_invalid_targets">IP 或網段無效。請使用 IPv4 位址或 CIDR 網段，如 162.159.192.0/24。</string>
+    <string name="silco_scan_invalid_port">連接埠必須在 1 到 65535 之間。</string>
     <string name="silco_scan_tap_hint">點按結果可套用到所選設定，或複製它。</string>
     <string name="silco_scan_applied">已套用到所選設定：%1$s</string>
     <string name="silco_scan_verified">已在本次掃描中驗證</string>
     <string name="silco_scan_tls_only">TLS 交握已回應</string>
+    <string name="silco_delete_subscriptions_confirm_count">刪除 %1$d 個訂閱及其設定？Default 和 Emergency 會保留。</string>
+    <string name="silco_owner_try_again">%1$d 秒後重試</string>
 </resources>

@@ -22,6 +22,10 @@
 
 SilcoNG is a Persian-first Android VPN client based on v2rayNG, with its own dedicated sections. Light, fast and smooth, even on weak phones.
 
+## What's new in v1.1.4
+
+Bug-fix release after a full audit. Fixed: crash during Emergency update / ping test, bottom connection bar back to classic (flag, ping, country, IP; hold 1.5s only for live speed), chain share with Emergency targets, widget Connecting/flag/live ping correctness, single correct-mode notification, manual stop from notification/widget/QS no longer revives, widget/QS/boot respect the chosen mode, kill switch on core-start failure, ping concurrency truly limited (light with 1,000 configs), light test no longer marks WireGuard/MASQUE dead, chained configs ping through their chain, scanner validation and exit-only endpoint swap, chain import crash-safety and delete-to-Alone everywhere, Emergency dedupe/registry safety, subscription bulk update/delete correctness, settings search to the exact row, true named themes, and many smaller fixes. Light and smooth as before.
+
 ## What's new in v1.1.3
 
 - **Smart mode, subscription by subscription**: Smart tests one subscription at a time (test, sort, connect); a dead subscription moves to the next one, Psiphon and WARP stay last.
@@ -88,6 +92,10 @@ SilcoNG is based on v2rayNG by 2dust and is released under GPL-3.0. The WARP eng
 
 # SilcoNG (فارسی)
 SilcoNG کلاینت VPN اندروید فارسی‌محور است؛ بر پایه v2rayNG ساخته شده و بخش‌های اختصاصی خودش را دارد. سبک، سریع و روان، حتی روی گوشی‌های ضعیف.
+
+## تازه‌های نسخه 1.1.4
+
+نسخه رفع باگ بعد ممیزی کامل. درست شد: کرش موقع آپدیت Emergency و تست پینگ، کادر پایین برگشت به حالت کلاسیک (پرچم، پینگ، کشور، آی‌پی؛ نگه داشتن فقط واسه سرعت زنده)، اشتراک زنجیره با هدف Emergency، درستی ویجت و پرچم و پینگ زنده، یک نوتیفیکیشن درست، قطع دستی از نوتیفیکیشن و ویجت دیگه وصل نمی‌شه، ویجت و بوت حالت انتخابی رو رعایت می‌کنن، Kill Switch موقع خطای شروع، محدودیت واقعی تست همزمان و سبکی با هزار کانفیگ، تست سبک دیگه وایرگارد و مسک رو مرده نمی‌زنه، پینگ زنجیره‌ای از تو زنجیره، اعتبارسنجی اسکنر، امنیت ایمپورت زنجیره و Alone شدن بعد حذف، امنیت Emergency، درستی آپدیت و حذف دسته‌ای ساب، جست‌وجوی تنظیمات تا خود ردیف، تم‌های واقعی و کلی اصلاح کوچیک. سبک و روان مثل قبل.
 
 ## تازه‌های نسخه 1.1.3
 

@@ -37,6 +37,10 @@ class CoreVpnService : VpnService(), ServiceControl {
      *  every packet, after an unexpected/internal stop. Released
      *  only by a manual disconnect or a fresh connect. */
     @Volatile private var killSwitchBlocking = false
+    /** True only while [mInterface] is an open, established TUN.
+     *  A failed establish must not leave a stale closed
+     *  descriptor that kill-switch logic treats as blocking. */
+    @Volatile private var interfaceValid = false
 
     private fun killSwitchEnabled(): Boolean =
         MmkvManager.decodeSettingsBool(
@@ -71,7 +75,8 @@ class CoreVpnService : VpnService(), ServiceControl {
         // set to false at the start of stopAllService(), so this guard prevents a double-close.
         if (isRunning || killSwitchBlocking) {
             try {
-                if (::mInterface.isInitialized) {
+                if (::mInterface.isInitialized && interfaceValid) {
+                    interfaceValid = false
                     mInterface.close()
                     LogUtil.i(AppConfig.TAG, "StartCore-VPN: VPN interface closed in onDestroy")
                 }
@@ -87,10 +92,15 @@ class CoreVpnService : VpnService(), ServiceControl {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Foreground first (FGS contract), but a notification/native failure here
         // must stop this service cleanly instead of crashing the daemon process.
-        try {
+        val foregroundOk = try {
             NotificationManager.ensureForeground()
         } catch (t: Throwable) {
             LogUtil.e(AppConfig.TAG, "StartCore-VPN: ensureForeground failed", t)
+            false
+        }
+        if (!foregroundOk) {
+            // FGS contract cannot be met: stop cleanly instead
+            // of swallow-and-continue into an FGS crash.
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -114,7 +124,7 @@ class CoreVpnService : VpnService(), ServiceControl {
         }
         if (!setupOk) {
             unlockStart()
-            if (killSwitchEnabled() && ::mInterface.isInitialized) {
+            if (killSwitchEnabled() && interfaceValid) {
                 // Interface exists but setup failed: hold the TUN as
                 // a blackhole instead of leaking traffic direct.
                 enterKillSwitchBlock("setup failed")
@@ -129,6 +139,10 @@ class CoreVpnService : VpnService(), ServiceControl {
             startService()
         } catch (t: Throwable) {
             LogUtil.e(AppConfig.TAG, "StartCore-VPN: startService failed", t)
+            if (killSwitchEnabled() && interfaceValid) {
+                enterKillSwitchBlock("core start failed")
+                return START_STICKY
+            }
             runCatching { stopAllService() }
             return START_NOT_STICKY
         }
@@ -140,13 +154,20 @@ class CoreVpnService : VpnService(), ServiceControl {
     }
 
     override fun startService() {
-        if (!::mInterface.isInitialized) {
+        if (!::mInterface.isInitialized || !interfaceValid) {
             LogUtil.e(AppConfig.TAG, "StartCore-VPN: Interface not initialized")
             return
         }
         if (!CoreServiceManager.startCoreLoop(mInterface)) {
             LogUtil.e(AppConfig.TAG, "StartCore-VPN: Failed to start core loop")
-            stopAllService()
+            // Kill switch: a core that failed to start behind a
+            // live TUN must blackhole, not tear the TUN down and
+            // leak traffic direct. Manual stop releases.
+            if (killSwitchEnabled() && interfaceValid) {
+                enterKillSwitchBlock("core loop failed to start")
+            } else {
+                stopAllService()
+            }
             return
         }
 
@@ -159,8 +180,8 @@ class CoreVpnService : VpnService(), ServiceControl {
     }
 
     override fun stopService(manual: Boolean) {
-        if (!manual && killSwitchEnabled() && isRunning &&
-            ::mInterface.isInitialized
+        if (!manual && killSwitchEnabled() && interfaceValid &&
+            (isRunning || killSwitchBlocking)
         ) {
             enterKillSwitchBlock("internal stop")
             return
@@ -186,7 +207,16 @@ class CoreVpnService : VpnService(), ServiceControl {
         runCatching { CoreServiceManager.stopCoreLoop() }
         // Manual stop must still reach us to release the block.
         CoreServiceManager.reregisterMessageReceiver(this)
-        runCatching { NotificationManager.ensureForeground() }
+        // Explicit kill-block notification (traffic blocked,
+        // stop releases), never a connected-looking one. If even
+        // that cannot go foreground, stopSelf rather than crash.
+        if (!runCatching {
+                NotificationManager.showKillSwitchBlockNotification()
+            }.getOrDefault(false)
+        ) {
+            LogUtil.e(AppConfig.TAG, "StartCore-VPN: kill-block foreground failed")
+            stopSelf()
+        }
     }
 
     override fun vpnProtect(socket: Int): Boolean {
@@ -242,15 +272,25 @@ class CoreVpnService : VpnService(), ServiceControl {
         // closing first opened a direct-traffic leak window on
         // every reconnect (and would defeat the kill switch).
         try {
-            val old = if (::mInterface.isInitialized) mInterface else null
-            mInterface = builder.establish()!!
+            val old = if (::mInterface.isInitialized && interfaceValid) {
+                mInterface
+            } else null
+            val established = builder.establish()
+                ?: throw IllegalStateException("VPN establish returned null")
+            mInterface = established
+            interfaceValid = true
             isRunning = true
             killSwitchBlocking = false
             runCatching { old?.close() }
             return true
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to establish VPN interface", e)
-            stopAllService()
+            // Do NOT stopAllService here: if a previous TUN is
+            // still valid, the caller enters the kill-switch
+            // block on it; tearing it down first was the leak.
+            // With no valid interface there is nothing to block
+            // with and the caller stops the service.
+            isRunning = interfaceValid
         }
         return false
     }
@@ -434,7 +474,8 @@ class CoreVpnService : VpnService(), ServiceControl {
             }
 
             try {
-                if (::mInterface.isInitialized) {
+                if (::mInterface.isInitialized && interfaceValid) {
+                    interfaceValid = false
                     mInterface.close()
                     LogUtil.i(AppConfig.TAG, "StartCore-VPN: VPN interface closed")
                 }

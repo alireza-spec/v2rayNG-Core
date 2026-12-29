@@ -39,6 +39,22 @@ class SubscriptionUpdateViewModel(application: Application) : BaseViewModel(appl
         subId: String? = null,
         onLoadingStateChanged: ((Boolean) -> Unit)? = null,
         onUpdated: (() -> Unit)? = null
+    ) = updateSubscriptionsOnly(
+        subIds = subId?.let { listOf(it) },
+        onLoadingStateChanged = onLoadingStateChanged,
+        onUpdated = onUpdated
+    )
+
+    /**
+     * One batch call for exactly [subIds] (null = every subscription).
+     * Selected-subs update used to fire one call per sub: the first
+     * took the [updating] latch and every later call was dropped as
+     * "already updating", so only the first selected sub updated.
+     */
+    fun updateSubscriptionsOnly(
+        subIds: List<String>?,
+        onLoadingStateChanged: ((Boolean) -> Unit)? = null,
+        onUpdated: (() -> Unit)? = null
     ) {
         if (!updating.compareAndSet(false, true)) {
             toast(R.string.silco_emergency_fetching)
@@ -49,20 +65,17 @@ class SubscriptionUpdateViewModel(application: Application) : BaseViewModel(appl
             onLoadingStateChanged?.invoke(true)
             try {
                 val result = withContext(Dispatchers.IO) {
-                    if (subId != null) {
-                        val subCache = MmkvManager.decodeSubscriptions().find { it.guid == subId }
-                        when {
-                            subCache == null -> SubscriptionUpdateResult()
-                            subCache.subscription.remarks == SilcoConnect.EMERGENCY_NAME ->
-                                updateEmergency()
-                            else -> AngConfigManager.updateConfigViaSub(subCache)
+                    val all = MmkvManager.decodeSubscriptions()
+                    val targets = if (subIds == null) all
+                        else all.filter { it.guid in subIds.toSet() }
+                    val emergency = if (targets.any {
+                            it.subscription.remarks == SilcoConnect.EMERGENCY_NAME
                         }
-                    } else {
-                        val emergency = if (MmkvManager.decodeSubscriptions()
-                                .any { it.subscription.remarks == SilcoConnect.EMERGENCY_NAME }
-                        ) updateEmergency() else SubscriptionUpdateResult()
-                        emergency + AngConfigManager.updateConfigViaSubAll()
+                    ) updateEmergency() else SubscriptionUpdateResult()
+                    val regular = targets.filter {
+                        it.subscription.remarks != SilcoConnect.EMERGENCY_NAME
                     }
+                    emergency + AngConfigManager.updateConfigViaSubs(regular)
                 }
 
                 when {

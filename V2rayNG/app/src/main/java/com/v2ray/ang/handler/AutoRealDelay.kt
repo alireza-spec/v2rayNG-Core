@@ -82,11 +82,15 @@ object AutoRealDelay {
     ): Boolean = !autoBatchQueuedForGroup && autoSortEnabled
 
     /**
-     * Watchdog budget for one auto batch: the same bulk formula as
-     * the manual bulk test (waves of [concurrency] parallel probes,
-     * 15s per config, +20s grace), not a serial per-config sum that
-     * parked the queue for over an hour on a 1,000-config batch.
+     * Stall budget for one auto batch: the watchdog is progress-
+     * based (every result reschedules it), so a slow-but-moving
+     * batch — serialized chained WireGuard included — is never
+     * cancelled for taking long in total. Only a batch with no
+     * result for this long is treated as a dead test process. The
+     * per-config probe cap is 45s, so 75s of silence is conclusive.
      */
+    internal const val WATCHDOG_STALL_MS = 75_000L
+
     internal fun watchdogMs(count: Int, concurrency: Int): Long {
         if (count <= 0) return 0L
         val parallel = concurrency.coerceAtLeast(1)
@@ -347,6 +351,8 @@ object AutoRealDelay {
                         // -1ms stayed on top after auto ping).
                         val result = intent?.serializable<RealPingResult>("content")
                         if (result != null) {
+                            // Progress: push the stall watchdog out.
+                            scheduleWatchdogLocked(ctx, requestId)
                             runningResults[result.guid] = result.delayMillis
                             // MMKV write off the main thread (see
                             // persistExecutor); the in-memory map
@@ -413,6 +419,53 @@ object AutoRealDelay {
         }
     }
 
+    /**
+     * (Re)arm the progress watchdog for [requestId]. On a stall the
+     * test service is cancelled first and the next batch held until
+     * its cancel broadcast (or a 5s grace) — starting the next batch
+     * beside a still-running worker made two workers test at once.
+     */
+    private fun scheduleWatchdogLocked(ctx: Context, requestId: String) {
+        watchdogFuture?.cancel(false)
+        watchdogFuture = watchdogExecutor.schedule({
+            synchronized(lock) {
+                if (runningRequestId != requestId) return@synchronized
+                LogUtil.w(
+                    AppConfig.TAG,
+                    "AutoRealDelay: watchdog stall, cancelling test service"
+                )
+                running = null
+                runningRequestId = null
+                runningResults.clear()
+                watchdogFuture = null
+                cancelledRequestId = requestId
+                cancelledUntilMs = System.currentTimeMillis() + 5_000L
+                runCatching {
+                    MessageHelper.sendMsg2TestService(
+                        ctx,
+                        TestServiceMessage(
+                            key = AppConfig.MSG_MEASURE_CONFIG_CANCEL
+                        ),
+                        requestId
+                    )
+                }.onFailure {
+                    LogUtil.e(
+                        AppConfig.TAG,
+                        "AutoRealDelay: watchdog cancel failed", it
+                    )
+                }
+                watchdogExecutor.schedule({
+                    synchronized(lock) {
+                        if (cancelledRequestId == requestId) {
+                            cancelledRequestId = null
+                            startNextLocked(ctx)
+                        }
+                    }
+                }, 5_000L, TimeUnit.MILLISECONDS)
+            }
+        }, WATCHDOG_STALL_MS, TimeUnit.MILLISECONDS)
+    }
+
     private fun startNextLocked(ctx: Context) {
         if (running != null) return
         // A just-cancelled worker may still be stopping in the test
@@ -455,25 +508,6 @@ object AutoRealDelay {
             startNextLocked(ctx)
             return
         }
-        // Watchdog: if the test process died without a finish/cancel
-        // broadcast, unstick the queue instead of blocking forever.
-        // Bulk formula with the real-ping concurrency the worker
-        // actually runs at (waves x 15s + 20s grace).
-        val watchdogBudgetMs = watchdogMs(
-            next.guids.size,
-            runCatching { SettingsManager.getRealPingConcurrency() }.getOrDefault(8)
-        )
-        watchdogFuture = watchdogExecutor.schedule({
-            synchronized(lock) {
-                if (runningRequestId == requestId) {
-                    LogUtil.w(AppConfig.TAG, "AutoRealDelay: watchdog, next batch")
-                    running = null
-                    runningRequestId = null
-                    runningResults.clear()
-                    watchdogFuture = null
-                    startNextLocked(ctx)
-                }
-            }
-        }, watchdogBudgetMs, TimeUnit.MILLISECONDS)
+        scheduleWatchdogLocked(ctx, requestId)
     }
 }

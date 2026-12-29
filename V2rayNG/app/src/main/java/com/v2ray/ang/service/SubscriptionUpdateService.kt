@@ -53,7 +53,13 @@ class SubscriptionUpdateService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        CoreNativeManager.initCoreEnv(this)
+        // No native init here: it runs before startForeground() and
+        // can exceed the 5s foreground-service deadline on a cold
+        // process (CoreTestService crashed exactly this way,
+        // 2026-12-29). Init lazily on the IO scope instead.
+        serviceScope.launch {
+            runCatching { CoreNativeManager.initCoreEnv(this@SubscriptionUpdateService) }
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

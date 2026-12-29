@@ -12,6 +12,7 @@ import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.dto.entities.SubscriptionUsageInfo
 import com.v2ray.ang.enums.EConfigType
+import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.isNotNullEmpty
 import com.v2ray.ang.fmt.CustomFmt
 import com.v2ray.ang.fmt.CustomOutboundFmt
@@ -279,6 +280,16 @@ object AngConfigManager {
         try {
             val config = MmkvManager.decodeServerConfig(guid) ?: return ""
 
+            // A chained config shared as a plain URI silently loses
+            // its chain. Every share path (single, list/bulk, QR)
+            // routes it through silcong://c/ instead; when the chain
+            // cannot be shared the link is empty, never a bare URI.
+            if (!config.chainAfterGuid.isNullOrBlank() ||
+                !config.chainAfterRemarks.isNullOrBlank()
+            ) {
+                return shareChainLinkResult(config, guid).link
+            }
+
             if (!isExportableConfigType(config.configType)) return ""
             val body = when (config.configType) {
                 EConfigType.VMESS -> VmessFmt.toUri(config)
@@ -371,49 +382,109 @@ object AngConfigManager {
         val profiles: List<ProfileItem> = emptyList()
     )
 
+    /** Why a chain share could not be built; shown to the user. */
+    enum class ShareChainError { MAIN_LOCKED, SYSTEM_HOP, UNSUPPORTED, FAILED }
+
+    data class ShareChainResult(
+        val link: String = "",
+        val error: ShareChainError? = null
+    )
+
     /**
      * Share link for [main] together with its whole chain
-     * (silcong://c/...), or just [main] when it is Alone — including
-     * when its chain target no longer exists. Empty when any profile
-     * in the chain is locked (Emergency/system) or not exportable:
+     * (silcong://c/...), or just [main] when it is Alone. A chain
+     * reference that cannot be resolved or shared fails with a
+     * clear error instead of silently sharing [main] alone. An
+     * Emergency chain
+     * target is copied as a plain config (Emergency suffix stripped,
+     * no subscription), so the recipient imports both configs with
+     * the chain wired. Only a locked main config or a system hop
+     * (Psiphon/WARP lane profile) is refused, with a clear reason;
      * the chain is never silently dropped from a share.
      */
-    fun shareChainLink(main: ProfileItem, mainGuid: String): String {
+    fun shareChainLinkResult(main: ProfileItem, mainGuid: String): ShareChainResult {
         return try {
-            val entry = com.v2ray.ang.dto.entities.ProfileEntry(
-                mainGuid.ifBlank { "__share__" }, main
+            if (MmkvManager.isShareLockedProfile(main)) {
+                return ShareChainResult(error = ShareChainError.MAIN_LOCKED)
+            }
+            // Walk the chain manually instead of SilcoChain.resolve:
+            // resolve stops silently at a system/complex/missing hop
+            // (right for connecting, wrong for sharing), which used
+            // to share a truncated chain with no warning. Here every
+            // referenced hop must be shareable, or the share fails
+            // with a clear reason.
+            val hops = mutableListOf(
+                com.v2ray.ang.dto.entities.ProfileEntry(
+                    mainGuid.ifBlank { "__share__" }, main
+                )
             )
-            val hops = com.v2ray.ang.core.SilcoChain.resolve(entry) { guid, remarks ->
-                (guid?.let { g ->
+            val visited = mutableSetOf(hops.first().guid)
+            var current = main
+            while (true) {
+                val guidRef = current.chainAfterGuid?.takeIf { it.isNotBlank() }
+                val remarksRef = current.chainAfterRemarks
+                    ?.takeIf { it.isNotBlank() }
+                if (guidRef == null && remarksRef == null) break
+                if (hops.size > com.v2ray.ang.core.SilcoChain.MAX_DEPTH) {
+                    return ShareChainResult(error = ShareChainError.UNSUPPORTED)
+                }
+                val next = (guidRef?.let { g ->
                     MmkvManager.decodeServerConfig(g)?.let {
                         com.v2ray.ang.dto.entities.ProfileEntry(g, it)
                     }
-                } ?: SettingsManager.getProfileEntryViaRemarks(remarks))
+                } ?: SettingsManager.getProfileEntryViaRemarks(remarksRef))
                     ?.takeIf { it.guid != mainGuid }
+                    ?: return ShareChainResult(error = ShareChainError.FAILED)
+                if (next.guid in visited) {
+                    return ShareChainResult(error = ShareChainError.UNSUPPORTED)
+                }
+                if (next.profile.systemProfile == true ||
+                    next.profile.remarks in MmkvManager.SYSTEM_REMARKS
+                ) return ShareChainResult(error = ShareChainError.SYSTEM_HOP)
+                if (next.profile.configType.isComplexType() ||
+                    next.profile.configType == EConfigType.CUSTOM ||
+                    !isExportableConfigType(next.profile.configType) ||
+                    next.profile.server.isNullOrBlank()
+                ) return ShareChainResult(error = ShareChainError.UNSUPPORTED)
+                visited.add(next.guid)
+                hops.add(next)
+                current = next.profile
             }
             if (hops.any {
                     !isExportableConfigType(it.profile.configType) ||
-                        it.profile.server.isNullOrBlank() ||
-                        MmkvManager.isShareLockedProfile(it.profile)
+                        it.profile.server.isNullOrBlank()
                 }
-            ) return ""
+            ) return ShareChainResult(error = ShareChainError.UNSUPPORTED)
+            fun sharedRemarks(profile: ProfileItem): String =
+                MmkvManager.stripEmergencyBracket(profile.remarks)
+                    .ifBlank { profile.server.orEmpty() }
             val profiles = hops.mapIndexed { index, hop ->
                 hop.profile.copy(
+                    remarks = sharedRemarks(hop.profile),
                     subscriptionId = "",
                     addedTime = 0L,
                     systemProfile = null,
                     chainAfterGuid = null,
-                    chainAfterRemarks = hops.getOrNull(index + 1)?.profile?.remarks
+                    chainAfterRemarks = hops.getOrNull(index + 1)
+                        ?.profile?.let { sharedRemarks(it) }
                 )
             }
-            com.v2ray.ang.ui.mobile.SilcoChainLink.encode(
+            val link = com.v2ray.ang.ui.mobile.SilcoChainLink.encode(
                 JsonUtil.toJson(ChainLinkPayload(profiles = profiles))
             ).orEmpty()
+            if (link.isBlank()) {
+                ShareChainResult(error = ShareChainError.FAILED)
+            } else {
+                ShareChainResult(link = link)
+            }
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to share config with chain", e)
-            ""
+            ShareChainResult(error = ShareChainError.FAILED)
         }
     }
+
+    fun shareChainLink(main: ProfileItem, mainGuid: String): String =
+        shareChainLinkResult(main, mainGuid).link
 
     /**
      * Imports a silcong://c/ link into [destinationId]: every carried
@@ -425,45 +496,85 @@ object AngConfigManager {
      */
     @Synchronized
     fun importChainLink(link: String?, destinationId: String): Int {
-        val json = com.v2ray.ang.ui.mobile.SilcoChainLink.decode(link.orEmpty())
-            ?: return 0
-        val payload = JsonUtil.fromJsonSafe(json, ChainLinkPayload::class.java)
-            ?: return 0
-        val profiles = payload.profiles
-        if (payload.v != 1 || profiles.isEmpty() ||
-            profiles.size > com.v2ray.ang.core.SilcoChain.MAX_DEPTH + 1
-        ) return 0
-        if (profiles.any {
-                !isExportableConfigType(it.configType) ||
-                    it.server.isNullOrBlank() ||
-                    MmkvManager.isShareLockedProfile(
-                        it.copy(systemProfile = null)
-                    )
-            }
-        ) return 0
-        val destination = destinationId.ifBlank {
-            AppConfig.DEFAULT_SUBSCRIPTION_ID
-        }
-        val existingBefore = MmkvManager.decodeServerList(destination).toSet()
+        // Everything inside the try: a crafted payload (null list,
+        // null entries, null configType/remarks from Gson) used to
+        // crash the caller before the rollback try even started.
         val created = mutableListOf<String>()
+        val updatedSnapshots = mutableListOf<Pair<String, ProfileItem>>()
         return try {
+            val json = com.v2ray.ang.ui.mobile.SilcoChainLink.decode(link.orEmpty())
+                ?: return 0
+            val payload = JsonUtil.fromJsonSafe(json, ChainLinkPayload::class.java)
+                ?: return 0
+            @Suppress("UNCHECKED_CAST")
+            val profiles = (payload.profiles as List<ProfileItem?>?)
+                ?: return 0
+            if (payload.v != 1 || profiles.isEmpty() ||
+                profiles.size > com.v2ray.ang.core.SilcoChain.MAX_DEPTH + 1
+            ) return 0
+            if (profiles.any { profile ->
+                    profile == null ||
+                        profile.configType == null ||
+                        !isExportableConfigType(profile.configType) ||
+                        profile.server.isNullOrBlank() ||
+                        profile.serverPort?.toIntOrNull()
+                            ?.let { it !in 1..65535 } != false ||
+                        MmkvManager.isShareLockedProfile(
+                            profile.copy(systemProfile = null)
+                        )
+                }
+            ) return 0
+            val destination = destinationId.ifBlank {
+                AppConfig.DEFAULT_SUBSCRIPTION_ID
+            }
+            val existingBefore = MmkvManager.decodeServerList(destination).toSet()
             var nextGuid: String? = null
             var nextRemarks: String? = null
-            for (profile in profiles.reversed()) {
+            for (rawProfile in profiles.reversed()) {
+                val profile = rawProfile!!
+                if (profile.remarks == null) profile.remarks = ""
                 profile.subscriptionId = destination
                 profile.systemProfile = null
                 profile.addedTime = System.currentTimeMillis()
                 profile.chainAfterGuid = nextGuid
                 profile.chainAfterRemarks = nextRemarks
+                // encodeServerConfig dedupes by identity and may
+                // update an existing profile in place; snapshot it
+                // first so a later failure restores it exactly,
+                // not just deletes newly created profiles.
+                val existingGuid = MmkvManager.decodeServerList(destination)
+                    .firstOrNull { existing ->
+                        MmkvManager.decodeServerConfig(existing)
+                            ?.duplicateIdentity() == profile.duplicateIdentity()
+                    }
+                if (existingGuid != null &&
+                    updatedSnapshots.none { it.first == existingGuid }
+                ) {
+                    MmkvManager.decodeServerConfig(existingGuid)?.let { old ->
+                        val snapshot = JsonUtil.fromJsonSafe(
+                            JsonUtil.toJson(old), ProfileItem::class.java
+                        )
+                        if (snapshot != null) {
+                            updatedSnapshots.add(existingGuid to snapshot)
+                        }
+                    }
+                }
                 val guid = MmkvManager.encodeServerConfig("", profile)
-                if (guid !in existingBefore) created.add(guid)
+                if (guid !in existingBefore && guid !in created) {
+                    created.add(guid)
+                }
                 nextGuid = guid
                 nextRemarks = profile.remarks
             }
             profiles.size
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to import chain link", e)
-            created.forEach { MmkvManager.removeServer(it, force = true) }
+            created.forEach {
+                runCatching { MmkvManager.removeServer(it, force = true) }
+            }
+            updatedSnapshots.forEach { (guid, snapshot) ->
+                runCatching { MmkvManager.encodeServerConfig(guid, snapshot) }
+            }
             0
         }
     }
@@ -571,6 +682,8 @@ object AngConfigManager {
             val v2raynLines = mutableListOf<String>()
 
             servers.lines()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
                 .distinct()
                 .reversed()
                 .forEach {
@@ -746,15 +859,16 @@ object AngConfigManager {
         filterRegex: Regex? = null
     ): ProfileItem? {
         try {
-            if (str == null || TextUtils.isEmpty(str)) {
+            val line = str?.trim()
+            if (line.isNullOrEmpty()) {
                 return null
             }
 
             val config = configFmtParsers.firstNotNullOfOrNull { (scheme, parser) ->
                 // Scheme case varies in the wild (MASQUE://, VLESS://);
                 // normalize it so parsers see their canonical scheme.
-                if (str.startsWith(scheme, ignoreCase = true)) {
-                    parser(scheme + str.substring(scheme.length))
+                if (line.startsWith(scheme, ignoreCase = true)) {
+                    parser(scheme + line.substring(scheme.length))
                 } else null
             }
 

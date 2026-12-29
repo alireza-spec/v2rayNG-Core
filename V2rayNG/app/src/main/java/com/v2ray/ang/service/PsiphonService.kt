@@ -115,23 +115,82 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
     override fun onBind(intent: Intent?): IBinder = messenger.binder
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Foreground + sticky: the tunnel must survive the UI process
-        // and brief system pressure instead of dying silently.
+        // Every startForegroundService call must enter foreground
+        // promptly, including repeats while already running:
+        // re-assert it on every command, guarded. Failure stops
+        // this service cleanly instead of an FGS crash.
+        if (!enterForeground()) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        // Sticky: the tunnel must survive the UI process and
+        // brief system pressure instead of dying silently.
         return START_STICKY
     }
 
-    override fun onCreate() {
-        super.onCreate()
+    /**
+     * The single Psiphon-lane notification: same id and title
+     * ("SilcoNG Psiphon") as the core foreground notification,
+     * with the same manual stop action, so the lane never shows
+     * two notifications and the one shown is always correct-mode.
+     */
+    private fun enterForeground(): Boolean = runCatching {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
-            NotificationChannel("psiphon", getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(
+                com.v2ray.ang.AppConfig.RAY_NG_CHANNEL_ID,
+                getString(R.string.notification_channel_service),
+                NotificationManager.IMPORTANCE_LOW
+            )
         )
-        val notification: Notification = Notification.Builder(this, "psiphon")
-            .setContentTitle(getString(R.string.app_name))
+        val flags = android.app.PendingIntent.FLAG_IMMUTABLE or
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT
+        val contentIntent = android.app.PendingIntent.getActivity(
+            this, 0,
+            Intent(this, com.v2ray.ang.ui.mobile.main.MainActivity::class.java),
+            flags
+        )
+        val stopIntent = Intent(
+            this, com.v2ray.ang.receiver.WidgetClickReceiver::class.java
+        ).apply {
+            action = AppConfig.BROADCAST_ACTION_WIDGET_CLICK
+            putExtra(
+                com.v2ray.ang.receiver.WidgetClickReceiver.EXTRA_ACTION,
+                com.v2ray.ang.receiver.WidgetClickReceiver.ACTION_STOP
+            )
+        }
+        val notification: Notification = Notification.Builder(
+            this, com.v2ray.ang.AppConfig.RAY_NG_CHANNEL_ID
+        )
+            .setContentTitle(com.v2ray.ang.core.SilcoConnect.PSIPHON_REMARKS)
             .setContentText(getString(R.string.silco_psiphon_title))
             .setSmallIcon(R.drawable.ic_stat_name)
+            .setOngoing(true)
+            .setContentIntent(contentIntent)
+            .addAction(
+                Notification.Action.Builder(
+                    android.graphics.drawable.Icon.createWithResource(
+                        this, R.drawable.ic_delete_24dp
+                    ),
+                    getString(R.string.notification_action_stop_v2ray),
+                    android.app.PendingIntent.getBroadcast(
+                        this, 1, stopIntent, flags
+                    )
+                ).build()
+            )
             .build()
         startForeground(AppConfig.PSIPHON_NOTIFICATION_ID, notification)
+        true
+    }.onFailure {
+        LogUtil.e(AppConfig.TAG, "PsiphonService: startForeground failed", it)
+    }.getOrDefault(false)
+
+    override fun onCreate() {
+        super.onCreate()
+        if (!enterForeground()) {
+            stopSelf()
+            return
+        }
         startUnderlyingNetworkBinding()
     }
 

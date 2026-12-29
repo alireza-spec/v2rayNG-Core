@@ -2,6 +2,7 @@ package com.v2ray.ang.ui.mobile
 
 import android.content.Intent
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
 import androidx.activity.viewModels
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -26,10 +27,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,6 +85,7 @@ class SubSettingActivity : BaseComponentActivity() {
             onBackClick = { finish() },
             onAddClick = { startActivity(Intent(this, SubEditActivity::class.java)) },
             onSubUpdate = { subId -> viewModel.updateSubscriptionsOnly(subId) },
+            onSubUpdateSelected = { subIds -> viewModel.updateSubscriptionsOnly(subIds) },
             onEditSub = { subId ->
                 startActivity(Intent(this, SubEditActivity::class.java).putExtra("subId", subId))
             },
@@ -110,6 +112,7 @@ fun SubSettingScreen(
     onBackClick: () -> Unit,
     onAddClick: () -> Unit,
     onSubUpdate: (String?) -> Unit,
+    onSubUpdateSelected: (List<String>) -> Unit = {},
     onEditSub: (String) -> Unit,
     onRemoveSub: (String) -> Unit,
     onShareQRCode: (String) -> Unit,
@@ -129,6 +132,24 @@ fun SubSettingScreen(
     var confirmDeleteAll by remember { mutableStateOf(false) }
     var confirmDeleteSelected by remember { mutableStateOf(false) }
     val qrCodeBitmap by viewModel.qrCode.collectAsStateWithLifecycle()
+
+    // Prune stale GUIDs: a sub deleted/merged elsewhere must not stay
+    // "selected" (count lied, actions silently no-oped on it).
+    LaunchedEffect(subscriptions) {
+        val alive = subscriptions.mapTo(HashSet()) { it.guid }
+        if (selected.any { it !in alive }) selected = selected.intersect(alive)
+    }
+    // Back leaves selection first, not the screen.
+    BackHandler(enabled = selecting) {
+        selecting = false
+        selected = emptySet()
+    }
+    // Bulk delete never touches Emergency or Default.
+    val deletableGuids = subscriptions.filter {
+        it.guid != AppConfig.DEFAULT_SUBSCRIPTION_ID &&
+            !MmkvManager.isEmergencySubscription(it.subscription)
+    }.mapTo(HashSet()) { it.guid }
+    val deletableSelected = selected.intersect(deletableGuids)
 
     val lazyListState = rememberLazyListState()
     val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
@@ -181,6 +202,7 @@ fun SubSettingScreen(
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.silco_delete_all_subscriptions)) },
+                                enabled = deletableGuids.isNotEmpty(),
                                 onClick = { showMenu = false; confirmDeleteAll = true }
                             )
                             DropdownMenuItem(
@@ -214,21 +236,32 @@ fun SubSettingScreen(
                 }) {
                     Icon(painterResource(R.drawable.ic_select_all_24dp), contentDescription = stringResource(R.string.silco_select_all))
                 }
-                IconButton(onClick = {
-                    selected.forEach { onSubUpdate(it) }
-                    selecting = false; selected = emptySet()
-                }) {
+                IconButton(
+                    onClick = {
+                        // ONE batch call: per-sub calls dropped all
+                        // but the first on the update latch.
+                        onSubUpdateSelected(selected.toList())
+                        selecting = false; selected = emptySet()
+                    },
+                    enabled = selected.isNotEmpty()
+                ) {
                     Icon(painterResource(R.drawable.ic_refresh_24dp), contentDescription = stringResource(R.string.silco_update_selected))
                 }
-                IconButton(onClick = {
-                    val links = subscriptions
-                        .filter { it.guid in selected && it.subscription.url.isNotEmpty() && !MmkvManager.isEmergencySubscription(it.subscription) }
-                        .joinToString("\n") { it.subscription.url }
-                    if (links.isNotEmpty()) onShareClipboard(links)
-                }) {
+                IconButton(
+                    onClick = {
+                        val links = subscriptions
+                            .filter { it.guid in selected && it.subscription.url.isNotEmpty() && !MmkvManager.isEmergencySubscription(it.subscription) }
+                            .joinToString("\n") { it.subscription.url }
+                        if (links.isNotEmpty()) onShareClipboard(links)
+                    },
+                    enabled = selected.isNotEmpty()
+                ) {
                     Icon(painterResource(R.drawable.ic_share_24dp), contentDescription = stringResource(R.string.silco_copy_selected_links))
                 }
-                IconButton(onClick = { confirmDeleteSelected = true }) {
+                IconButton(
+                    onClick = { confirmDeleteSelected = true },
+                    enabled = deletableSelected.isNotEmpty()
+                ) {
                     Icon(painterResource(R.drawable.ic_delete_24dp), contentDescription = stringResource(R.string.silco_delete_selected))
                 }
             }
@@ -324,7 +357,9 @@ fun SubSettingScreen(
                                                 contentDescription = stringResource(R.string.acc_edit)
                                             )
                                         }
-                                        IconButton(onClick = {
+                                        // Emergency row: no delete at all
+                                        // (locked mother subscription).
+                                        if (!isEmergencySub) IconButton(onClick = {
                                             if (confirmRemove) removeTarget = SubscriptionDeleteTarget(subCache.guid, subCache.subscription.remarks)
                                             else onRemoveSub(subCache.guid)
                                         }) {
@@ -398,22 +433,28 @@ fun SubSettingScreen(
 
     if (confirmDeleteAll) {
         DeleteConfirmDialog(
-            message = stringResource(R.string.silco_delete_all_subscriptions),
+            message = stringResource(
+                R.string.silco_delete_subscriptions_confirm_count,
+                deletableGuids.size
+            ),
             itemName = "",
             onConfirm = {
                 confirmDeleteAll = false
-                subscriptions.forEach { onRemoveSub(it.guid) }
+                viewModel.removeBulk(deletableGuids)
             },
             onDismiss = { confirmDeleteAll = false }
         )
     }
     if (confirmDeleteSelected) {
         DeleteConfirmDialog(
-            message = stringResource(R.string.silco_delete_selected),
+            message = stringResource(
+                R.string.silco_delete_subscriptions_confirm_count,
+                deletableSelected.size
+            ),
             itemName = "",
             onConfirm = {
                 confirmDeleteSelected = false
-                selected.forEach { onRemoveSub(it) }
+                viewModel.removeBulk(deletableSelected)
                 selecting = false; selected = emptySet()
             },
             onDismiss = { confirmDeleteSelected = false }

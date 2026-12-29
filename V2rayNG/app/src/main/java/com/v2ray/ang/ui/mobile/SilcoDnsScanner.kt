@@ -162,7 +162,7 @@ fun SilcoDnsScannerSection(onStatus: (String) -> Unit) {
             LinearProgressIndicator(progress = { if (total == 0) 0f else done.toFloat() / total }, Modifier.fillMaxWidth())
             Text(stringResource(R.string.silco_dns_scanner_stats, pct, done, total, healthy.size,
                 elapsedSec, if (remaining < 0) "–" else "~$remaining",
-                String.format("%.1f", speed), String.format("%.2f", hit)),
+                String.format(com.v2ray.ang.util.Utils.appLocale(), "%.1f", speed), String.format(com.v2ray.ang.util.Utils.appLocale(), "%.2f", hit)),
                 style = MaterialTheme.typography.bodySmall)
         }
         healthy.take(30).forEach { (ip, ms) ->

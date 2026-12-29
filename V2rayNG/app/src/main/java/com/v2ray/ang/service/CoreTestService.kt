@@ -8,7 +8,6 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
-import com.v2ray.ang.core.CoreNativeManager
 import com.v2ray.ang.dto.RealPingEvent
 import com.v2ray.ang.dto.RealPingResult
 import com.v2ray.ang.dto.TestServiceMessage
@@ -54,10 +53,12 @@ class CoreTestService : Service() {
      */
     override fun onCreate() {
         super.onCreate()
-        // Guarded: a missing native core must not kill the :tasks process here,
-        // or the UI never receives FINISH/CANCEL and "Testing" sticks forever.
-        runCatching { CoreNativeManager.initCoreEnv(this) }
-            .onFailure { LogUtil.e(AppConfig.TAG, "CoreTestService: core init failed", it) }
+        // No native init here: onCreate runs before onStartCommand's
+        // startForeground(), and a cold :tasks process under load took
+        // over the 5s foreground-service deadline in initCoreEnv,
+        // crashing with ForegroundServiceDidNotStartInTimeException
+        // (phone log 2026-12-29 07:10, twice). Probes init the core
+        // env on their own threads (synchronized, idempotent).
     }
 
     /**
@@ -180,7 +181,13 @@ class CoreTestService : Service() {
             }
 
             is RealPingEvent.Result -> {
-                MmkvManager.encodeServerTestDelayMillis(event.guid, event.delayMillis)
+                // Health is recorded once, in the main process by the
+                // result consumer (AutoRealDelay / MainViewModel);
+                // recording here too double-counted every auto result
+                // and raced the main process's health cache.
+                MmkvManager.encodeServerTestDelayMillis(
+                    event.guid, event.delayMillis, recordHealth = false
+                )
                 MessageHelper.sendMsg2UI(
                     this,
                     AppConfig.MSG_MEASURE_CONFIG_SUCCESS,
@@ -194,7 +201,10 @@ class CoreTestService : Service() {
                     // Auto batches never remove anything; a manual
                     // batch removes invalid only among the GUIDs it
                     // actually tested, not the whole group.
-                    if (!message.autoTest &&
+                    // A TCP-only batch never auto-removes: UDP/complex
+                    // configs were skipped, not proven dead, and a TCP
+                    // connect failure is not a real-delay failure.
+                    if (!message.autoTest && !message.onlyTcp &&
                         !FavouritesManager.isFavouritesGroup(message.subscriptionId) &&
                         MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_REMOVE_INVALID_AFTER_TEST, false)
                     ) {

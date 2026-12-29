@@ -846,11 +846,26 @@ fun SilcoCdnSection(
                 },
                 onPick = { scanKind = it; scanHits = emptyList() }
             )
+            // Custom port must be 1..65535: 0 / 99999 / empty used
+            // to silently scan 443 or an invalid port.
+            val scanPortValid = scanKind != SilcoIpScanner.Kind.CUSTOM_PORT ||
+                (scanPort.toIntOrNull() ?: 0) in 1..65535
             if (scanKind == SilcoIpScanner.Kind.CUSTOM_PORT) {
                 OutlinedTextField(
                     value = scanPort,
                     onValueChange = { scanPort = it.filter { c -> c.isDigit() }.take(5) },
                     label = { Text(stringResource(R.string.silco_scan_port)) },
+                    isError = !scanPortValid,
+                    supportingText = if (!scanPortValid) {
+                        {
+                            Text(
+                                stringResource(
+                                    R.string.silco_tool_invalid_port,
+                                    scanPort.ifBlank { "0" }
+                                )
+                            )
+                        }
+                    } else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -887,12 +902,24 @@ fun SilcoCdnSection(
             if (scanJob == null) {
                 Button(
                     onClick = {
-                        val port = scanPort.toIntOrNull() ?: 443
+                        val port = scanPort.toIntOrNull() ?: 0
+                        if (scanKind == SilcoIpScanner.Kind.CUSTOM_PORT &&
+                            port !in 1..65535
+                        ) {
+                            onStatus(
+                                context.getString(
+                                    R.string.silco_tool_invalid_port,
+                                    scanPort.ifBlank { "0" }
+                                )
+                            )
+                            return@Button
+                        }
                         scanHits = emptyList()
                         scanJob = scope.launch {
                             try {
                                 val hits = SilcoIpScanner.scan(
-                                    context, scanKind, port, scanTargets
+                                    context, scanKind, port, scanTargets,
+                                    onError = { onStatus(context.getString(it.stringRes)) }
                                 ) { done, total, ranked ->
                                     scanProgress = done to total
                                     scanHits = ranked
@@ -909,8 +936,9 @@ fun SilcoCdnSection(
                             }
                         }
                     },
-                    enabled = scanKind != SilcoIpScanner.Kind.WIREGUARD ||
-                        SilcoIpScanner.selectedGuidFor(scanKind) != null,
+                    enabled = scanPortValid &&
+                        (scanKind != SilcoIpScanner.Kind.WIREGUARD ||
+                            SilcoIpScanner.selectedGuidFor(scanKind) != null),
                     modifier = Modifier.fillMaxWidth()
                 ) { Text(stringResource(R.string.silco_scan_run)) }
             } else {
@@ -943,7 +971,7 @@ fun SilcoCdnSection(
                                             )
                                         )
                                     } else {
-                                        Utils.setClipboard(context, hit.ip)
+                                        Utils.setClipboard(context, hit.copyText)
                                         onStatus(
                                             context.getString(R.string.silco_tool_copied)
                                         )

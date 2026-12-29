@@ -14,7 +14,7 @@
     <string name="pull_down_to_refresh">Yeniləmək üçün aşağı çəkin!</string>
 
     <!-- Notifications -->
-    <string name="notification_channel_service">v2rayNG xidməti</string>
+    <string name="notification_channel_service">SilcoNG xidməti</string>
     <string name="notification_channel_subscription_updates">Abunəlik yenilənmələri</string>
     <string name="notification_channel_connection_checks">Bağlantı yoxlamaları</string>
     <string name="notification_action_stop_v2ray">Dayandır</string>
@@ -838,7 +838,7 @@
     <string name="silco_warp_mtu">MTU</string>
     <string name="silco_warp_dns">DNS</string>
     <string name="silco_warp_noise">Şum / parçalama tənzimləməsi</string>
-    <string name="silco_warp_noise_desc">WireGuard əl sıxmasından əvvəl şum paketləri göndərir (Xray finalmask), MahsaNG üslubunda.</string>
+    <string name="silco_warp_noise_desc">WireGuard əl sıxmasından əvvəl şum paketləri göndərir (Xray finalmask).</string>
     <string name="silco_warp_noise_rand">Şum ölçüsü aralığı, bayt</string>
     <string name="silco_warp_noise_delay">Şum gecikməsi aralığı, ms</string>
     <string name="silco_warp_noise_count">Şum paketləri</string>
@@ -1113,7 +1113,7 @@
     <string name="silco_cdn_export_failed">Bu konfiqurasiya üçün ixrac alınmadı.</string>
     <string name="silco_cdn_aes_password">AES parolu</string>
     <string name="silco_cdn_export_aes">AES linkini kopyala</string>
-    <string name="silco_cdn_aes_desc">SilcoNG AES formatı (AES-256-GCM, paroldan yaradılan açar). MahsaNG ilə uyğun deyil — MahsaNG şifrələmə formatı qapalıdır. Eyni parolla aşağıda idxal edin.</string>
+    <string name="silco_cdn_aes_desc">SilcoNG AES formatı (AES-256-GCM, paroldan yaradılan açar). Eyni parolla aşağıda idxal edin.</string>
     <string name="silco_cdn_aes_copied">AES linki kopyalandı.</string>
     <string name="silco_cdn_aes_need_password">Əvvəlcə AES parolu təyin edin.</string>
     <string name="silco_cdn_aes_import">İdxal üçün AES linkini yapışdırın</string>
@@ -1324,6 +1324,10 @@
     <string name="silco_subscription_cannot_copy">Bu abunəliyi kopyalamaq olmaz</string>
     <string name="silco_chain">Zəncir (Chain)</string>
     <string name="silco_share_with_chain">Konfiqi zəncirlə paylaş</string>
+    <string name="silco_share_chain_locked">Bu konfiq kilidlidir və paylaşıla bilməz</string>
+    <string name="silco_share_chain_system">Zəncir hədəfi sistem profilidir və paylaşıla bilməz</string>
+    <string name="silco_share_chain_unsupported">Bu konfiq növü zənciri ilə paylaşıla bilməz</string>
+    <string name="silco_share_chain_failed">Paylaşım keçidi yaradıla bilmədi</string>
     <string name="silco_chain_alone">Tək (Alone)</string>
     <string name="silco_chain_summary">Bu konfiqurasiya seçilmiş konfiqurasiyadan sonra qoşulur; çıxış IP-si bu konfiqurasiyadır. Tək birbaşa deməkdir.</string>
     <string name="silco_spoof_sni">Saxta SNI (SNI spoofing)</string>
@@ -1403,6 +1407,8 @@
     <string name="silco_copy_selected_links">Seçilən linkləri kopyala</string>
     <string name="silco_pref_kill_switch">Kill switch</string>
     <string name="silco_pref_kill_switch_summary">VPN gözlənilmədən kəsilərsə, yenidən qoşulana və ya özün ayırana qədər interneti bağla.</string>
+    <string name="silco_kill_switch_blocking_title">Kill switch trafiki bloklayır</string>
+    <string name="silco_kill_switch_blocking_text">VPN kəsildi. Əsl IP-niz sızmasın deyə internet bloklanıb. Yenidən qoşulun və ya ayırmaq və bloku açmaq üçün Dayandır düyməsinə toxunun.</string>
     <string name="silco_pref_allow_plain_vless">TLS-siz VLESS-ə icazə ver</string>
     <string name="silco_pref_allow_plain_vless_summary">TLS-siz VLESS konfiqləri qoşulsun. Rədd etmək üçün söndür.</string>
     <string name="silco_pref_keep_alive">Bağlantını isti saxla</string>
@@ -1432,8 +1438,12 @@
     <string name="silco_scan_masque_tls_note">MASQUE konfiqi seçilməyib: yalnız TLS əl sıxması yoxlanılır. Tam yoxlama üçün birini seçin.</string>
     <string name="silco_scan_run">IP-ləri skan et</string>
     <string name="silco_scan_none">Heç bir IP cavab vermədi; yenidən cəhd edin.</string>
+    <string name="silco_scan_invalid_targets">Yanlış IP və ya diapazon. IPv4 ünvanları və ya 162.159.192.0/24 kimi CIDR diapazonları istifadə edin.</string>
+    <string name="silco_scan_invalid_port">Port 1 ilə 65535 arasında olmalıdır.</string>
     <string name="silco_scan_tap_hint">Nəticəyə toxunun: seçilmiş konfiqə tətbiq olunsun və ya kopyalansın.</string>
     <string name="silco_scan_applied">Seçilmiş konfiqə tətbiq olundu: %1$s</string>
     <string name="silco_scan_verified">Bu skanda yoxlanıldı</string>
     <string name="silco_scan_tls_only">TLS əl sıxması cavab verdi</string>
+    <string name="silco_delete_subscriptions_confirm_count">%1$d abunəlik və konfiqurasiyaları silinsin? Standart və Emergency qalır.</string>
+    <string name="silco_owner_try_again">%1$d saniyə sonra yenidən cəhd edin</string>
 </resources>

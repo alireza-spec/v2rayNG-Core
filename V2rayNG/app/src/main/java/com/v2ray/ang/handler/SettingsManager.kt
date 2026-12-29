@@ -61,6 +61,7 @@ object SettingsManager {
         "silco_config_health",
         "silco_smart_history",
         "silco_emergency_source_hash",
+        "silco_emergency_local_registry",
         AppConfig.CACHE_SILCO_SUB_LINK_COUNTER,
         "silco_last_guid",
         "silco_last_ping",
@@ -94,6 +95,10 @@ object SettingsManager {
             ?.filter { it.locked == true }
             .orEmpty()
         MmkvManager.clearSettingsExcept(SETTINGS_RESET_PRESERVE_KEYS)
+        // The in-memory mode StateFlow survives the store clear:
+        // without this the app kept connecting by the pre-reset
+        // lane while Settings showed Default.
+        runCatching { com.v2ray.ang.core.SilcoConnect.resetMode() }
         ensureDefaultSettings()
         val rules = (locked + preset).toMutableList()
         rules.ensureUniqueIds()
@@ -386,10 +391,29 @@ object SettingsManager {
         if (remarks.isNullOrEmpty()) {
             return null
         }
-        val serverList = decodeAllServerList()
-        return serverList
+        // Lazy: stop decoding at the first match instead of
+        // decoding every profile in the app on each lookup.
+        return decodeAllServerList().asSequence()
             .mapNotNull { guid -> decodeServerConfig(guid)?.let { ProfileEntry(guid, it) } }
             .firstOrNull { it.profile.remarks == remarks }
+    }
+
+    /**
+     * Remarks lookup that refuses ambiguity: duplicate remarks
+     * (same name in two subs) return null instead of an arbitrary
+     * twin, so a chain target is never silently the wrong config.
+     * GUID resolution stays primary wherever a GUID is stored.
+     */
+    fun getUniqueProfileEntryViaRemarks(remarks: String?): ProfileEntry? {
+        if (remarks.isNullOrEmpty()) return null
+        var found: ProfileEntry? = null
+        for (guid in decodeAllServerList()) {
+            val profile = decodeServerConfig(guid) ?: continue
+            if (profile.remarks != remarks) continue
+            if (found != null) return null
+            found = ProfileEntry(guid, profile)
+        }
+        return found
     }
 
     /**
@@ -614,10 +638,31 @@ object SettingsManager {
      * Get real ping concurrency.
      * @return The number of concurrent real-ping tests (clamped to 1..64).
      */
+    /** Values the Settings dropdown actually offers. */
+    internal val REAL_PING_CONCURRENCY_ALLOWED = listOf(4, 8, 16, 24, 32, 64)
+
+    /** Nearest dropdown value (ties take the lower, lighter one). */
+    internal fun normalizeRealPingConcurrency(value: Int): Int =
+        REAL_PING_CONCURRENCY_ALLOWED.minWithOrNull(
+            compareBy<Int> { kotlin.math.abs(it - value) }.thenBy { it }
+        ) ?: 8
+
     fun getRealPingConcurrency(): Int {
-        val value = MmkvManager.decodeSettingsString(AppConfig.PREF_REAL_PING_CONCURRENCY)
+        val raw = MmkvManager.decodeSettingsString(AppConfig.PREF_REAL_PING_CONCURRENCY)
             ?.trim()?.toIntOrNull() ?: 8
-        return value.coerceIn(1, 64)
+        // A stored value the dropdown cannot show (legacy/import)
+        // made Settings display one number while tests ran
+        // another: normalize to the nearest allowed and write it
+        // back so display and behaviour agree.
+        val normalized = normalizeRealPingConcurrency(raw)
+        if (normalized != raw) {
+            runCatching {
+                MmkvManager.encodeSettings(
+                    AppConfig.PREF_REAL_PING_CONCURRENCY, normalized.toString()
+                )
+            }
+        }
+        return normalized
     }
 
     /** Warm (default): two requests, only the second is reported. Cold: one. */

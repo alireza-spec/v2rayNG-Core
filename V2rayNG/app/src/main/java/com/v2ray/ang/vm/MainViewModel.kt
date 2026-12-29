@@ -112,6 +112,17 @@ internal fun bulkTestWatchdogMs(count: Int, onlyTcp: Boolean, concurrency: Int):
     return waves * perConfigMs + 20_000L
 }
 
+/**
+ * Progress-stall budget for a bulk test: the watchdog fires only
+ * when no result has arrived for this long, never on total batch
+ * time. A slow-but-moving batch (45s per-config cap, serialized
+ * chained WireGuard) used to be cancelled mid-flight by the total-
+ * time formula above; silence past the cap is the dead-service
+ * signal. TCP probes cap at 7s, real probes at 45s.
+ */
+internal fun bulkTestStallMs(onlyTcp: Boolean): Long =
+    if (onlyTcp) 20_000L else 75_000L
+
 private fun applyTestDelayResultsToRows(
     rows: List<ServerRowUiModel>,
     updates: Map<String, Long>,
@@ -304,6 +315,7 @@ class MainViewModel(
 
     private val testRequests = MainTestRequests()
     private var bulkTestJob: Job? = null
+    @Volatile private var lastBulkProgressAtMs = 0L
 
     private val initialPageReady = CompletableDeferred<Unit>()
 
@@ -410,6 +422,21 @@ class MainViewModel(
                         }
                         if (ping != null) {
                             SilcoConnect.markNormalConnected(getApplication(), ping)
+                            // Land on the classic bar (flag +
+                            // succeeded + country/IP) without a
+                            // tap and without a Testing flash: run
+                            // the connection test once, silently.
+                            _uiState.update { it.copy(isTesting = true) }
+                            testCurrentServerRealPingService("")
+                            viewModelScope.launch {
+                                delay(CURRENT_TEST_WATCHDOG_MS)
+                                if (uiState.value.isTesting &&
+                                    testRequests.bulk == null &&
+                                    uiState.value.status !is MainStatus.ConnectionTest
+                                ) {
+                                    _uiState.update { it.copy(isTesting = false) }
+                                }
+                            }
                         }
                         ping != null
                     }
@@ -435,12 +462,25 @@ class MainViewModel(
             }
             is MainServiceEvent.MeasureDelayResult -> {
                 if (!uiState.value.isRunning) return
-                _uiState.update { it.copy(isTesting = false, status = MainStatus.ConnectionTest(event.result)) }
+                // Never let a delay-only result erase the classic
+                // flag + country/IP line already on the bar.
+                val prev = (uiState.value.status as? MainStatus.ConnectionTest)?.result
+                val result = if (event.result.delayMillis >= 0 &&
+                    event.result.country == null && event.result.ipAddress == null &&
+                    prev != null && prev.delayMillis >= 0 &&
+                    (prev.country != null || prev.ipAddress != null)
+                ) {
+                    event.result.copy(country = prev.country, ipAddress = prev.ipAddress)
+                } else {
+                    event.result
+                }
+                _uiState.update { it.copy(isTesting = false, status = MainStatus.ConnectionTest(result)) }
             }
 
             is MainServiceEvent.MeasureConfigSuccess -> {
                 val request = testRequests.bulk?.takeIf { it.id == event.requestId }
                 if (request != null) {
+                    lastBulkProgressAtMs = System.currentTimeMillis()
                     queueTestResult(event.result, request)
                 } else if (AutoRealDelay.isAutoRequestId(event.requestId)) {
                     // Auto test after adding: show the real ping on
@@ -452,6 +492,7 @@ class MainViewModel(
 
             is MainServiceEvent.MeasureConfigNotify -> {
                 if (event.requestId == testRequests.bulk?.id) {
+                    lastBulkProgressAtMs = System.currentTimeMillis()
                     _uiState.update { it.copy(status = MainStatus.TestProgress(event.progress)) }
                 }
             }
@@ -467,7 +508,13 @@ class MainViewModel(
                         cacheMutex.withLock { groupDataCache.clear() }
                         reloadAllGroups(_uiState.value.groups.map { it.id })
                     }
-                    scrollSortedGroupToTop(_uiState.value.selectedGroupId)
+                    // Scroll the BATCH's group, never whatever group
+                    // happens to be selected now; if the batch group
+                    // is not on screen, don't yank the viewed list.
+                    lastAutoBatchGroupId
+                        ?.takeIf { it == _uiState.value.selectedGroupId }
+                        ?.let { scrollSortedGroupToTop(it) }
+                    lastAutoBatchGroupId = null
                     return
                 }
                 val request = testRequests.bulk?.takeIf { it.id == event.requestId } ?: return
@@ -487,7 +534,10 @@ class MainViewModel(
             is MainServiceEvent.MeasureConfigCancelled -> {
                 if (AutoRealDelay.isAutoRequestId(event.requestId)) {
                     liveSortScrolledRequestId = null
-                    scrollSortedGroupToTop(_uiState.value.selectedGroupId)
+                    lastAutoBatchGroupId
+                        ?.takeIf { it == _uiState.value.selectedGroupId }
+                        ?.let { scrollSortedGroupToTop(it) }
+                    lastAutoBatchGroupId = null
                 } else {
                     onTestsFinished(event.requestId, cancelled = true)
                 }
@@ -499,11 +549,36 @@ class MainViewModel(
         }
     }
 
+    // Auto results are batched like manual ones: sorting a
+    // 1,000-row group on every single result (main thread) is what
+    // made big imports hang. One sort per flush window instead;
+    // rows still climb live, just coalesced.
+    private val pendingAutoResults = linkedMapOf<String, Long>()
+    private var autoResultFlushJob: Job? = null
+
     private fun applyAutoTestResult(result: RealPingResult) {
-        val updates = mapOf(result.guid to result.delayMillis)
+        pendingAutoResults[result.guid] = result.delayMillis
+        if (autoResultFlushJob?.isActive == true) return
+        autoResultFlushJob = viewModelScope.launch {
+            while (pendingAutoResults.isNotEmpty()) {
+                delay(TEST_RESULT_FLUSH_INTERVAL_MS)
+                flushAutoTestResults()
+            }
+        }
+    }
+
+    private suspend fun flushAutoTestResults() {
+        if (pendingAutoResults.isEmpty()) return
+        val updates = pendingAutoResults.toMap()
+        pendingAutoResults.clear()
         // Same live-sort law for every path: Emergency, new sub
         // import, single configs, auto tests — ping lands, row
         // climbs to its place at once.
+        val touchedGroups = mutableListOf<String>()
+        // Sort off Main (Default): sorting every loaded group plus
+        // per-row health reads on each flush window janked the list.
+        // StateFlow update is thread-safe.
+        withContext(defaultDispatcher) {
         groupUiFlows.forEach { (groupId, flow) ->
             val pinned = PinnedManager.pinnedSet(groupId)
             fun rank(delay: Long) = when {
@@ -511,30 +586,35 @@ class MainViewModel(
                 delay == 0L -> 1
                 else -> 2
             }
+            var touched = false
             flow.update { current ->
-                if (current.rows.none { it.guid == result.guid }) current
-                else current.copy(
-                    servers = applyTestDelayResults(current.servers, updates)
-                        .sortedWith(
-                            compareByDescending<ServersCache> { it.guid in pinned }
-                                .thenBy { rank(it.testDelayMillis) }
-                                .thenBy {
-                                    if (it.testDelayMillis > 0) it.testDelayMillis
-                                    else Long.MAX_VALUE
-                                }
-                        ),
-                    rows = applyTestDelayResultsToRows(current.rows, updates)
-                        .sortedWith(
-                            compareByDescending<com.v2ray.ang.ui.mobile.main.component.ServerRowUiModel> { it.guid in pinned }
-                                .thenBy { rank(it.testDelayMillis) }
-                                .thenBy {
-                                    if (it.testDelayMillis > 0) it.testDelayMillis
-                                    else Long.MAX_VALUE
-                                }
-                        ),
-                )
+                if (current.rows.none { it.guid in updates }) current
+                else {
+                    touched = true
+                    current.copy(
+                        servers = applyTestDelayResults(current.servers, updates)
+                            .sortedWith(
+                                compareByDescending<ServersCache> { it.guid in pinned }
+                                    .thenBy { rank(it.testDelayMillis) }
+                                    .thenBy {
+                                        if (it.testDelayMillis > 0) it.testDelayMillis
+                                        else Long.MAX_VALUE
+                                    }
+                            ),
+                        rows = applyTestDelayResultsToRows(current.rows, updates)
+                            .sortedWith(
+                                compareByDescending<com.v2ray.ang.ui.mobile.main.component.ServerRowUiModel> { it.guid in pinned }
+                                    .thenBy { rank(it.testDelayMillis) }
+                                    .thenBy {
+                                        if (it.testDelayMillis > 0) it.testDelayMillis
+                                        else Long.MAX_VALUE
+                                    }
+                            ),
+                    )
+                }
             }
-            if (result.delayMillis in 1..399 &&
+            if (touched) touchedGroups += groupId
+            if (touched && updates.values.any { it in 1..399 } &&
                 groupId == _uiState.value.selectedGroupId &&
                 liveSortScrolledRequestId != "auto-$groupId"
             ) {
@@ -542,9 +622,18 @@ class MainViewModel(
                 scrollSortedGroupToTop(groupId)
             }
         }
+        }
+        // Batch group = the specific group its rows live in ("All"
+        // contains everything, so it only wins when nothing else did).
+        touchedGroups.firstOrNull { it.isNotEmpty() }
+            ?.let { lastAutoBatchGroupId = it }
+            ?: touchedGroups.firstOrNull()?.let { lastAutoBatchGroupId = it }
     }
 
     private var liveSortScrolledRequestId: String? = null
+
+    /** Group of the running auto-test batch, from its result rows. */
+    private var lastAutoBatchGroupId: String? = null
 
     private fun queueTestResult(result: RealPingResult, request: MainTestRequests.Bulk) {
         pendingTestResults[result.guid] = result.delayMillis
@@ -572,9 +661,22 @@ class MainViewModel(
         }
         if (updates.isEmpty()) return
         if (testRequests.bulk?.id != request.id) return
+        // Record health once, here in the main process: the :tasks
+        // service stores the delay with recordHealth=false, so a
+        // manual result is not double-counted (auto results are
+        // recorded by AutoRealDelay instead).
+        withContext(ioDispatcher) {
+            updates.forEach { (guid, delayMs) ->
+                MmkvManager.encodeServerTestDelayMillis(guid, delayMs)
+            }
+        }
+        if (testRequests.bulk?.id != request.id) return
         // Live sort: as each ping lands the row climbs to its
         // place at once — best ping top, untested middle, dead
         // bottom; pinned configs keep their top spots.
+        // Sort off Main (Default): 1,000 rows plus per-row health
+        // reads on every flush window janked the list.
+        withContext(defaultDispatcher) {
         val pinned = PinnedManager.pinnedSet(request.groupId)
         fun rank(delay: Long) = when {
             delay > 0 -> 0
@@ -603,6 +705,7 @@ class MainViewModel(
                         }
                 ),
             )
+        }
         }
         // First green ping: jump to the top so the user watches
         // the live ranking instead of being stuck mid-list.
@@ -1104,6 +1207,12 @@ class MainViewModel(
                 groupServerFlows.keys.removeAll { it !in validIds }
                 groupCountFlows.keys.removeAll { it !in validIds }
                 groupLoadMutexes.keys.removeAll { it !in validIds }
+                // Evict deleted groups' cached rows and pending
+                // order-persistence jobs too, not just their flows.
+                groupDataCache.keys.removeAll { it !in validIds }
+                serverOrderPersistenceJobs.keys
+                    .filter { it !in validIds }
+                    .forEach { serverOrderPersistenceJobs.remove(it)?.cancel() }
 
                 _uiState.update {
                     it.copy(
@@ -1274,16 +1383,26 @@ class MainViewModel(
                         MmkvManager.isSystemProfile(it)
                     }
                 var deleted = 0
-                normal.forEach { guid ->
+                // Batched by group (removeServers): per-config
+                // removeServer was O(n^2) on a 1,000-config
+                // selection (list rewrite + chain scan each).
+                val deletable = normal.filter { guid ->
                     // The running selected config is never deleted
                     // from under the core.
-                    if (guid == uiState.value.selectedGuid &&
-                        uiState.value.isRunning
-                    ) return@forEach
-                    val existed = decodeServerConfig(guid) != null
-                    removeServer(guid)
-                    if (existed && decodeServerConfig(guid) == null) deleted++
+                    !(guid == uiState.value.selectedGuid &&
+                        uiState.value.isRunning)
                 }
+                val existed = deletable.filter {
+                    decodeServerConfig(it) != null
+                }
+                existed.groupBy { guid ->
+                    decodeServerConfig(guid)?.subscriptionId
+                        ?.ifBlank { AppConfig.DEFAULT_SUBSCRIPTION_ID }
+                        ?: AppConfig.DEFAULT_SUBSCRIPTION_ID
+                }.forEach { (subId, guids) ->
+                    MmkvManager.removeServers(guids, subId)
+                }
+                deleted += existed.count { decodeServerConfig(it) == null }
                 if (confirmedSystemDelete && system.isNotEmpty()) {
                     SilcoConnect.cancelConnectJob()
                     system.forEach { guid ->
@@ -1334,14 +1453,7 @@ class MainViewModel(
         bulkTestJob = viewModelScope.launch {
             withContext(ioDispatcher) { clearAllTestDelayResults(guids) }
             sendMsg2TestService(message, request.id)
-            delay(
-                bulkTestWatchdogMs(
-                    count = guids.size,
-                    onlyTcp = false,
-                    concurrency = SettingsManager.getRealPingConcurrency()
-                )
-            )
-            if (testRequests.bulk?.id == request.id) {
+            if (awaitBulkStall(request.id, onlyTcp = false)) {
                 cancelAllPingService()
                 onTestsFinished(request.id, cancelled = true)
             }
@@ -1414,9 +1526,19 @@ class MainViewModel(
                         if (uiState.value.selectedGroupId.isEmpty() && uiState.value.searchQuery.isEmpty()) {
                             removeAllServer()
                         } else {
-                            val guids = currentServers().map { it.guid }
-                            guids.forEach { removeServer(it) }
-                            guids.size
+                            val servers = currentServers()
+                                .filter { !MmkvManager.isSystemProfile(it.guid) }
+                            servers.groupBy { server ->
+                                server.profile.subscriptionId
+                                    .ifBlank { AppConfig.DEFAULT_SUBSCRIPTION_ID }
+                            }.forEach { (subId, group) ->
+                                MmkvManager.removeServers(
+                                    group.map { it.guid }, subId
+                                )
+                            }
+                            servers.count {
+                                decodeServerConfig(it.guid) == null
+                            }
                         }
                     viewModelScope.launch(ioDispatcher) {
                         cacheMutex.withLock { groupDataCache.clear() }
@@ -1447,7 +1569,13 @@ class MainViewModel(
                             if (!seen.add(identity)) duplicates += server.guid
                         }
                     }
-                    duplicates.forEach { removeServer(it) }
+                    duplicates.groupBy { guid ->
+                        decodeServerConfig(guid)?.subscriptionId
+                            ?.ifBlank { AppConfig.DEFAULT_SUBSCRIPTION_ID }
+                            ?: AppConfig.DEFAULT_SUBSCRIPTION_ID
+                    }.forEach { (subId, guids) ->
+                        MmkvManager.removeServers(guids, subId)
+                    }
                     setupGroupTab(forceRefresh = true)
                     toast(getString(R.string.title_del_duplicate_config_count, duplicates.size))
                 } catch (cancelled: CancellationException) {
@@ -1484,9 +1612,18 @@ class MainViewModel(
         val visibleServersOnly =
             uiState.value.selectedGroupId.isNotEmpty() || uiState.value.searchQuery.isNotBlank()
         return if (visibleServersOnly) {
-            currentServers().sumOf { server ->
-                removeInvalidServer(server.guid)
+            val invalid = currentServers().filter { server ->
+                val aff = decodeAffiliationInfo(server.guid)
+                aff != null && aff.testDelayMillis < 0L &&
+                    !MmkvManager.isSystemProfile(server.guid)
             }
+            invalid.groupBy { server ->
+                server.profile.subscriptionId
+                    .ifBlank { AppConfig.DEFAULT_SUBSCRIPTION_ID }
+            }.forEach { (subId, group) ->
+                MmkvManager.removeServers(group.map { it.guid }, subId)
+            }
+            invalid.size
         } else {
             removeInvalidServersInGroup("")
         }
@@ -1989,6 +2126,25 @@ class MainViewModel(
     }
 
     // ---------- Testing ----------
+
+    /**
+     * Progress watchdog for a bulk batch: returns true only when
+     * the batch is still current and no result/progress arrived
+     * for the stall budget. Slow batches that keep producing
+     * results are never cancelled for total elapsed time.
+     */
+    private suspend fun awaitBulkStall(requestId: String, onlyTcp: Boolean): Boolean {
+        lastBulkProgressAtMs = System.currentTimeMillis()
+        while (testRequests.bulk?.id == requestId) {
+            delay(5_000L)
+            if (testRequests.bulk?.id != requestId) return false
+            if (System.currentTimeMillis() - lastBulkProgressAtMs >
+                bulkTestStallMs(onlyTcp)
+            ) return true
+        }
+        return false
+    }
+
     fun cancelAllPing() {
         AutoRealDelay.cancelAll()
         bulkTestJob?.cancel()
@@ -2018,14 +2174,29 @@ class MainViewModel(
             return
         }
         val serverGuids = servers.map { it.guid }
+        // TCP-only batch: UDP/complex/chained configs are skipped
+        // by the worker, so their stored ping must not be reset
+        // here either — untouched means untouched.
+        val resetGuids = if (onlyTcp) {
+            servers.filter {
+                com.v2ray.ang.service.RealPingWorkerService
+                    .isTcpProbeable(it.profile)
+            }.mapTo(HashSet()) { it.guid }
+        } else {
+            serverGuids.toHashSet()
+        }
         mutableServerGroupState(groupId).update { current ->
             current.copy(
                 servers = current.servers.map { server ->
-                    if (server.testDelayMillis == 0L) server
+                    if (server.testDelayMillis == 0L ||
+                        server.guid !in resetGuids
+                    ) server
                     else server.copy(testDelayMillis = 0L)
                 },
                 rows = current.rows.map { row ->
-                    if (row.testDelayMillis == 0L) row
+                    if (row.testDelayMillis == 0L ||
+                        row.guid !in resetGuids
+                    ) row
                     else row.copy(testDelayMillis = 0L)
                 }
             )
@@ -2047,8 +2218,7 @@ class MainViewModel(
         }
         bulkTestJob = viewModelScope.launch {
             withContext(ioDispatcher) {
-                clearAllTestDelayResults(serverGuids)
-                val resetGuids = serverGuids.toHashSet()
+                clearAllTestDelayResults(resetGuids.toList())
                 cacheMutex.withLock {
                     groupDataCache[groupId]?.let { cached ->
                         groupDataCache[groupId] = cached.map { server ->
@@ -2061,14 +2231,8 @@ class MainViewModel(
             sendMsg2TestService(message, request.id)
             // Watchdog: if the :tasks test process died without replying,
             // finish locally instead of showing "Testing" forever.
-            delay(
-                bulkTestWatchdogMs(
-                    count = serverGuids.size,
-                    onlyTcp = onlyTcp,
-                    concurrency = SettingsManager.getRealPingConcurrency()
-                )
-            )
-            if (testRequests.bulk?.id == request.id) {
+            // Progress-based: a moving batch is never cancelled.
+            if (awaitBulkStall(request.id, onlyTcp)) {
                 LogUtil.e(AppConfig.TAG, "Bulk test watchdog fired; test service did not finish")
                 cancelAllPingService()
                 onTestsFinished(request.id, cancelled = true)

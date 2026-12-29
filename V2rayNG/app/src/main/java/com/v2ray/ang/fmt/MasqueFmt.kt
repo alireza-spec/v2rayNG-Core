@@ -10,10 +10,27 @@ import com.v2ray.ang.util.Utils
 import java.net.URI
 
 object MasqueFmt : FmtBase() {
+
+    /**
+     * Normalize an ALPN value to the single token the core takes:
+     * lists ("h2,h3"), case ("H3") and padding are accepted, h3
+     * wins when offered; anything else is unsupported (null).
+     */
+    internal fun normalizeAlpn(alpn: String?): String? {
+        val tokens = alpn.orEmpty().split(',')
+            .map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        return when {
+            tokens.isEmpty() -> "h3"
+            "h3" in tokens -> "h3"
+            "h2" in tokens -> "h2"
+            else -> null
+        }
+    }
+
     fun parse(str: String): ProfileItem? {
         val config = ProfileItem.create(EConfigType.MASQUE)
 
-        val uri = URI(Utils.fixIllegalUrl(str))
+        val uri = URI(Utils.fixIllegalUrl(str.trim()))
         // A bare masque://key@host link (no query) is valid: every
         // query field has a default below.
         val queryParam = if (uri.rawQuery.isNullOrEmpty()) emptyMap()
@@ -24,15 +41,22 @@ object MasqueFmt : FmtBase() {
         config.remarks = Utils.decodeURIComponent(uri.fragment.orEmpty()).let { it.ifEmpty { "none" } }
         config.server = uri.idnHost
         if (config.server.isNullOrBlank()) return null
-        config.serverPort =
-            (if (uri.port == -1) AppConfig.DEFAULT_PORT else uri.port).toString()
-        config.secretKey = uri.userInfo.orEmpty()
-        config.publicKey = queryParam["publickey"].orEmpty()
+        val port = if (uri.port == -1) AppConfig.DEFAULT_PORT else uri.port
+        if (port !in 1..65535) return null
+        config.serverPort = port.toString()
+        config.secretKey = uri.userInfo?.trim().orEmpty()
+        // A keyless MASQUE link can never connect; reject it at
+        // import instead of storing a dead config.
+        if (config.secretKey.isBlank()) return null
+        // publickey is canonical; pbk (already read into publicKey
+        // by getItemFormQuery) is the fallback, never overwritten
+        // with blank.
+        config.publicKey = queryParam["publickey"]?.trim()?.nullIfBlank()
+            ?: config.publicKey?.trim().orEmpty()
         config.security = AppConfig.TLS
         config.network = NetworkType.MASQUE.type
         config.insecure = false
-        config.alpn = config.alpn?.trim()?.nullIfBlank() ?: "h3"
-        if (config.alpn != "h2" && config.alpn != "h3") return null
+        config.alpn = normalizeAlpn(config.alpn) ?: return null
         config.localAddress = queryParam["address"] ?: ""
         config.remoteDNS = queryParam["dns"] ?: ""
         config.headers = queryParam["headers"]?.nullIfBlank()
@@ -46,7 +70,7 @@ object MasqueFmt : FmtBase() {
                 security = AppConfig.TLS,
                 network = NetworkType.MASQUE.type,
                 insecure = false,
-                alpn = config.alpn?.trim()?.nullIfBlank() ?: "h3"
+                alpn = normalizeAlpn(config.alpn) ?: "h3"
             )
         )
         // already have publickey in query

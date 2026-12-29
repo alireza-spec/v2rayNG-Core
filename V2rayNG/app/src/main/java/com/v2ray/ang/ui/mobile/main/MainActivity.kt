@@ -129,6 +129,7 @@ open class MainActivity : HelperBaseComponentActivity() {
 
         checkAndRequestPermission(PermissionType.POST_NOTIFICATIONS) {}
         handleRefreshIntent(intent)
+        handleLaneIntent(intent)
         // SilcoNG: opt-in auto-connect on open (default off), last selected server only.
         if (MmkvManager.decodeSettingsBool(SilcoExtrasActivity.KEY_AUTO_OPEN, false)
             && !MmkvManager.getSelectServer().isNullOrEmpty()
@@ -154,6 +155,17 @@ open class MainActivity : HelperBaseComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleRefreshIntent(intent)
+        handleLaneIntent(intent)
+    }
+
+    private fun handleLaneIntent(intent: Intent?) {
+        when (intent?.getStringExtra(AppConfig.EXTRA_CONNECT_LANE)) {
+            SilcoConnect.Lane.PSIPHON.name -> connectPsiphon()
+            SilcoConnect.Lane.WARP.name -> connectWarp()
+            SilcoConnect.Lane.SMART.name -> connectSmart()
+            else -> return
+        }
+        intent.removeExtra(AppConfig.EXTRA_CONNECT_LANE)
     }
 
     private fun handleRefreshIntent(intent: Intent?) {

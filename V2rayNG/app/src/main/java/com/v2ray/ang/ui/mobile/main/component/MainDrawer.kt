@@ -11,7 +11,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -181,8 +180,19 @@ private fun OwnerPanel(onBack: () -> Unit) {
     var input by remember { mutableStateOf("") }
     var unlocked by remember { mutableStateOf(false) }
     var stats by remember { mutableStateOf("") }
-    val context = LocalContext.current
+    // Brief lockout after repeated failures (attempt delay). The
+    // stored check stays SHA-256 of the password: only that hash
+    // exists in the app, so a salted slow hash cannot be derived
+    // without the plaintext and would break the existing password.
+    var failures by remember { mutableStateOf(0) }
+    var lockSecondsLeft by remember { mutableStateOf(0) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    androidx.compose.runtime.LaunchedEffect(lockSecondsLeft) {
+        if (lockSecondsLeft > 0) {
+            kotlinx.coroutines.delay(1_000)
+            lockSecondsLeft--
+        }
+    }
     androidx.compose.ui.window.Dialog(onDismissRequest = onBack) {
         Surface(shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -191,43 +201,80 @@ private fun OwnerPanel(onBack: () -> Unit) {
                         value = input,
                         onValueChange = { input = it },
                         singleLine = true,
+                        enabled = lockSecondsLeft == 0,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
+                            autoCorrectEnabled = false
+                        ),
                         visualTransformation = PasswordVisualTransformation()
                     )
-                    Button(onClick = {
-                        val hash = MessageDigest.getInstance("SHA-256")
-                            .digest(input.toByteArray())
-                            .joinToString("") { "%02x".format(it) }
-                        if (hash == "6e25f7516e54e5f1ca3a8e1c8b76d04b24e5b6c32d5f8f28e2b0b9f191df932e") {
-                            unlocked = true
-                            scope.launch {
-                                stats = withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        val conn = URL("https://api.github.com/repos/alireza-spec/v2rayNG-Core/releases?per_page=20")
-                                            .openConnection() as HttpURLConnection
-                                        conn.setRequestProperty("User-Agent", "SilcoNG")
-                                        val arr = org.json.JSONArray(conn.inputStream.bufferedReader().readText())
-                                        buildString {
-                                            for (i in 0 until arr.length()) {
-                                                val r = arr.getJSONObject(i)
-                                                val assets = r.getJSONArray("assets")
-                                                var total = 0
-                                                for (j in 0 until assets.length()) {
-                                                    total += assets.getJSONObject(j).optInt("download_count")
+                    if (lockSecondsLeft > 0) {
+                        Text(
+                            stringResource(R.string.silco_owner_try_again, lockSecondsLeft),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    Button(
+                        enabled = lockSecondsLeft == 0 && input.isNotEmpty(),
+                        onClick = {
+                            val attempt = input
+                            input = "" // cleared on success AND failure
+                            val hash = MessageDigest.getInstance("SHA-256")
+                                .digest(attempt.toByteArray())
+                                .joinToString("") { "%02x".format(it) }
+                            if (hash == "6e25f7516e54e5f1ca3a8e1c8b76d04b24e5b6c32d5f8f28e2b0b9f191df932e") {
+                                failures = 0
+                                unlocked = true
+                                scope.launch {
+                                    stats = withContext(Dispatchers.IO) {
+                                        var conn: HttpURLConnection? = null
+                                        try {
+                                            conn = URL("https://api.github.com/repos/alireza-spec/v2rayNG-Core/releases?per_page=20")
+                                                .openConnection() as HttpURLConnection
+                                            conn.connectTimeout = 10_000
+                                            conn.readTimeout = 15_000
+                                            conn.setRequestProperty("User-Agent", "SilcoNG")
+                                            val arr = org.json.JSONArray(
+                                                conn.inputStream.bufferedReader().readText()
+                                            )
+                                            buildString {
+                                                for (i in 0 until arr.length()) {
+                                                    val r = arr.getJSONObject(i)
+                                                    val assets = r.getJSONArray("assets")
+                                                    var total = 0
+                                                    for (j in 0 until assets.length()) {
+                                                        total += assets.getJSONObject(j)
+                                                            .optInt("download_count")
+                                                    }
+                                                    append(r.optString("tag_name"))
+                                                        .append(": ").append(total).append("\n")
                                                 }
-                                                append(r.optString("tag_name")).append(": ").append(total).append("\n")
                                             }
+                                        } catch (e: Exception) {
+                                            "-"
+                                        } finally {
+                                            conn?.disconnect()
                                         }
-                                    }.getOrDefault("-")
+                                    }
+                                }
+                            } else {
+                                failures++
+                                // Growing delay: 2s, 5s, 10s, then 30s.
+                                lockSecondsLeft = when {
+                                    failures >= 5 -> 30
+                                    failures == 4 -> 10
+                                    failures == 3 -> 5
+                                    failures == 2 -> 2
+                                    else -> 0
                                 }
                             }
-                        } else {
-                            input = ""
                         }
-                    }) { Text("OK") }
+                    ) { Text(stringResource(R.string.action_ok)) }
                 } else {
                     Text(stats.ifEmpty { "..." })
                 }
-                Button(onClick = onBack) { Text("Back") }
+                Button(onClick = onBack) { Text(stringResource(R.string.action_back)) }
             }
         }
     }

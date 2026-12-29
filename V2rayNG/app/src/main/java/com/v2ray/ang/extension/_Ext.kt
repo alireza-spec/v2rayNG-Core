@@ -32,7 +32,7 @@ fun Long.toTrafficString(): String {
         size /= DIVISOR
         unitIndex++
     }
-    return String.format(Locale.getDefault(), "%.1f %s", size, units[unitIndex])
+    return String.format(com.v2ray.ang.util.Utils.appLocale(), "%.1f %s", size, units[unitIndex])
 }
 
 val URI.idnHost: String

@@ -44,12 +44,11 @@ class UrlSchemeViewModel(application: Application) : BaseViewModel(application) 
             }
 
             val imported = withContext(Dispatchers.IO) {
-                val decoded = try {
-                    URLDecoder.decode(text, "UTF-8")
-                } catch (e: IllegalArgumentException) {
-                    LogUtil.e(AppConfig.TAG, "Malformed encoding in external import", e)
-                    return@withContext false
-                }
+                // Never URL-decode the whole text: it corrupts '+'
+                // (to space) and '%' escapes inside config links and
+                // remarks. Only a fully percent-encoded link (no
+                // literal "://" anywhere) is decoded, once.
+                val decoded = decodeWholeLinkIfEncoded(text.trim())
                 val fragment = uri?.fragment.takeIf { source.action == Intent.ACTION_VIEW }
                 val config = if (!fragment.isNullOrEmpty() && Uri.parse(decoded).fragment.isNullOrEmpty()) {
                     "$decoded#$fragment"
@@ -68,6 +67,18 @@ class UrlSchemeViewModel(application: Application) : BaseViewModel(application) 
             }
             toast(if (imported) R.string.import_subscription_success else R.string.import_subscription_failure)
             _viewModelEvent.send(UrlSchemeViewModelEvent.ImportFinished(imported))
+        }
+    }
+
+    private fun decodeWholeLinkIfEncoded(text: String): String {
+        if ("://" in text) return text
+        val lower = text.lowercase()
+        if ("%3a%2f%2f" !in lower) return text
+        return try {
+            URLDecoder.decode(text, "UTF-8")
+        } catch (e: IllegalArgumentException) {
+            LogUtil.e(AppConfig.TAG, "Malformed encoding in external import", e)
+            text
         }
     }
 }

@@ -4,6 +4,7 @@ import android.content.Context
 import com.v2ray.ang.core.CoreConfigManager
 import com.v2ray.ang.core.CoreNativeManager
 import com.v2ray.ang.dto.RealPingEvent
+import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.isNotNullEmpty
@@ -11,6 +12,7 @@ import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.SpeedtestManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,16 +23,62 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * A mutex whose holder can be abandoned: a native probe stuck past
+ * [ABANDON_AFTER_MS] (well beyond the per-config cap, so its batch
+ * already gave up on it) must not block every later batch forever.
+ * Waiters that time out swap in a fresh mutex and proceed; the stuck
+ * holder eventually unlocks the old, orphaned mutex harmlessly.
+ */
+internal class AbandoningMutex {
+    private val current = AtomicReference(Mutex())
+
+    @Volatile
+    private var acquiredAtMs = 0L
+
+    suspend fun <T> withLock(block: suspend () -> T): T {
+        while (true) {
+            val mutex = current.get()
+            val acquired = withTimeoutOrNull(WAIT_SLICE_MS) {
+                mutex.lock()
+                true
+            } ?: false
+            if (acquired) {
+                acquiredAtMs = System.currentTimeMillis()
+                try {
+                    return block()
+                } finally {
+                    mutex.unlock()
+                }
+            }
+            // Still waiting: only abandon a holder that has held the
+            // lock far past any legitimate probe. A live holder
+            // (serialized chained-WG retries included) finishes well
+            // inside the per-config cap.
+            if (System.currentTimeMillis() - acquiredAtMs > ABANDON_AFTER_MS) {
+                current.compareAndSet(mutex, Mutex())
+            }
+        }
+    }
+
+    private companion object {
+        const val WAIT_SLICE_MS = 5_000L
+        const val ABANDON_AFTER_MS = 60_000L
+    }
+}
 
 internal object RealPingExecutionLimiter {
-    private val customConfigMutex = Mutex()
-    private val chainedWireGuardMutex = Mutex()
+    private val customConfigMutex = AbandoningMutex()
+    private val chainedWireGuardMutex = AbandoningMutex()
 
-    suspend fun <T> run(configType: EConfigType, block: () -> T): T {
+    suspend fun <T> run(configType: EConfigType, block: suspend () -> T): T {
         // Custom profiles bypass speed-test trimming and start complete Xray configs.
         // Parallel teardown can abort the native probe process, so serialize their
         // JNI measurements globally across batches.
@@ -60,8 +108,8 @@ class RealPingWorkerService(
     private val onEvent: (RealPingEvent) -> Unit = {}
 ) {
     private val job = SupervisorJob()
-    private val concurrency = SettingsManager.getRealPingConcurrency()
-    private val dispatcher = Executors.newFixedThreadPool(if (onlyTcp) concurrency * 2 else concurrency).asCoroutineDispatcher()
+    private val concurrency = SettingsManager.getRealPingConcurrency().coerceAtLeast(1)
+    private val dispatcher = Executors.newFixedThreadPool(concurrency).asCoroutineDispatcher()
     private val scope = CoroutineScope(job + dispatcher + CoroutineName("RealPingBatchWorker"))
 
     // Detached elastic pool for the blocking probes themselves. A probe stuck
@@ -70,12 +118,27 @@ class RealPingWorkerService(
     private val probeJob = SupervisorJob()
     private val probeScope = CoroutineScope(probeJob + Dispatchers.IO)
 
+    // The real concurrency bound. The batch dispatcher alone did not
+    // bound native probes: a timed-out probe keeps running detached
+    // while its batch slot moves on, so stuck probes accumulated far
+    // past the configured concurrency (up to every config at once).
+    // The permit is held by the probe itself until it truly returns,
+    // abandoned or not.
+    private val probeSemaphore = Semaphore(concurrency)
+
     private val openSockets: MutableSet<java.net.Socket> =
         java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
     private val runningCount = AtomicInteger(0)
     private val totalCount = AtomicInteger(0)
 
     fun start() {
+        val capMs = if (onlyTcp) TCPING_TIMEOUT_MS else REAL_PING_TIMEOUT_MS
+        // Queueing for a permit is not probe time: a config in a later
+        // wave must not burn its cap waiting. The queue wait itself is
+        // bounded by the whole batch's waves so permits leaked to
+        // stuck native probes cannot hang the batch forever.
+        val waves = (guids.size + concurrency - 1) / concurrency
+        val queueWaitMs = waves.coerceAtLeast(1) * capMs + capMs
         val jobs = guids.map { guid ->
             totalCount.incrementAndGet()
             scope.launch {
@@ -87,16 +150,36 @@ class RealPingWorkerService(
                     // joinAll so Finish never fired ("Testing" forever).
                     // The probe runs detached on Dispatchers.IO; timing out
                     // abandons the wait even if DNS/native code never returns.
+                    val started = CompletableDeferred<Unit>()
                     val probe = probeScope.async {
-                        if (onlyTcp) startTcping(guid) else startRealPing(guid)
+                        probeSemaphore.withPermit {
+                            started.complete(Unit)
+                            // Core env init on the probe thread, never on
+                            // a service main thread (FGS 5s deadline).
+                            // Synchronized + idempotent in CoreNativeManager.
+                            if (!onlyTcp) {
+                                runCatching { CoreNativeManager.initCoreEnv(context) }
+                            }
+                            if (onlyTcp) startTcping(guid) else startRealPing(guid)
+                        }
                     }
-                    val result = withTimeoutOrNull(if (onlyTcp) TCPING_TIMEOUT_MS else REAL_PING_TIMEOUT_MS) {
-                        probe.await()
-                    } ?: run {
+                    val probeStarted = withTimeoutOrNull(queueWaitMs) {
+                        started.await()
+                        true
+                    } ?: false
+                    val result: Long? = if (!probeStarted) {
                         probe.cancel()
                         -1L
+                    } else {
+                        withTimeoutOrNull(capMs) { probe.await() } ?: run {
+                            probe.cancel()
+                            -1L
+                        }
                     }
-                    if (scope.isActive) {
+                    // Null = skipped (TCP-only batch, non-TCP config):
+                    // no result is emitted, so its stored ping and
+                    // health record stay exactly as they were.
+                    if (result != null && scope.isActive) {
                         onEvent(RealPingEvent.Result(guid, result))
                     }
                 } catch (_: Throwable) {
@@ -157,19 +240,49 @@ class RealPingWorkerService(
         const val TCP_CONNECT_TIMEOUT_MS = 3_000
         const val TCPING_TIMEOUT_MS = 7_000L
         const val REAL_PING_TIMEOUT_MS = 45_000L
+
+        /** ALPN lists arrive as "h3", "H3,h2", "h2, h3-29", ...:
+         *  any h3 token, any case, any position means QUIC/UDP. */
+        internal fun hasH3Alpn(alpn: String?): Boolean =
+            alpn.orEmpty().split(',').any {
+                it.trim().lowercase().startsWith("h3")
+            }
+
+        /**
+         * True when a plain direct TCP connect to server:port says
+         * anything about this config. UDP types (WireGuard, MASQUE,
+         * Hysteria), QUIC/KCP transports, h3 ALPN, complex profiles
+         * and chained configs (the exit is dialed through the hop,
+         * never directly) are not TCP-probeable: a failed direct
+         * connect must never mark them dead.
+         */
+        fun isTcpProbeable(config: ProfileItem): Boolean {
+            if (config.configType.isComplexType()) return false
+            if (config.configType == EConfigType.HYSTERIA2 ||
+                config.configType == EConfigType.HYSTERIA ||
+                config.configType == EConfigType.WIREGUARD ||
+                config.configType == EConfigType.MASQUE
+            ) return false
+            if (!config.chainAfterGuid.isNullOrBlank() ||
+                !config.chainAfterRemarks.isNullOrBlank()
+            ) return false
+            if (hasH3Alpn(config.alpn)) return false
+            val network = config.network.orEmpty().trim().lowercase()
+            if (network == "kcp" || network == "quic") return false
+            return config.server.isNotNullEmpty() &&
+                config.serverPort?.toIntOrNull() != null
+        }
     }
 
     private suspend fun startRealPing(guid: String): Long {
         val retFailure = -1L
 
         val config = MmkvManager.decodeServerConfig(guid) ?: return retFailure
-        if (!config.configType.isComplexType()
-            && config.configType != EConfigType.HYSTERIA2
-            && config.configType != EConfigType.WIREGUARD
-            && config.alpn?.startsWith("h3") != true
-            && config.server.isNotNullEmpty()
-            && config.serverPort?.toIntOrNull() != null
-        ) {
+        // Direct TCP pre-check only where it is meaningful (see
+        // isTcpProbeable): a chained config's exit is reached through
+        // its hop, so a direct connect failing says nothing and used
+        // to kill healthy chains before the real test ran.
+        if (isTcpProbeable(config)) {
             val url = config.server.orEmpty()
             val port = config.serverPort.orEmpty().toInt()
             val tcpTime = SpeedtestManager.socketConnectTime(url, port, TCP_CONNECT_TIMEOUT_MS, openSockets)
@@ -230,30 +343,20 @@ class RealPingWorkerService(
         }
     }
 
-    private fun startTcping(guid: String): Long {
-        val retFailure = -1L
-
-        val config = MmkvManager.decodeServerConfig(guid) ?: return retFailure
-        if (!config.configType.isComplexType()
-            && config.configType != EConfigType.HYSTERIA2
-            && config.configType != EConfigType.WIREGUARD
-            && config.alpn?.split(',')?.all { it.trim().startsWith("h3") } != true
-            && config.server.isNotNullEmpty()
-            && config.serverPort?.toIntOrNull() != null
-        ) {
-            val url = config.server.orEmpty()
-            val port = config.serverPort.orEmpty().toInt()
-            val first = SpeedtestManager.socketConnectTime(
+    /** TCP-only probe; null = skipped, ping untouched. */
+    private fun startTcping(guid: String): Long? {
+        val config = MmkvManager.decodeServerConfig(guid) ?: return -1L
+        if (!isTcpProbeable(config)) return null
+        val url = config.server.orEmpty()
+        val port = config.serverPort.orEmpty().toInt()
+        val first = SpeedtestManager.socketConnectTime(
+            url, port, TCP_CONNECT_TIMEOUT_MS, openSockets
+        )
+        if (!SettingsManager.isWarmDelayTest()) return first
+        return com.v2ray.ang.handler.VeloceLogic.warmResult(first) {
+            SpeedtestManager.socketConnectTime(
                 url, port, TCP_CONNECT_TIMEOUT_MS, openSockets
             )
-            if (!SettingsManager.isWarmDelayTest()) return first
-            return com.v2ray.ang.handler.VeloceLogic.warmResult(first) {
-                SpeedtestManager.socketConnectTime(
-                    url, port, TCP_CONNECT_TIMEOUT_MS, openSockets
-                )
-            }
         }
-
-        return retFailure
     }
 }

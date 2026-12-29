@@ -30,12 +30,20 @@ class QSTileService : TileService() {
      */
     fun setState(state: Int) {
         qsTile?.icon = Icon.createWithResource(applicationContext, R.drawable.ic_stat_name)
-        if (state == Tile.STATE_INACTIVE) {
+        // Connecting (persisted, cross-process) wins over both
+        // running and inactive, matching the widget.
+        if (com.v2ray.ang.core.SilcoConnect.isPersistedConnecting() ||
+            com.v2ray.ang.core.SilcoConnect.status.value.connecting
+        ) {
+            qsTile?.state = Tile.STATE_ACTIVE
+            qsTile?.label = getString(R.string.silco_connecting)
+        } else if (state == Tile.STATE_INACTIVE) {
             qsTile?.state = Tile.STATE_INACTIVE
             qsTile?.label = getString(R.string.app_name)
         } else if (state == Tile.STATE_ACTIVE) {
             qsTile?.state = Tile.STATE_ACTIVE
             qsTile?.label = CoreServiceManager.getRunningServerName()
+                .ifBlank { getString(R.string.app_name) }
         }
 
         qsTile?.updateTile()
@@ -79,14 +87,19 @@ class QSTileService : TileService() {
      */
     override fun onClick() {
         super.onClick()
-        when (qsTile.state) {
-            Tile.STATE_INACTIVE -> {
-                LauncherManager.startServiceFromToggle(this)
-            }
-
-            Tile.STATE_ACTIVE -> {
-                LauncherManager.stopService(this, manual = true)
-            }
+        // Connecting cancels; running disconnects through the one
+        // manual path; off dispatches by the selected mode
+        // (lane intent via MainActivity / Default refusal of
+        // system lane profiles), never a raw profile start.
+        if (com.v2ray.ang.core.SilcoConnect.isPersistedConnecting() ||
+            com.v2ray.ang.core.SilcoConnect.status.value.connecting ||
+            CoreServiceManager.isRunning()
+        ) {
+            com.v2ray.ang.core.SilcoConnect.disconnectCurrent(this)
+            setState(Tile.STATE_INACTIVE)
+        } else {
+            LauncherManager.startServiceFromToggle(this)
+            setState(Tile.STATE_ACTIVE)
         }
     }
 
@@ -103,6 +116,10 @@ class QSTileService : TileService() {
 
                 AppConfig.MSG_STATE_NOT_RUNNING -> {
                     context?.setState(Tile.STATE_INACTIVE)
+                }
+
+                AppConfig.MSG_STATE_START -> {
+                    context?.setState(Tile.STATE_ACTIVE)
                 }
 
                 AppConfig.MSG_STATE_START_SUCCESS -> {

@@ -1,11 +1,16 @@
 package com.v2ray.ang.core
 
 import android.content.Context
+import com.v2ray.ang.AppConfig
+import com.v2ray.ang.R
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.util.JsonUtil
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -35,7 +40,24 @@ object SilcoIpScanner {
 
     enum class Kind { WIREGUARD, MASQUE, CUSTOM_PORT }
 
-    data class Hit(val ip: String, val ms: Long, val verified: Boolean)
+    /** Why a scan did not run; UI shows [stringRes], never a silent
+     *  fallback to built-in ranges or a default port. */
+    enum class ScanError(val stringRes: Int) {
+        INVALID_TARGETS(R.string.silco_scan_invalid_targets),
+        INVALID_PORT(R.string.silco_scan_invalid_port),
+        NO_CONFIG(R.string.silco_scan_need_wg)
+    }
+
+    data class Hit(
+        val ip: String,
+        val ms: Long,
+        val verified: Boolean,
+        /** Custom-port scans carry the probed port; 0 otherwise. */
+        val port: Int = 0
+    ) {
+        /** What a tap copies: ip:port for custom-port hits. */
+        val copyText: String get() = if (port > 0) "$ip:$port" else ip
+    }
 
     // Cloudflare WARP WireGuard endpoint blocks.
     private val WG_RANGES = listOf("162.159.192.0/22", "188.114.96.0/22")
@@ -58,24 +80,62 @@ object SilcoIpScanner {
         return ips.distinct() to SilcoCdnFronting.parseCidrs(text)
     }
 
+    /** Tokens that are neither a valid IPv4 nor a valid CIDR. */
+    fun invalidTokens(text: String): List<String> =
+        text.split(Regex("[\\s,;]+"))
+            .map { it.trim().trim('[', ']') }
+            .filter { it.isNotEmpty() }
+            .filter { token ->
+                if ('/' in token) {
+                    val ip = token.substringBefore('/')
+                    val prefix = token.substringAfter('/', "").toIntOrNull()
+                    !(SilcoCdnFronting.isIpv4(ip) && prefix != null &&
+                        prefix in 8..32)
+                } else {
+                    !SilcoCdnFronting.isIpv4(token)
+                }
+            }
+
+    /** Null when the scan may run; the error to show otherwise. */
+    fun validate(kind: Kind, port: Int, userText: String): ScanError? = when {
+        kind == Kind.CUSTOM_PORT && port !in 1..65535 ->
+            ScanError.INVALID_PORT
+        invalidTokens(userText).isNotEmpty() ->
+            ScanError.INVALID_TARGETS
+        else -> null
+    }
+
     private fun candidates(
         kind: Kind,
         userText: String,
         count: Int
     ): List<String> {
         val (explicit, userRanges) = parseTargets(userText)
-        if (explicit.isNotEmpty()) return explicit.take(200)
+        // Core-verified probes are expensive: explicit lists are
+        // capped harder for WG/MASQUE than for plain TCP connects.
+        val cap = when (kind) {
+            Kind.CUSTOM_PORT -> 200
+            else -> 64
+        }
+        val picked = LinkedHashSet(explicit.take(cap))
+        // Explicit IPs and CIDRs are both honoured: CIDR samples
+        // fill the remaining slots instead of being dropped when
+        // explicit IPs are present (and vice versa).
         val ranges = userRanges.ifEmpty {
-            when (kind) {
+            if (explicit.isNotEmpty()) emptyList() else when (kind) {
                 Kind.WIREGUARD -> WG_RANGES
                 Kind.MASQUE -> MASQUE_RANGES
                 Kind.CUSTOM_PORT -> SilcoCdnFronting.CF_RANGES
             }
         }
+        val target = when {
+            ranges.isEmpty() -> picked.size
+            explicit.isEmpty() -> count
+            else -> minOf(cap, maxOf(count, picked.size + count / 2))
+        }
         val random = Random(System.nanoTime())
-        val picked = LinkedHashSet<String>()
         var guard = 0
-        while (picked.size < count && guard++ < count * 40) {
+        while (picked.size < target && guard++ < target * 40) {
             picked += SilcoCdnFronting.pickWeightedIp(ranges, random)
         }
         return picked.toList()
@@ -112,8 +172,13 @@ object SilcoIpScanner {
         kind: Kind,
         port: Int,
         userText: String,
+        onError: (ScanError) -> Unit = {},
         onProgress: (done: Int, total: Int, hits: List<Hit>) -> Unit
     ): List<Hit> {
+        validate(kind, port, userText)?.let { error ->
+            onError(error)
+            return emptyList()
+        }
         val count = when (kind) {
             Kind.WIREGUARD -> 32
             Kind.MASQUE -> 64
@@ -132,6 +197,10 @@ object SilcoIpScanner {
                     .takeIf { it.status }?.content
             }
         }
+        if (kind == Kind.WIREGUARD && template == null) {
+            onError(ScanError.NO_CONFIG)
+            return emptyList()
+        }
 
         val hits = mutableListOf<Hit>()
         var done = 0
@@ -140,31 +209,73 @@ object SilcoIpScanner {
             Kind.MASQUE -> if (template != null) 4 else 16
             Kind.CUSTOM_PORT -> 24
         }
+        val probeCapMs = when (kind) {
+            Kind.CUSTOM_PORT -> TCP_TIMEOUT_MS + 1_000L
+            Kind.MASQUE -> if (template != null) CORE_TIMEOUT_MS
+                else 2L * TCP_TIMEOUT_MS + 1_000L
+            Kind.WIREGUARD -> CORE_TIMEOUT_MS
+        }
+        // Probes run detached: a native measure stuck past its cap
+        // (or a scan the user cancels) must not wedge awaitAll. The
+        // semaphore permit is held by the probe itself until it
+        // truly returns, so abandoned probes still count against
+        // concurrency; queueing for a permit is not probe time and
+        // is bounded separately by the batch's waves.
         val semaphore = Semaphore(concurrency)
+        val probeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val waves = (targets.size + concurrency - 1) / concurrency
+        val queueWaitMs = waves.coerceAtLeast(1) * probeCapMs + probeCapMs
+        try {
         coroutineScope {
             targets.map { ip ->
                 async(Dispatchers.IO) {
-                    semaphore.withPermit {
-                        currentCoroutineContext().ensureActive()
-                        val hit = when (kind) {
-                            Kind.CUSTOM_PORT -> tcpProbe(ip, port)
-                            Kind.WIREGUARD -> template?.let { coreProbe(it, kind, ip) }
-                            Kind.MASQUE -> template?.let { coreProbe(it, kind, ip) }
-                                ?: tlsProbe(ip, 443)
-                        }
-                        synchronized(hits) {
-                            if (hit != null) hits += hit
-                            done++
-                            if (done % 4 == 0 || done == targets.size) {
-                                onProgress(
-                                    done, targets.size,
-                                    hits.sortedBy { it.ms }
-                                )
+                    currentCoroutineContext().ensureActive()
+                    val started = CompletableDeferred<Unit>()
+                    val probe = probeScope.async {
+                        semaphore.withPermit {
+                            started.complete(Unit)
+                            when (kind) {
+                                Kind.CUSTOM_PORT -> tcpProbe(ip, port)
+                                Kind.WIREGUARD -> template?.let {
+                                    coreProbe(it, kind, ip)
+                                }
+                                Kind.MASQUE -> template?.let {
+                                    coreProbe(it, kind, ip)
+                                } ?: tlsProbe(ip, 443)
                             }
+                        }
+                    }
+                    val probeStarted = withTimeoutOrNull(queueWaitMs) {
+                        started.await()
+                        true
+                    } ?: false
+                    val hit = if (!probeStarted) {
+                        probe.cancel()
+                        null
+                    } else {
+                        withTimeoutOrNull(probeCapMs) { probe.await() }
+                            ?: run {
+                                probe.cancel()
+                                null
+                            }
+                    }
+                    synchronized(hits) {
+                        if (hit != null) hits += hit
+                        done++
+                        if (done % 4 == 0 || done == targets.size) {
+                            onProgress(
+                                done, targets.size,
+                                hits.sortedBy { it.ms }
+                            )
                         }
                     }
                 }
             }.awaitAll()
+        }
+        } finally {
+            // Queued probes never start after finish/cancel; a probe
+            // already inside native code ignores this and ends alone.
+            probeScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
         }
         return hits.sortedBy { it.ms }
     }
@@ -177,7 +288,7 @@ object SilcoIpScanner {
             Socket().use { socket ->
                 socket.connect(InetSocketAddress(ip, port), TCP_TIMEOUT_MS)
             }
-            Hit(ip, System.currentTimeMillis() - started, verified = true)
+            Hit(ip, System.currentTimeMillis() - started, verified = true, port = port)
         } catch (_: Exception) {
             null
         }
@@ -193,6 +304,13 @@ object SilcoIpScanner {
             socket.soTimeout = TCP_TIMEOUT_MS
             val params = socket.sslParameters
             params.serverNames = listOf(SNIHostName(MASQUE_SNI))
+            // Verify the certificate is actually for the MASQUE
+            // endpoint name: without endpoint identification any
+            // valid cert for any name answered the probe. The hit
+            // stays labelled TLS-only (verified=false): a handshake
+            // is not a MASQUE session.
+            params.endpointIdentificationAlgorithm = "HTTPS"
+            params.applicationProtocols = arrayOf("h2", "http/1.1")
             socket.sslParameters = params
             socket.startHandshake()
             Hit(ip, System.currentTimeMillis() - started, verified = false)
@@ -207,13 +325,14 @@ object SilcoIpScanner {
      * Real handshake + delay request through the core, using the
      * selected config with its endpoint address swapped to [ip].
      */
-    private suspend fun coreProbe(template: String, kind: Kind, ip: String): Hit? {
+    private fun coreProbe(template: String, kind: Kind, ip: String): Hit? {
         val config = swapEndpoint(template, kind, ip) ?: return null
-        val ms = withTimeoutOrNull(CORE_TIMEOUT_MS) {
-            CoreNativeManager.measureOutboundDelay(
-                config, SettingsManager.getDelayTestUrl()
-            )
-        } ?: return null
+        // Blocking native call; the caller's detached wrapper owns
+        // the timeout/abandonment, a withTimeoutOrNull here could
+        // not interrupt it anyway.
+        val ms = CoreNativeManager.measureOutboundDelay(
+            config, SettingsManager.getDelayTestUrl()
+        )
         return if (ms > 0) Hit(ip, ms, verified = true) else null
     }
 
@@ -224,6 +343,11 @@ object SilcoIpScanner {
         var swapped = false
         for (element in outbounds) {
             val outbound = element.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+            // Only the exit outbound (tag "proxy") gets the candidate
+            // address. Chain hops and policy-group members keep their
+            // real endpoints; rewriting every WG/MASQUE outbound
+            // tested a config that was never the selected one.
+            if (outbound.get("tag")?.asString != AppConfig.TAG_PROXY) continue
             val protocol = outbound.get("protocol")?.asString?.lowercase()
             val settings = outbound.getAsJsonObject("settings") ?: continue
             when (kind) {

@@ -450,7 +450,15 @@ private fun LocateTargetEffect(
     if (target == null) return
     LaunchedEffect(target, rows) {
         val index = rows.indexOfFirst { it.guid == target.serverGuid }
-        if (index < 0) return@LaunchedEffect
+        if (index < 0) {
+            // Filtered out (search) or gone: disarm instead of
+            // staying armed and yanking the list much later when
+            // the filter clears. Short grace for a rows reload
+            // already in flight; a rows change restarts this.
+            kotlinx.coroutines.delay(700)
+            onHandled()
+            return@LaunchedEffect
+        }
         val offset = if (index == 0) 0 else -state.layoutInfo.viewportSize.height / 3
         state.scrollToItem(index, offset)
         onHandled()
@@ -467,7 +475,15 @@ private fun LocateTargetEffect(
     if (target == null) return
     LaunchedEffect(target, rows) {
         val index = rows.indexOfFirst { it.guid == target.serverGuid }
-        if (index < 0) return@LaunchedEffect
+        if (index < 0) {
+            // Filtered out (search) or gone: disarm instead of
+            // staying armed and yanking the list much later when
+            // the filter clears. Short grace for a rows reload
+            // already in flight; a rows change restarts this.
+            kotlinx.coroutines.delay(700)
+            onHandled()
+            return@LaunchedEffect
+        }
         val offset = if (index == 0) 0 else -state.layoutInfo.viewportSize.height / 3
         state.scrollToItem(index, offset)
         onHandled()

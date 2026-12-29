@@ -67,6 +67,7 @@ import com.v2ray.ang.handler.ConfigHealthManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.RealSpeedTestManager
 import com.v2ray.ang.ui.mobile.compose.FlagImage
+import com.v2ray.ang.ui.mobile.compose.flagSpriteIndex
 import com.v2ray.ang.ui.mobile.compose.colorFabActive
 import com.v2ray.ang.ui.mobile.compose.colorPing
 import com.v2ray.ang.ui.mobile.compose.colorFabInactiveDark
@@ -124,6 +125,9 @@ fun MainBottomBar(
     // ping/country/IP view is otherwise untouched.
     var speedOverride by remember { mutableStateOf<String?>(null) }
     var speedJob by remember { mutableStateOf<Job?>(null) }
+    // Brief notices get their OWN job: sharing speedJob meant a
+    // hold during the 2.5s notice was dropped as "test running".
+    var noticeJob by remember { mutableStateOf<Job?>(null) }
     val shownText = speedOverride ?: displayText
 
     fun fmtMbps(v: Double): String =
@@ -134,8 +138,8 @@ fun MainBottomBar(
             "\n\u2191 " + context.getString(R.string.silco_speed_upload, fmtMbps(up))
 
     fun briefNotice(text: String) {
-        speedJob?.cancel()
-        speedJob = scope.launch {
+        noticeJob?.cancel()
+        noticeJob = scope.launch {
             speedOverride = text
             delay(2_500)
             speedOverride = null
@@ -144,6 +148,9 @@ fun MainBottomBar(
 
     fun startSpeedTest() {
         if (speedJob?.isActive == true) return
+        noticeJob?.cancel()
+        noticeJob = null
+        speedOverride = null
         if (!isConnected) {
             if (!isRunning) briefNotice(context.getString(R.string.connection_not_connected))
             return
@@ -184,6 +191,7 @@ fun MainBottomBar(
     LaunchedEffect(isConnected) {
         if (!isConnected) {
             speedJob?.cancel()
+            noticeJob?.cancel()
             speedOverride = null
         }
     }
@@ -192,6 +200,7 @@ fun MainBottomBar(
     LaunchedEffect(speedDismissSignal) {
         if (speedDismissSignal > 0) {
             speedJob?.cancel()
+            noticeJob?.cancel()
             speedOverride = null
         }
     }
@@ -237,9 +246,11 @@ fun MainBottomBar(
             // instead of stretching across the whole screen.
             .widthIn(max = BAR_MAX_WIDTH)
             .fillMaxWidth()
+            // Bounds BEFORE padding/insets: taps in the bar's own
+            // padding are taps ON the bar, not outside dismissals.
+            .onGloballyPositioned { onBoundsChanged(it.positionInWindow(), it.size) }
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 14.dp)
-            .onGloballyPositioned { onBoundsChanged(it.positionInWindow(), it.size) }
     ) {
         // Forced left-to-right so that the button stays on the physical right edge in every language;
         // the message below gets the real layout direction back.
@@ -264,6 +275,7 @@ fun MainBottomBar(
                                     }
                                     when (released) {
                                         true -> {
+                                            noticeJob?.cancel()
                                             speedOverride = null
                                             onAction(MainAction.TestCurrentServer)
                                         }
@@ -290,7 +302,14 @@ fun MainBottomBar(
                         // message (for example a ping result in Persian) never makes the bar taller.
                         var fontSizeSp by remember(shownText) { mutableFloatStateOf(TEXT_MAX_SP) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (flagCountryCode.length == 2) {
+                        // Flag only beside the classic connected
+                        // text: never beside speed results, notices,
+                        // connecting or disconnected text, and never
+                        // a grey box for an unknown country code.
+                        if (isConnected && speedOverride == null &&
+                            (flagCountryCode.lowercase() in flagSpriteIndex ||
+                                flagCountryCode.equals("ir", ignoreCase = true))
+                        ) {
                             FlagImage(code = flagCountryCode, height = 18.dp)
                             Spacer(Modifier.size(8.dp))
                         }

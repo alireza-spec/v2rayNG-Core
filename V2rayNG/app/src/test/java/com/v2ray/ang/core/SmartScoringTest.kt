@@ -72,4 +72,31 @@ class SmartScoringTest {
         assertEquals("abc123", parsed?.first)
         assertEquals(h, parsed?.second)
     }
+
+    @Test
+    fun nanSpeedNeverPoisonsScoreOrRank() {
+        // Stored "NaN" speed used to parse to NaN and poison sorting
+        // ("Comparison method violates its general contract!").
+        val parsed = SmartScoring.History.parse("k|100|NaN|0|0|0|0")
+        assertEquals(-1.0, parsed?.second?.speedMbps ?: 0.0, 0.0)
+        assertEquals(
+            Double.MAX_VALUE,
+            SmartScoring.finiteScore(Double.NaN), 0.0
+        )
+        val ranked = SmartScoring.rank(
+            listOf("slow", "fast", "nan"),
+            { name ->
+                when (name) {
+                    "fast" -> SmartScoring.History(pingMs = 50)
+                    "nan" -> SmartScoring.History(
+                        pingMs = 10, speedMbps = Double.NaN
+                    )
+                    else -> SmartScoring.History(pingMs = 500)
+                }
+            },
+            now
+        )
+        assertEquals("fast", ranked.first())
+        assertEquals(3, ranked.size)
+    }
 }

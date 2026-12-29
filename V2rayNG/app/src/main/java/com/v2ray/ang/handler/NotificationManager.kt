@@ -92,18 +92,16 @@ object NotificationManager {
      * Shows the notification.
      * @param currentConfig The current profile configuration.
      */
-    fun showNotification(currentConfig: ProfileItem?): Unit = synchronized(lock) {
-        val service = getService() ?: return@synchronized
-        // Exactly one current-mode notification: a non-Psiphon
-        // profile (normal config/WARP) cancels any stale Psiphon
-        // foreground notification immediately.
-        if (currentConfig?.remarks != "SilcoNG Psiphon") {
-            runCatching {
-                (service.getSystemService(Context.NOTIFICATION_SERVICE)
-                    as? NotificationManager)
-                    ?.cancel(AppConfig.PSIPHON_NOTIFICATION_ID)
-            }
-        }
+    /**
+     * Shows the one current-mode foreground notification.
+     * Returns false when startForeground fails: callers on the
+     * FGS contract path must stopSelf, never swallow-and-continue
+     * (that is an FGS crash / silent death on modern Android).
+     * The Psiphon service shares this notification id/title, so
+     * the Psiphon lane never shows two notifications.
+     */
+    fun showNotification(currentConfig: ProfileItem?): Boolean = synchronized(lock) {
+        val service = getService() ?: return@synchronized false
 
         // Reset last query time to avoid querying stats too soon after showing the notification
         lastQueryTime = System.currentTimeMillis()
@@ -113,15 +111,31 @@ object NotificationManager {
         val startMainIntent = Intent(service, MainActivity::class.java)
         val contentPendingIntent = PendingIntent.getActivity(service, NOTIFICATION_PENDING_INTENT_CONTENT, startMainIntent, flags)
 
-        val stopV2RayIntent = Intent(AppConfig.BROADCAST_ACTION_SERVICE)
-        stopV2RayIntent.`package` = AppConfig.ANG_PACKAGE
-        stopV2RayIntent.putExtra("key", AppConfig.MSG_STATE_STOP)
-        stopV2RayIntent.putExtra("content", "manual")
+        // Stop/restart route through the non-exported click
+        // receiver -> SilcoConnect.disconnectCurrent /
+        // restartServiceOrStart, so a notification stop cancels
+        // job+lane+monitors instead of only stopping the core
+        // (which the lane then revived).
+        val stopV2RayIntent = Intent(
+            service, com.v2ray.ang.receiver.WidgetClickReceiver::class.java
+        ).apply {
+            action = AppConfig.BROADCAST_ACTION_WIDGET_CLICK
+            putExtra(
+                com.v2ray.ang.receiver.WidgetClickReceiver.EXTRA_ACTION,
+                com.v2ray.ang.receiver.WidgetClickReceiver.ACTION_STOP
+            )
+        }
         val stopV2RayPendingIntent = PendingIntent.getBroadcast(service, NOTIFICATION_PENDING_INTENT_STOP_V2RAY, stopV2RayIntent, flags)
 
-        val restartV2RayIntent = Intent(AppConfig.BROADCAST_ACTION_SERVICE)
-        restartV2RayIntent.`package` = AppConfig.ANG_PACKAGE
-        restartV2RayIntent.putExtra("key", AppConfig.MSG_STATE_RESTART)
+        val restartV2RayIntent = Intent(
+            service, com.v2ray.ang.receiver.WidgetClickReceiver::class.java
+        ).apply {
+            action = AppConfig.BROADCAST_ACTION_WIDGET_CLICK
+            putExtra(
+                com.v2ray.ang.receiver.WidgetClickReceiver.EXTRA_ACTION,
+                com.v2ray.ang.receiver.WidgetClickReceiver.ACTION_RESTART
+            )
+        }
         val restartV2RayPendingIntent = PendingIntent.getBroadcast(service, NOTIFICATION_PENDING_INTENT_RESTART_V2RAY, restartV2RayIntent, flags)
 
         val channelId =
@@ -154,10 +168,69 @@ object NotificationManager {
 
         //mBuilder?.setDefaults(NotificationCompat.FLAG_ONLY_ALERT_ONCE)
 
-        // startForeground can throw on FGS restrictions; that must
-        // not crash the service start path outright.
+        killBlocking = false
+        // startForeground can throw on FGS restrictions; report
+        // it so the service stops itself cleanly instead of
+        // continuing without a foreground notification.
         runCatching { service.startForeground(NOTIFICATION_ID, mBuilder?.build()) }
             .onFailure { LogUtil.e(AppConfig.TAG, "startForeground failed", it) }
+            .isSuccess
+    }
+
+    @Volatile private var killBlocking = false
+
+    /**
+     * Kill-switch block notification: explicit text that traffic
+     * is blocked, with the manual stop action that releases it.
+     * Never a generic connected-looking notification.
+     */
+    fun showKillSwitchBlockNotification(): Boolean = synchronized(lock) {
+        val service = getService() ?: return@synchronized false
+        killBlocking = true
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val contentPendingIntent = PendingIntent.getActivity(
+            service, NOTIFICATION_PENDING_INTENT_CONTENT,
+            Intent(service, MainActivity::class.java), flags
+        )
+        val stopIntent = Intent(
+            service, com.v2ray.ang.receiver.WidgetClickReceiver::class.java
+        ).apply {
+            action = AppConfig.BROADCAST_ACTION_WIDGET_CLICK
+            putExtra(
+                com.v2ray.ang.receiver.WidgetClickReceiver.EXTRA_ACTION,
+                com.v2ray.ang.receiver.WidgetClickReceiver.ACTION_STOP
+            )
+        }
+        val channelId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            createNotificationChannel()
+        } else ""
+        mBuilder = NotificationCompat.Builder(service, channelId)
+            .setSmallIcon(R.drawable.ic_stat_name)
+            .setContentTitle(service.getString(R.string.silco_kill_switch_blocking_title))
+            .setContentText(service.getString(R.string.silco_kill_switch_blocking_text))
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    service.getString(R.string.silco_kill_switch_blocking_text)
+                )
+            )
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setOngoing(true)
+            .setShowWhen(false)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(contentPendingIntent)
+            .addAction(
+                R.drawable.ic_delete_24dp,
+                service.getString(R.string.notification_action_stop_v2ray),
+                PendingIntent.getBroadcast(
+                    service, NOTIFICATION_PENDING_INTENT_STOP_V2RAY,
+                    stopIntent, flags
+                )
+            )
+        runCatching { service.startForeground(NOTIFICATION_ID, mBuilder?.build()) }
+            .onFailure {
+                LogUtil.e(AppConfig.TAG, "kill-block startForeground failed", it)
+            }
+            .isSuccess
     }
 
     /**
@@ -165,8 +238,11 @@ object NotificationManager {
      * return early. A duplicate startForegroundService call still requires the service
      * to enter foreground state promptly, even when the core is already running.
      */
-    fun ensureForeground(): Unit = synchronized(lock) {
-        val service = getService() ?: return@synchronized
+    fun ensureForeground(): Boolean = synchronized(lock) {
+        val service = getService() ?: return@synchronized false
+        if (killBlocking) {
+            return@synchronized showKillSwitchBlockNotification()
+        }
         val builder = mBuilder
         if (builder == null) {
             showNotification(null)
@@ -180,6 +256,7 @@ object NotificationManager {
             )
             runCatching { service.startForeground(NOTIFICATION_ID, builder.build()) }
                 .onFailure { LogUtil.e(AppConfig.TAG, "ensureForeground failed", it) }
+                .isSuccess
         }
     }
 
@@ -194,6 +271,7 @@ object NotificationManager {
             runCatching { service.stopForeground(Service.STOP_FOREGROUND_REMOVE) }
         }
         mBuilder = null
+        killBlocking = false
         speedNotificationJob?.cancel()
         speedNotificationJob = null
         mNotificationManager = null

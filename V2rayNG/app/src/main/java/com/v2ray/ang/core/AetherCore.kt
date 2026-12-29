@@ -448,7 +448,13 @@ object AetherCore {
                     }
                 }
             }
-            runCatching { process.waitFor() }
+            // Bounded: API < 26 has no destroyForcibly, and a
+            // child ignoring SIGTERM must not hang disconnect
+            // (often called on the main thread) forever.
+            val waitDeadline = System.currentTimeMillis() + 2_000
+            while (alive() && System.currentTimeMillis() < waitDeadline) {
+                Thread.sleep(40)
+            }
         }
     }
 
@@ -456,6 +462,11 @@ object AetherCore {
 
     @Volatile private var session: Session? = null
     @Volatile private var opSession: Session? = null
+    // Serializes session swap only (never held across the blocking
+    // start wait, so cancel()/stop() always land): two concurrent
+    // starts used to both spawn, the overwritten session leaking
+    // a live child process nobody could stop.
+    private val sessionLock = Any()
     private val cancelFlag = AtomicBoolean(false)
     private val opCancelFlag = AtomicBoolean(false)
 
@@ -526,26 +537,32 @@ object AetherCore {
         check(settings.protocol != "auto") { "Aether protocol must be concrete" }
         val unavailable = unavailableReason(context)
         check(unavailable.isEmpty()) { "Aether unavailable: $unavailable" }
-        stop()
-        cancelFlag.set(false)
         val dir = identityDir(context)
         val port = freePort()
         val args = settings.args(port, File(dir, "aether.toml").absolutePath)
-        val process = try {
-            builder(context, args, dir).start()
-        } catch (e: Exception) {
-            throw IllegalStateException("Aether core could not start", e)
+        val started = synchronized(sessionLock) {
+            val previous = session
+            session = null
+            previous?.stop()
+            cancelFlag.set(false)
+            val process = try {
+                builder(context, args, dir).start()
+            } catch (e: Exception) {
+                throw IllegalStateException("Aether core could not start", e)
+            }
+            Session(process, port, settings, onLine).also { session = it }
         }
-        val started = Session(process, port, settings, onLine)
-        session = started
         val t0 = System.currentTimeMillis()
         try {
             while (true) {
-                if (cancelFlag.get()) throw Cancelled()
+                if (cancelFlag.get() || session !== started) throw Cancelled()
                 if (!started.alive()) {
                     error("Aether stopped during startup: ${started.lastLog()}")
                 }
                 if (socksReady(port)) {
+                    // Superseded while probing: never hand back a
+                    // session another start already replaced.
+                    if (session !== started) throw Cancelled()
                     watchDeath(started)
                     return started
                 }
@@ -574,14 +591,33 @@ object AetherCore {
     /** Cancel a connecting attempt and kill the child at once. */
     fun cancel() {
         cancelFlag.set(true)
-        val current = session
-        session = null
+        val current = synchronized(sessionLock) {
+            val c = session
+            session = null
+            c
+        }
+        current?.stop()
+    }
+
+    /** Cancel only if [target] is still the live session: a stale
+     *  attempt finishing after a lane switch must not kill the
+     *  new attempt's tunnel. */
+    fun cancelIf(target: Session) {
+        val current = synchronized(sessionLock) {
+            if (session === target) {
+                session = null
+                target
+            } else null
+        }
         current?.stop()
     }
 
     fun stop() {
-        val current = session
-        session = null
+        val current = synchronized(sessionLock) {
+            val c = session
+            session = null
+            c
+        }
         current?.stop()
     }
 

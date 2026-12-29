@@ -27,16 +27,24 @@ object CoreOutboundBuilder {
      * which then fail config load instead of connecting. Drop the flow
      * (never the server) when the transport/security cannot carry it.
      */
-    internal fun vlessFlow(profileItem: ProfileItem, logDrop: Boolean = true): String? {
+    internal fun vlessFlow(profileItem: ProfileItem, logDrop: Boolean = true): String? =
+        normalizedFlow(profileItem, blankSecurityIsTls = false, logDrop = logDrop)
+
+    private fun normalizedFlow(
+        profileItem: ProfileItem,
+        blankSecurityIsTls: Boolean,
+        logDrop: Boolean = true
+    ): String? {
         val flow = profileItem.flow?.trim()?.nullIfBlank() ?: return null
         val network = profileItem.network?.trim()?.lowercase().orEmpty()
         val security = profileItem.security?.trim()?.lowercase().orEmpty()
+            .ifEmpty { if (blankSecurityIsTls) AppConfig.TLS else "" }
         val visionCapable = (network.isEmpty() || network == NetworkType.TCP.type) &&
             (security == AppConfig.TLS || security == AppConfig.REALITY)
         if (!visionCapable) {
             if (logDrop) LogUtil.w(
                 AppConfig.TAG,
-                "Dropping VLESS flow on ${network.ifEmpty { NetworkType.TCP.type }}/${security.ifEmpty { "none" }} profile; flow needs TCP+TLS/REALITY"
+                "Dropping flow on ${network.ifEmpty { NetworkType.TCP.type }}/${security.ifEmpty { "none" }} profile; flow needs TCP+TLS/REALITY"
             )
             return null
         }
@@ -49,7 +57,21 @@ object CoreOutboundBuilder {
         // must fail as "this server does not connect", never crash the
         // connect/test path for every other server.
         return try {
-            convertInternal(profileItem)
+            // Builders stamp transport defaults (hy2/masque network,
+            // alpn, security) onto the profile; work on a copy so a
+            // config build can never rewrite the caller's profile.
+            val profile = profileItem.copy()
+            if (profile.server.isNullOrBlank()) {
+                LogUtil.w(AppConfig.TAG, "Profile has no server address, skipping outbound")
+                return null
+            }
+            val port = profile.serverPort?.trim()?.toIntOrNull()
+            if (port == null || port !in 1..65535) {
+                LogUtil.w(AppConfig.TAG, "Profile has an invalid server port, skipping outbound")
+                return null
+            }
+            profile.serverPort = port.toString()
+            convertInternal(profile)
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to build outbound for ${profileItem.configType}", e)
             null
@@ -175,7 +197,11 @@ object CoreOutboundBuilder {
             settings.address = getServerAddress(profileItem)
             settings.port = profileItem.serverPort.orEmpty().toInt()
             settings.id = profileItem.password.orEmpty()
-            settings.security = profileItem.method
+            // Stored "", padded or unknown ciphers fail core config
+            // load; heal to a cipher Xray accepts.
+            settings.security = profileItem.method?.trim()?.lowercase()
+                ?.takeIf { it in setOf("auto", "aes-128-gcm", "chacha20-poly1305", "none", "zero") }
+                ?: "auto"
             settings.level = AppConfig.DEFAULT_LEVEL
         }
 
@@ -224,7 +250,8 @@ object CoreOutboundBuilder {
             settings.address = getServerAddress(profileItem)
             settings.port = profileItem.serverPort.orEmpty().toInt()
             settings.password = profileItem.password
-            settings.method = profileItem.method
+            settings.method = profileItem.method?.trim()?.lowercase()?.nullIfBlank()
+                ?: "aes-256-gcm"
             settings.level = AppConfig.DEFAULT_LEVEL
         }
 
@@ -240,13 +267,20 @@ object CoreOutboundBuilder {
     }
 
     private fun toOutboundTrojan(profileItem: ProfileItem): OutboundBean? {
+        // Trojan implies TLS when the field is blank (importers and
+        // CDN fronting already assume this); only an explicit "none"
+        // dials plain. Without this a blank-security Trojan went out
+        // with no TLS layer at all.
+        if (profileItem.security.isNullOrBlank()) {
+            profileItem.security = AppConfig.TLS
+        }
         val outboundBean = createInitOutbound(EConfigType.TROJAN)
 
         outboundBean?.settings?.let { settings ->
             settings.address = getServerAddress(profileItem)
             settings.port = profileItem.serverPort.orEmpty().toInt()
             settings.password = profileItem.password
-            settings.flow = profileItem.flow
+            settings.flow = normalizedFlow(profileItem, blankSecurityIsTls = true)
             settings.level = AppConfig.DEFAULT_LEVEL
         }
 
@@ -348,9 +382,15 @@ object CoreOutboundBuilder {
                     }
                 peer.keepAlive = (profileItem.keepAlive ?: 5).coerceIn(0, 3600)
             }
-            wireguard.mtu = profileItem.mtu
+            wireguard.mtu = profileItem.mtu?.takeIf { it in 576..9000 }
             wireguard.remoteDNS = remotes
-            wireguard.reserved = profileItem.reserved?.takeIf { it.isNotBlank() }?.split(",")?.filter { it.isNotBlank() }?.map { it.trim().toInt() }
+            // Reserved is three bytes; a malformed stored value must
+            // drop the field, not kill the whole outbound.
+            wireguard.reserved = profileItem.reserved?.takeIf { it.isNotBlank() }
+                ?.split(",")?.filter { it.isNotBlank() }
+                ?.map { it.trim().toIntOrNull() }
+                ?.takeIf { values -> values.all { it != null && it in 0..255 } }
+                ?.filterNotNull()
         }
 
         if (!profileItem.finalMask.isNullOrBlank()) {
@@ -366,6 +406,9 @@ object CoreOutboundBuilder {
     private fun toOutboundHysteria2(profileItem: ProfileItem): OutboundBean? {
         val outboundBean = createInitOutbound(EConfigType.HYSTERIA2) ?: return null
         profileItem.network = NetworkType.HYSTERIA.type
+        // QUIC has no plain mode: a stored security=none/blank must
+        // not strip the TLS layer the core requires to load hy2.
+        profileItem.security = AppConfig.TLS
         profileItem.alpn = "h3"
 
         outboundBean.settings?.let { server ->
@@ -575,6 +618,8 @@ object CoreOutboundBuilder {
         // Stored "WS"/" ws " must reach the core as "ws" or the whole
         // config fails to load.
         streamSettings.network = transport.trim().lowercase().ifEmpty { NetworkType.TCP.type }
+            // Legacy name of xhttp; current cores only know "xhttp".
+            .let { if (it == "splithttp") NetworkType.XHTTP.type else it }
         when (streamSettings.network) {
             NetworkType.TCP.type -> {
                 val tcpSetting = OutboundBean.StreamSettingsBean.TcpSettingsBean()
@@ -857,9 +902,20 @@ object CoreOutboundBuilder {
         // plain candidate has to stay plain (fragment is a per-
         // candidate finalMask there), or every candidate is fragmented
         // and the comparison the retry loop makes is meaningless.
-        if (profileItem.finalMask.isNullOrEmpty() &&
-            streamSettings.network != NetworkType.MASQUE.type
-        ) {
+        // Fragment/noise masks wrap a TCP ClientHello. On UDP
+        // transports (hysteria QUIC, kcp, masque, xdrive) the noise
+        // mask injects junk datagrams into the handshake, so the
+        // global fragment switch applies to TCP transports only.
+        // An unparseable stored finalMask is ignored by the
+        // transport builder, so it must not block fragment either.
+        val fragmentTransport = streamSettings.network in setOf(
+            NetworkType.TCP.type, NetworkType.WS.type,
+            NetworkType.HTTP_UPGRADE.type, NetworkType.XHTTP.type,
+            NetworkType.H2.type, NetworkType.GRPC.type
+        )
+        val hasUsableFinalMask = !profileItem.finalMask.isNullOrBlank() &&
+            JsonUtil.parseString(profileItem.finalMask) != null
+        if (!hasUsableFinalMask && fragmentTransport) {
             updateOutboundFragment(
                 streamSettings,
                 force = SilcoSniSpoof.wantsFragment(

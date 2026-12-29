@@ -62,6 +62,13 @@ object CoreServiceManager {
     @Volatile
     private var isReloading = false
 
+    // stopLoop runs async; a start landing before it finishes
+    // saw "already running", refused, and the caller tore down
+    // the fresh TUN (restart / fast lane switch). Starts wait
+    // on this latch (bounded) for the stop to actually finish.
+    @Volatile
+    private var stopLatch: java.util.concurrent.CountDownLatch? = null
+
     /** Tun descriptor the core was started with, null in the proxy only and root run modes. */
     private var currentVpnInterface: ParcelFileDescriptor? = null
 
@@ -104,8 +111,16 @@ object CoreServiceManager {
      */
     fun startCoreLoop(vpnInterface: ParcelFileDescriptor?): Boolean {
         if (isRunning()) {
-            LogUtil.w(AppConfig.TAG, "StartCore-Manager: Core already running")
-            return false
+            val latch = stopLatch
+            if (latch != null) {
+                runCatching {
+                    latch.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                }
+            }
+            if (isRunning()) {
+                LogUtil.w(AppConfig.TAG, "StartCore-Manager: Core already running")
+                return false
+            }
         }
 
         val service = getService()
@@ -236,11 +251,16 @@ object CoreServiceManager {
         currentVpnInterface = null
 
         if (isRunning()) {
+            val latch = java.util.concurrent.CountDownLatch(1)
+            stopLatch = latch
             CoroutineScope(Dispatchers.IO).launch {
                 try {
                     coreController?.stopLoop()
                 } catch (t: Throwable) {
                     LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to stop V2Ray loop", t)
+                } finally {
+                    latch.countDown()
+                    if (stopLatch === latch) stopLatch = null
                 }
             }
         }

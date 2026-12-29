@@ -43,6 +43,9 @@ object NotificationManager {
     // and could resurrect a cancelled notification.
     private val lock = Any()
     private var mBuilder: NotificationCompat.Builder? = null
+    // Kept so cancel can reach the NotificationManager even
+    // after the service (and serviceControl) is already gone.
+    @Volatile private var appContext: Context? = null
     private var speedNotificationJob: Job? = null
     private var mNotificationManager: NotificationManager? = null
 
@@ -102,6 +105,7 @@ object NotificationManager {
      */
     fun showNotification(currentConfig: ProfileItem?): Boolean = synchronized(lock) {
         val service = getService() ?: return@synchronized false
+        appContext = service.applicationContext
 
         // Reset last query time to avoid querying stats too soon after showing the notification
         lastQueryTime = System.currentTimeMillis()
@@ -186,6 +190,7 @@ object NotificationManager {
      */
     fun showKillSwitchBlockNotification(): Boolean = synchronized(lock) {
         val service = getService() ?: return@synchronized false
+        appContext = service.applicationContext
         killBlocking = true
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val contentPendingIntent = PendingIntent.getActivity(
@@ -269,6 +274,25 @@ object NotificationManager {
         // querying stats forever after a disconnect race.
         getService()?.let { service ->
             runCatching { service.stopForeground(Service.STOP_FOREGROUND_REMOVE) }
+        }
+        // The speed loop posts via notify() on the same id; if
+        // the service is already gone, stopForeground never runs
+        // and that notification stayed stale after disconnect.
+        // Cancel by id unconditionally (Psiphon shares the id
+        // and its stop path cancels it too; a live Psiphon lane
+        // re-asserts on its next start command).
+        val psiLaneLive = runCatching {
+            val lane = com.v2ray.ang.core.SilcoConnect.persistedLane()
+            (lane == com.v2ray.ang.core.SilcoConnect.Lane.PSIPHON ||
+                lane == com.v2ray.ang.core.SilcoConnect.Lane.SMART) &&
+                (com.v2ray.ang.core.SilcoConnect.isPersistedConnecting() ||
+                    com.v2ray.ang.core.SilcoConnect.isPersistedConnected())
+        }.getOrDefault(false)
+        if (!psiLaneLive) {
+            runCatching {
+                (appContext?.getSystemService(Context.NOTIFICATION_SERVICE)
+                    as? NotificationManager)?.cancel(NOTIFICATION_ID)
+            }
         }
         mBuilder = null
         killBlocking = false

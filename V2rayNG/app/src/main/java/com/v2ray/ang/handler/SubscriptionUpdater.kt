@@ -123,9 +123,12 @@ object SubscriptionUpdater {
             return
         }
 
-        val intervalMinutes = maxOf(
+        // Cap as well as floor: a typed interval of billions of
+        // minutes overflowed intervalMillis and WorkManager's own
+        // periodic bounds.
+        val intervalMinutes = subItem.updateInterval.coerceIn(
             AppConfig.SUBSCRIPTION_MIN_INTERVAL_MINUTES,
-            subItem.updateInterval
+            7L * 24 * 60
         )
 
         // Base initial delay on the last successful update time persisted in subscription.

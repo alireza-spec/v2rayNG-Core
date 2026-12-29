@@ -127,6 +127,14 @@ object PsiphonManager {
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            // Bind completing after a stop (pending start cleared,
+            // state Idle) must not resurrect a messenger to a
+            // service that is being torn down: the next start
+            // would send into a dead binder and fail the lane.
+            if (pendingStart == null && _state.value is State.Idle) {
+                serviceMessenger = null
+                return
+            }
             serviceMessenger = Messenger(binder)
             pendingStart?.invoke(); pendingStart = null
         }
@@ -153,7 +161,12 @@ object PsiphonManager {
     ) {
         appContext = context.applicationContext
         egressRegion = region
+        // Bump synchronously: a stop() landing before the queued
+        // start runs must win, not be overwritten by it (tunnel
+        // starting after the user disconnected / switched lane).
+        val gen = ++generation
         executor.execute {
+            if (gen != generation) return@execute
             if (attemptIndex <= 1 && serviceMessenger != null && _state.value is State.Connected
                 && startedRegion == region
                 && startedFingerprint == SilcoLaneSettings.psiConfigFingerprint()) return@execute
@@ -162,8 +175,6 @@ object PsiphonManager {
             actualHttpPort = SilcoLaneSettings.psiHttpPort()
             startedRegion = region
             startedFingerprint = SilcoLaneSettings.psiConfigFingerprint()
-            generation++
-            val gen = generation
             _state.value = State.Connecting(attemptIndex, attemptTotal, attempt?.strategy)
             LogUtil.i(AppConfig.TAG, "Psiphon: tunnel starting via :psiphon process gen=$gen")
             val sendStart = {
@@ -226,6 +237,11 @@ object PsiphonManager {
         currentAttemptIndex = 0; currentAttemptTotal = 0
         _state.value = State.Idle
         executor.execute {
+            // A start issued after this stop supersedes it: its
+            // MSG_START replaces the tunnel in the service, and
+            // this stale MSG_STOP must not kill the new tunnel
+            // (stop -> Psiphon again / Smart stage retry race).
+            if (gen != generation) return@execute
             if (messenger != null) {
                 expectedExits++
                 val m = Message.obtain(null, PsiphonService.MSG_STOP)

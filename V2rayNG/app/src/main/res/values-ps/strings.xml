@@ -1131,8 +1131,8 @@
     <string name="silco_warp_masque_port">د MASQUE پورټ</string>
     <string name="silco_warp_scan">پاک IP پیدا کړئ (سکینر)</string>
     <string name="silco_warp_scanning">سکین کېږي…</string>
-    <string name="silco_warp_scan_desc">په 443 پورټ د MASQUE څنډو ته ریښتیني TCP وصل وختونه؛ تر ټولو چټک د MASQUE پاک IP په توګه خوندي کېږي. WireGuard UDP دی، نو یوازې په وصل کې په ریښتیني ټرافیک ثابتېږي.</string>
-    <string name="silco_warp_scan_none">هیڅ MASQUE څنډې په TCP 443 ځواب ورنه‌کړ.</string>
+    <string name="silco_warp_scan_desc">په %1$d پورټ د MASQUE څنډو ته ریښتیني TCP وصل وختونه؛ تر ټولو چټک د MASQUE پاک IP په توګه خوندي کېږي. WireGuard UDP دی، نو یوازې په وصل کې په ریښتیني ټرافیک ثابتېږي.</string>
+    <string name="silco_warp_scan_none">هیڅ MASQUE څنډې په TCP %1$d ځواب ورنه‌کړ.</string>
     <string name="silco_warp_scan_best">تر ټولو چټکې MASQUE څنډې (غوره خوندي شو):\n%1$s</string>
     <string name="silco_warp_keepalive">ژوندی وساتئ (ثانیې)</string>
     <string name="silco_warp_allowed_ips">اجازه لرونکي IP ګانې</string>
@@ -1287,6 +1287,9 @@
     <string name="silco_hunter_none">%1$s → ځواب نشته</string>
     <string name="silco_hunter_diff">DNS توپیر لري.</string>
     <string name="silco_hunter_same">DNS یو دي.</string>
+    <string name="silco_hunter_no_answers">هیڅ ریزالور ځواب ورنه‌کړ.</string>
+    <string name="silco_hunter_one_answer">یوازې یو ریزالور ځواب ورکړ — د پرتلې لپاره څه نشته.</string>
+    <string name="silco_speed_already_running">د سرعت ازموینه لا دمخه روانه ده</string>
     <string name="silco_tool_ech">ECH واخلئ</string>
     <string name="silco_tool_ech_desc">د ډومین ECH واخلئ.</string>
     <string name="silco_tool_ech_input">ډومین</string>

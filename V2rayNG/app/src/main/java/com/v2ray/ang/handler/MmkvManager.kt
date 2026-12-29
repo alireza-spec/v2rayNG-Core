@@ -396,7 +396,14 @@ object MmkvManager {
                     it.remarks = VeloceLogic.sanitizeName(it.remarks)
                 }
                 val existing = existingGroupServers.associateWith { decodeServerConfig(it) }
-                val resolved = VeloceLogic.dedupeGuids(profiles, existing)
+                // Emergency: identical configs under different sub
+                // brackets are different quotas, never one row.
+                val resolved = VeloceLogic.dedupeGuids(
+                    profiles, existing,
+                    preserveEmergencyBrackets = isEmergencySubscription(
+                        decodeSubscription(subscriptionId)
+                    )
+                )
                 val merged = LinkedHashMap<String, ProfileItem>()
                 val mergedRaw = HashMap<String, String>()
                 profiles.forEach { (guid, profile) ->
@@ -578,8 +585,13 @@ object MmkvManager {
 
     fun isShareLockedSubscriptionUrl(url: String): Boolean {
         if (url.isBlank()) return false
-        return decodeSubscriptions().any {
-            isEmergencySubscription(it.subscription) && it.subscription.url == url
+        // Copy-all passes several links in one string; a locked URL
+        // anywhere in it locks the whole copy.
+        val candidates = url.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        return decodeSubscriptions().any { sub ->
+            isEmergencySubscription(sub.subscription) &&
+                sub.subscription.url.isNotEmpty() &&
+                sub.subscription.url in candidates
         }
     }
 

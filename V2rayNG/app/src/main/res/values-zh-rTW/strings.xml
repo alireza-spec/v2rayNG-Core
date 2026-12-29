@@ -1226,8 +1226,8 @@
     <string name="silco_warp_masque_port">MASQUE 埠</string>
     <string name="silco_warp_scan">尋找乾淨 IP（掃描器）</string>
     <string name="silco_warp_scanning">正在掃描…</string>
-    <string name="silco_warp_scan_desc">實際測量到埠 443 上 MASQUE 邊緣節點的 TCP 連線時間；最快的會儲存為 MASQUE 乾淨 IP。WireGuard 使用 UDP，因此只有在連線時產生真實流量才能驗證。</string>
-    <string name="silco_warp_scan_none">TCP 443 上沒有 MASQUE 邊緣節點回應。</string>
+    <string name="silco_warp_scan_desc">實際測量到埠 %1$d 上 MASQUE 邊緣節點的 TCP 連線時間；最快的會儲存為 MASQUE 乾淨 IP。WireGuard 使用 UDP，因此只有在連線時產生真實流量才能驗證。</string>
+    <string name="silco_warp_scan_none">TCP %1$d 上沒有 MASQUE 邊緣節點回應。</string>
     <string name="silco_warp_scan_best">最快的 MASQUE 邊緣節點（已儲存最佳結果）：\n%1$s</string>
     <string name="silco_warp_keepalive">保活（秒）</string>
     <string name="silco_warp_allowed_ips">允許的 IP</string>
@@ -1351,6 +1351,9 @@
     <string name="silco_hunter_none">%1$s → 無答案</string>
     <string name="silco_hunter_diff">解析器不一致。</string>
     <string name="silco_hunter_same">解析器一致。</string>
+    <string name="silco_hunter_no_answers">沒有解析器回應。</string>
+    <string name="silco_hunter_one_answer">只有一個解析器回應——無可比較。</string>
+    <string name="silco_speed_already_running">速度測試已在執行</string>
     <string name="silco_tool_ech">取得 ECH</string>
     <string name="silco_tool_ech_desc">取得網域的 ECH。</string>
     <string name="silco_tool_ech_input">網域</string>

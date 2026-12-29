@@ -65,9 +65,31 @@ object SilcoDnsScannerLogic {
     fun ipv4ToLong(ip: String): Long? {
         val p = ip.split('.'); if (p.size != 4) return null
         var v = 0L
-        for (s in p) { val n = s.toIntOrNull() ?: return null; if (n !in 0..255) return null; v = (v shl 8) or n.toLong() }
+        for (s in p) {
+            // Canonical octets only: "+1" / "01" are not the address
+            // the user typed and must not scan a different target.
+            if (s.isEmpty() || s.length > 3 || !s.all { it.isDigit() } ||
+                (s.length > 1 && s[0] == '0')
+            ) return null
+            val n = s.toInt()
+            if (n !in 0..255) return null
+            v = (v shl 8) or n.toLong()
+        }
         return v
     }
+
+    /** Tokens [parseTargets] would silently drop. */
+    fun invalidTokens(input: String): List<String> =
+        input.split(Regex("[\\s,;]+")).map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .filter { tok ->
+                if ('/' in tok) {
+                    val bits = tok.substringAfter('/').toIntOrNull()
+                    ipv4ToLong(tok.substringBefore('/')) == null ||
+                        bits == null || bits !in 16..32 ||
+                        tok.count { it == '/' } != 1
+                } else ipv4ToLong(tok) == null
+            }
     fun longToIpv4(v: Long) = listOf(24,16,8,0).joinToString(".") { ((v shr it) and 0xFF).toString() }
 
     /** One real UDP DNS query; -1 unless a valid matching answer returns. */
@@ -85,8 +107,14 @@ object SilcoDnsScannerLogic {
                 socket.send(DatagramPacket(q, q.size))
                 val buf = ByteArray(512); val pkt = DatagramPacket(buf, buf.size)
                 socket.receive(pkt)
+                // A NOERROR reply with zero answers proves nothing:
+                // QDCOUNT must echo our one question and ANCOUNT
+                // must carry at least one record.
                 val ok = pkt.length >= q.size && buf[0] == q[0] && buf[1] == q[1] &&
-                    (buf[2].toInt() and 0x80) != 0 && (buf[3].toInt() and 0x0F) == 0 &&
+                    (buf[2].toInt() and 0x80) != 0 && (buf[2].toInt() and 0x02) == 0 &&
+                    (buf[3].toInt() and 0x0F) == 0 &&
+                    buf[4].toInt() == 0 && buf[5].toInt() == 1 &&
+                    ((buf[6].toInt() and 0xFF) shl 8 or (buf[7].toInt() and 0xFF)) > 0 &&
                     (12 until q.size).all { buf[it] == q[it] }
                 if (ok) (System.currentTimeMillis() - t0).coerceAtLeast(1) else -1L
             }
@@ -108,27 +136,47 @@ fun SilcoDnsScannerSection(onStatus: (String) -> Unit) {
     val healthy = remember { mutableStateListOf<Pair<String, Long>>() }
     val copiedMsg = stringResource(R.string.silco_tool_copied)
 
+    val invalidTargetsMsg = stringResource(R.string.silco_scan_invalid_targets)
+
     fun start() {
+        if (job?.isActive == true) return
+        if (custom.isNotBlank() &&
+            SilcoDnsScannerLogic.invalidTokens(custom).isNotEmpty()
+        ) {
+            onStatus(invalidTargetsMsg)
+            return
+        }
         val targets = if (custom.isBlank()) SilcoDnsScannerLogic.AUTO_RESOLVERS
                       else SilcoDnsScannerLogic.parseTargets(custom)
-        if (targets.isEmpty()) return
+        if (targets.isEmpty()) {
+            onStatus(invalidTargetsMsg)
+            return
+        }
         healthy.clear(); done = 0; total = targets.size
         startedAt = System.currentTimeMillis(); elapsedSec = 0; running = true
         job = scope.launch {
             val ticker = launch { while (isActive) { elapsedSec = (System.currentTimeMillis() - startedAt) / 1000; delay(250) } }
-            val sem = Semaphore(32)
-            targets.map { ip ->
-                async(Dispatchers.IO) {
-                    sem.withPermit {
-                        val ms = SilcoDnsScannerLogic.queryMs(ip)
-                        withContext(Dispatchers.Main) {
-                            done++
-                            if (ms > 0) { healthy += ip to ms; healthy.sortBy { it.second } }
+            try {
+                val sem = Semaphore(32)
+                targets.map { ip ->
+                    async(Dispatchers.IO) {
+                        sem.withPermit {
+                            val ms = SilcoDnsScannerLogic.queryMs(ip)
+                            withContext(Dispatchers.Main) {
+                                done++
+                                if (ms > 0) { healthy += ip to ms; healthy.sortBy { it.second } }
+                            }
                         }
                     }
-                }
-            }.awaitAll()
-            ticker.cancel(); elapsedSec = (System.currentTimeMillis() - startedAt) / 1000; running = false
+                }.awaitAll()
+            } finally {
+                // Stop only cancels: blocking UDP receives wind down
+                // on their own, and Start stays unavailable until
+                // they have, so two scans never share the counters.
+                ticker.cancel()
+                elapsedSec = (System.currentTimeMillis() - startedAt) / 1000
+                running = false
+            }
         }
     }
 
@@ -144,7 +192,7 @@ fun SilcoDnsScannerSection(onStatus: (String) -> Unit) {
             OutlinedButton(onClick = { clipboard.getText()?.text?.let { custom = it } }, enabled = !running) {
                 Text(stringResource(R.string.silco_dns_scanner_paste))
             }
-            if (running) Button(onClick = { job?.cancel(); running = false }) {
+            if (running) Button(onClick = { job?.cancel() }) {
                 Text(stringResource(R.string.silco_dns_scanner_stop))
             } else Button(onClick = { start() }) {
                 Text(stringResource(R.string.silco_dns_scanner_start))

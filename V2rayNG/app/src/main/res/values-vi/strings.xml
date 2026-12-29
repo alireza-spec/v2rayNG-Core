@@ -1226,8 +1226,8 @@
     <string name="silco_warp_masque_port">Cổng MASQUE</string>
     <string name="silco_warp_scan">Tìm IP sạch (scanner)</string>
     <string name="silco_warp_scanning">Đang quét…</string>
-    <string name="silco_warp_scan_desc">Thời gian kết nối TCP thực tới các edge MASQUE trên cổng 443; nhanh nhất được lưu làm IP sạch MASQUE. WireGuard dùng UDP, nên chỉ được xác minh bằng lưu lượng thực khi kết nối.</string>
-    <string name="silco_warp_scan_none">Không có edge MASQUE nào phản hồi trên TCP 443.</string>
+    <string name="silco_warp_scan_desc">Thời gian kết nối TCP thực tới các edge MASQUE trên cổng %1$d; nhanh nhất được lưu làm IP sạch MASQUE. WireGuard dùng UDP, nên chỉ được xác minh bằng lưu lượng thực khi kết nối.</string>
+    <string name="silco_warp_scan_none">Không có edge MASQUE nào phản hồi trên TCP %1$d.</string>
     <string name="silco_warp_scan_best">Các edge MASQUE nhanh nhất (đã lưu tốt nhất):\n%1$s</string>
     <string name="silco_warp_keepalive">Giữ kết nối (giây)</string>
     <string name="silco_warp_allowed_ips">IP cho phép</string>
@@ -1351,6 +1351,9 @@
     <string name="silco_hunter_none">%1$s → không trả lời</string>
     <string name="silco_hunter_diff">DNS khác nhau.</string>
     <string name="silco_hunter_same">DNS giống nhau.</string>
+    <string name="silco_hunter_no_answers">Không có trình phân giải nào phản hồi.</string>
+    <string name="silco_hunter_one_answer">Chỉ một trình phân giải phản hồi — không có gì để so sánh.</string>
+    <string name="silco_speed_already_running">Một bài kiểm tra tốc độ đang chạy</string>
     <string name="silco_tool_ech">Lấy ECH</string>
     <string name="silco_tool_ech_desc">Lấy ECH của tên miền.</string>
     <string name="silco_tool_ech_input">Tên miền</string>

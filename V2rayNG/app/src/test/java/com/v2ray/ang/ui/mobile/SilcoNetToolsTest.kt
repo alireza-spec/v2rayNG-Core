@@ -33,4 +33,22 @@ class SilcoNetToolsTest {
         assertEquals(ech, SilcoNetToolsLogic.echFromDohText("""{"data":"1 . alpn=h2 ech=$ech"}"""))
         assertNull(SilcoNetToolsLogic.echFromDohText("""{"data":"1 . alpn=h2"}"""))
     }
+
+    @Test fun normalizeDomainAndAnswerId() {
+        assertEquals("example.com",
+            SilcoNetToolsLogic.normalizeDomain("https://Example.com:8443/path"))
+        assertEquals("example.com",
+            SilcoNetToolsLogic.normalizeDomain("example.com."))
+        assertNull(SilcoNetToolsLogic.normalizeDomain("not a domain"))
+        assertNull(SilcoNetToolsLogic.buildDnsQuery("-bad.com", 1))
+        val q = SilcoNetToolsLogic.buildDnsQuery("google.com", 0x1234)!!
+        val resp = q.copyOf().toMutableList()
+        resp[2] = 0x81.toByte(); resp[3] = 0x80.toByte(); resp[7] = 1
+        resp += listOf(0xC0.toByte(), 0x0C, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 1, 2, 3, 4)
+        // A reply to a different query id is not this answer.
+        assertTrue(SilcoNetToolsLogic.parseDnsAnswers(
+            resp.toByteArray(), resp.size, expectedId = 0x9999).isEmpty())
+        assertEquals(listOf("1.2.3.4"), SilcoNetToolsLogic.parseDnsAnswers(
+            resp.toByteArray(), resp.size, expectedId = 0x1234))
+    }
 }

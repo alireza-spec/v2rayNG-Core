@@ -99,7 +99,7 @@ internal fun TvSettingsRows.TvSettingsForm(
 
     var isBooted by rememberMmkvBool(AppConfig.PREF_IS_BOOTED, false)
     var delayTestUrl by rememberMmkvString(AppConfig.PREF_DELAY_TEST_URL, "")
-    var realPingConcurrency by rememberMmkvString(AppConfig.PREF_REAL_PING_CONCURRENCY, "16")
+    var realPingConcurrency by rememberMmkvString(AppConfig.PREF_REAL_PING_CONCURRENCY, "8")
     var ipApiUrl by rememberMmkvString(AppConfig.PREF_IP_API_URL, "")
 
     val isVpn = mode == VPN
@@ -538,11 +538,12 @@ internal fun TvSettingsRows.TvSettingsForm(
             value = delayTestUrl,
             onValueChanged = { delayTestUrl = it }
         )
-        EditRow(
-            title = stringResource(R.string.title_pref_real_ping_concurrency),
-            value = realPingConcurrency,
-            keyboardNumber = true,
-            onValueChanged = { realPingConcurrency = it }
+        ListRow(
+            titleRes = R.string.title_pref_real_ping_concurrency,
+            entries = listOf("4", "8", "16", "24", "32", "64"),
+            values = listOf("4", "8", "16", "24", "32", "64"),
+            selectedValue = realPingConcurrency,
+            onSelected = { realPingConcurrency = it }
         )
         EditRow(
             title = stringResource(R.string.title_pref_ip_api_url),

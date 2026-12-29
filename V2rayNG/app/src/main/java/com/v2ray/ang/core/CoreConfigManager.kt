@@ -69,7 +69,7 @@ object CoreConfigManager {
                     errorMessage = "Failed to build config context"
                 )
             if (configContext.isCustom) {
-                return buildV2rayCustomConfig(configContext)
+                return buildV2rayCustomConfig(configContext, forSpeedtest = true)
             }
             val v2rayConfig = buildUnifiedConfig(configContext)
             postProcessForSpeedtest(v2rayConfig)
@@ -88,7 +88,10 @@ object CoreConfigManager {
     /**
      * Build configuration for custom profiles.
      */
-    private fun buildV2rayCustomConfig(configContext: CoreConfigContext): ConfigResult {
+    private fun buildV2rayCustomConfig(
+        configContext: CoreConfigContext,
+        forSpeedtest: Boolean = false
+    ): ConfigResult {
         val context = configContext.context
         val raw = MmkvManager.decodeServerRaw(configContext.guid)
             ?: return ConfigResult(
@@ -122,6 +125,14 @@ object CoreConfigManager {
                     json.remove("policy")
                 }
             }
+        }
+
+        if (forSpeedtest) {
+            // A delay-test core must not bind the custom config's
+            // inbounds: they collide with the running core's ports
+            // (and a tun inbound has no place in a test instance).
+            json.remove("inbounds")
+            return JsonUtil.toJsonPretty(json)?.let { ConfigResult(true, configContext.guid, it) } ?: result
         }
 
         if (!needTun()) {
@@ -201,6 +212,25 @@ object CoreConfigManager {
                 policyGroupBalancerTags = policyGroupBalancerTags,
                 balancerStrategies = balancerStrategies,
             )
+        }
+
+        // The primary outbound must exist. If conversion failed for
+        // every primary profile, the template's direct outbound
+        // would become the default and all traffic would leak
+        // direct behind a live TUN; fail the config instead.
+        require(
+            v2rayConfig.outbounds.any { it.tag == AppConfig.TAG_PROXY } ||
+                policyGroupBalancerTags.containsKey(AppConfig.TAG_PROXY)
+        ) { "Primary outbound could not be built" }
+        // A balancer fallbackTag naming a profile that did not
+        // resolve would dangle and fail core config load; fall back
+        // to the group's first member instead.
+        val outboundTags = v2rayConfig.outbounds.mapTo(mutableSetOf()) { it.tag }
+        v2rayConfig.routing.balancers?.forEach { balancer ->
+            val fallback = balancer.fallbackTag
+            if (!fallback.isNullOrBlank() && fallback !in outboundTags) {
+                balancer.fallbackTag = balancer.selector.firstOrNull { it in outboundTags }
+            }
         }
 
         // User routing rules (policyGroupBalancerTags rewrites TAG_PROXY→balancer when main is POLICYGROUP).
@@ -316,9 +346,17 @@ object CoreConfigManager {
         existingTags: MutableSet<String>,
         v2rayConfig: V2rayConfig,
     ) {
-        val chainOutbounds = resolvedOutbound.resolvedEntries
-            .mapNotNull { convertProfile2Outbound(it) }
-            .toMutableList()
+        // Every hop must convert. Dropping a failed hop would
+        // silently reroute the chain, and dropping the exit would
+        // promote the next hop to exit — connecting the user to a
+        // different server than the one selected.
+        val converted = resolvedOutbound.resolvedEntries
+            .map { convertProfile2Outbound(it) }
+        if (converted.any { it == null }) {
+            LogUtil.w(AppConfig.TAG, "PROXYCHAIN resolved outbound '${resolvedOutbound.tag}' has a hop that does not convert, skipping whole chain")
+            return
+        }
+        val chainOutbounds = converted.filterNotNull().toMutableList()
         if (chainOutbounds.isEmpty()) {
             LogUtil.w(AppConfig.TAG, "PROXYCHAIN resolved outbound '${resolvedOutbound.tag}' has no valid profiles, skipping")
             return
@@ -422,7 +460,10 @@ object CoreConfigManager {
         val fallbackTag = resolvePolicyGroupFallbackTag(strategyType, resolvedOutbound.entry.profile, membersToAdd.first().tag)
         val strategy = buildBalancerStrategy(
             strategyType = strategyType,
-            selector = listOf(memberTagPrefix),
+            // Exact member tags: a prefix selector also matches
+            // chain hops and other groups' members whose tags share
+            // the prefix, probing/balancing outbounds outside the group.
+            selector = membersToAdd.map { it.tag },
             balancerTag = balancerTag,
             fallbackTag = fallbackTag,
         )
@@ -527,7 +568,13 @@ object CoreConfigManager {
         val forcedBySocksRoot = SettingsManager.isRootMode()
                 || MmkvManager.decodeSettingsBool(AppConfig.PREF_ROOT_LAN_SHARING)
 
-        val enableLocalProxy = forcedByHev || forcedBySocksRoot || MmkvManager.decodeSettingsBool(AppConfig.PREF_ENABLE_LOCAL_PROXY, true)
+        // LAN sharing and the VPN HTTP-proxy append both dial the
+        // local inbound; with local proxy off their inbounds were
+        // added below and then removed again, silently dead.
+        val enableLocalProxy = forcedByHev || forcedBySocksRoot ||
+            MmkvManager.decodeSettingsBool(AppConfig.PREF_PROXY_SHARING) == true ||
+            MmkvManager.decodeSettingsBool(AppConfig.PREF_APPEND_HTTP_PROXY) == true ||
+            MmkvManager.decodeSettingsBool(AppConfig.PREF_ENABLE_LOCAL_PROXY, true)
 
         val socksPort = SettingsManager.getSocksPort()
         val socksUsername = SettingsManager.getSocksUsername()
@@ -555,7 +602,11 @@ object CoreConfigManager {
             inbound1.settings?.auth = "noauth"
             inbound1.settings?.accounts = null
         }
-        val fakedns = MmkvManager.decodeSettingsBool(AppConfig.PREF_FAKE_DNS_ENABLED) == true
+        // FakeDNS only exists when local DNS is also on
+        // (configureFakeDns); a destOverride naming a fakedns pool
+        // the config does not define breaks sniffing.
+        val fakedns = MmkvManager.decodeSettingsBool(AppConfig.PREF_LOCAL_DNS_ENABLED) == true &&
+            MmkvManager.decodeSettingsBool(AppConfig.PREF_FAKE_DNS_ENABLED) == true
         val sniffAllTlsAndHttp =
             MmkvManager.decodeSettingsBool(AppConfig.PREF_SNIFFING_ENABLED, true) != false
         inbound1.sniffing?.enabled = fakedns || sniffAllTlsAndHttp
@@ -953,7 +1004,14 @@ object CoreConfigManager {
             disableFallbackIfMatch = true,
         )
         v2rayConfig.dns?.serveStale = MmkvManager.decodeSettingsBool(AppConfig.PREF_DNS_SERVE_STALE, false) == true
-        v2rayConfig.dns?.enableParallelQuery = MmkvManager.decodeSettingsBool(AppConfig.PREF_DNS_PARALLEL_QUERY, false) == true
+        // Fast DNS prepends several resolvers; without parallel
+        // query the core tries them one by one and the first slow
+        // resolver delays every lookup instead of speeding it up.
+        v2rayConfig.dns?.enableParallelQuery =
+            MmkvManager.decodeSettingsBool(AppConfig.PREF_DNS_PARALLEL_QUERY, false) == true ||
+                MmkvManager.decodeSettingsBool(
+                    AppConfig.PREF_FAST_DNS_ENABLED, AppConfig.DEFAULT_FAST_DNS_ENABLED
+                ) == true
 
         v2rayConfig.routing.rules.add(
             0,
@@ -964,9 +1022,14 @@ object CoreConfigManager {
             )
         )
 
+        // The DNS module's own queries must reach the proxy before
+        // any user rule can match them (a direct geoip rule would
+        // otherwise send remote-DNS queries out direct). Index 1:
+        // right after the domestic-DNS direct rule added above.
         val dnsProxyBalancerTag = policyGroupBalancerTags[AppConfig.TAG_PROXY]
         if (dnsProxyBalancerTag != null) {
             v2rayConfig.routing.rules.add(
+                1,
                 V2rayConfig.RoutingBean.RulesBean(
                     balancerTag = dnsProxyBalancerTag,
                     inboundTag = arrayListOf(AppConfig.TAG_DNS),
@@ -975,6 +1038,7 @@ object CoreConfigManager {
             )
         } else {
             v2rayConfig.routing.rules.add(
+                1,
                 V2rayConfig.RoutingBean.RulesBean(
                     outboundTag = AppConfig.TAG_PROXY,
                     inboundTag = arrayListOf(AppConfig.TAG_DNS),
@@ -1154,7 +1218,10 @@ object CoreConfigManager {
 
         for (item in proxyOutboundList) {
             val domain = item.getServerAddress()
-            if (domain.isNullOrEmpty()) {
+            if (domain.isNullOrEmpty() || Utils.isPureIpAddress(domain)) {
+                // Nothing to resolve for an IP literal (this also
+                // keeps the plain-VLESS loopback address out of the
+                // DNS hosts map).
                 continue
             }
 
@@ -1257,6 +1324,8 @@ object CoreConfigManager {
 
         v2rayConfig.routing.domainStrategy =
             MmkvManager.decodeSettingsString(AppConfig.PREF_ROUTING_DOMAIN_STRATEGY)
+                ?.trim()
+                ?.takeIf { it in setOf("AsIs", "IPIfNonMatch", "IPOnDemand") }
                 ?: "AsIs"
 
         val rulesetItems = MmkvManager.decodeRoutingRulesets()
@@ -1432,7 +1501,7 @@ object CoreConfigManager {
             val address = outbound.settings?.address?.toString()
                 ?.trim()?.trim('[', ']') ?: return@forEach
             val port = outbound.settings?.port ?: return@forEach
-            if (!isPublicIpLiteral(address)) return@forEach
+            if (!isIpLiteral(address)) return@forEach
             val redirectTag = "plain-redirect-${outbound.tag}"
             if (v2rayConfig.outbounds.any { it.tag == redirectTag } ||
                 additions.any { it.tag == redirectTag }
@@ -1462,21 +1531,26 @@ object CoreConfigManager {
         v2rayConfig.outbounds.addAll(additions)
     }
 
-    internal fun isPublicIpLiteral(host: String): Boolean {
-        val parts = host.split(".").map { it.toIntOrNull() }
-        if (parts.size == 4 && parts.all { it != null && it in 0..255 }) {
-            val a = parts[0]!!; val b = parts[1]!!
-            val private = a == 10 || a == 127 || a == 0 ||
-                (a == 172 && b in 16..31) || (a == 192 && b == 168) ||
-                (a == 169 && b == 254) || (a == 100 && b in 64..127)
-            return !private
+    /**
+     * Every IP literal gets the loopback transform, private ones
+     * included: which ranges the core counts as "private" (CGNAT,
+     * link-local, benchmarking, ...) is the core's own definition,
+     * and guessing it here left plain VLESS to those addresses
+     * refused at config load. The redirect dials the exact same
+     * address:port either way, so transforming a private address
+     * changes nothing on the wire. Domains need no transform: the
+     * core already allows plain VLESS to a domain.
+     */
+    internal fun isIpLiteral(host: String): Boolean {
+        val parts = host.split(".")
+        if (parts.size == 4) {
+            return parts.all { part ->
+                part.isNotEmpty() && part.length <= 3 &&
+                    part.all { it.isDigit() } && part.toInt() in 0..255
+            }
         }
-        if (host.contains(":")) {
-            val lower = host.lowercase()
-            return !(lower == "::1" || lower.startsWith("fe80:") ||
-                lower.startsWith("fc") || lower.startsWith("fd"))
-        }
-        return false // domain: core already allows plain VLESS
+        return host.contains(":") && !host.contains("%") &&
+            host.all { it in "0123456789abcdefABCDEF:." }
     }
 
 }

@@ -68,6 +68,13 @@ sealed interface MainAction {
     data object ConnectWarp : MainAction
     data object ConnectSmart : MainAction
 
+    /** Modes-dialog Save: switch the connection mode, tearing the
+     *  previous tunnel down first when one is up/connecting.
+     *  Smart/WARP/Psiphon auto-connect; Default stays manual. */
+    data class ChangeConnectionMode(
+        val mode: com.v2ray.ang.core.SilcoConnect.Mode
+    ) : MainAction
+
     /** Sync the Emergency subscription and show its tab in the config list. */
     data object SyncEmergencyServers : MainAction
     data object DisconnectSilco : MainAction

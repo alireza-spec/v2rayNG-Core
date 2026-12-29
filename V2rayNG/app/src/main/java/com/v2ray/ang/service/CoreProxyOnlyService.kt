@@ -30,10 +30,16 @@ class CoreProxyOnlyService : Service(), ServiceControl {
      * @return The start mode.
      */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        try {
+        val foregroundOk = try {
             NotificationManager.ensureForeground()
         } catch (t: Throwable) {
             LogUtil.e(AppConfig.TAG, "StartCore-Proxy: ensureForeground failed", t)
+            false
+        }
+        if (!foregroundOk) {
+            // FGS contract unmet: stop cleanly (the VPN service
+            // already did; this path ignored the result and
+            // started the core into an FGS crash).
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -60,6 +66,7 @@ class CoreProxyOnlyService : Service(), ServiceControl {
     override fun onDestroy() {
         super.onDestroy()
         runCatching { CoreServiceManager.stopCoreLoop() }
+        runCatching { NotificationManager.cancelNotification() }
     }
 
     /**

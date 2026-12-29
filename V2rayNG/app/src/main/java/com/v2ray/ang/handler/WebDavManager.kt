@@ -100,7 +100,18 @@ object WebDavManager {
                 resp.body.byteStream().use { input ->
                     destFile.parentFile?.mkdirs()
                     FileOutputStream(destFile).use { fos ->
-                        input.copyTo(fos)
+                        // Same 128 MiB cap as local restore: a wrong
+                        // or hostile remote file must not fill storage.
+                        val limit = 128L * 1024 * 1024
+                        val buffer = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            total += read
+                            if (total > limit) return@withContext false
+                            fos.write(buffer, 0, read)
+                        }
                     }
                 }
 

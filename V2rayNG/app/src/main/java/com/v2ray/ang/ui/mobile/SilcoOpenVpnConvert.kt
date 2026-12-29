@@ -13,7 +13,8 @@ object SilcoOpenVpnConvert {
 
     private val inlineTags = setOf(
         "ca", "cert", "key", "tls-auth", "tls-crypt", "tls-crypt-v2",
-        "extra-certs", "pkcs12", "secret", "crl-verify", "auth-user-pass"
+        "extra-certs", "pkcs12", "secret", "crl-verify", "auth-user-pass",
+        "connection"
     )
 
     /** Null when [text] is a usable OpenVPN client config. */
@@ -23,7 +24,7 @@ object SilcoOpenVpnConvert {
         var openTag: String? = null
         var blockLines = 0
         for (rawLine in text.lineSequence()) {
-            val line = rawLine.trim()
+            val line = rawLine.trim().trimStart('\uFEFF')
             val tag = openTag
             if (tag != null) {
                 if (line == "</$tag>") {
@@ -31,6 +32,25 @@ object SilcoOpenVpnConvert {
                     openTag = null
                 } else if (line.isNotEmpty()) {
                     blockLines++
+                    // <connection> carries directives, not key
+                    // material: its remote lines are the config's
+                    // remotes and must count (and validate).
+                    if (tag == "connection" &&
+                        !line.startsWith("#") && !line.startsWith(";")
+                    ) {
+                        val parts = line.split(Regex("\\s+"))
+                        if (parts[0].lowercase() == "remote") {
+                            if (parts.size < 2 || parts[1].isBlank()) {
+                                return Error.REMOTE
+                            }
+                            if (parts.size >= 3) {
+                                val port = parts[2].toIntOrNull()
+                                    ?: return Error.REMOTE
+                                if (port !in 1..65535) return Error.REMOTE
+                            }
+                            remotes++
+                        }
+                    }
                 }
                 continue
             }

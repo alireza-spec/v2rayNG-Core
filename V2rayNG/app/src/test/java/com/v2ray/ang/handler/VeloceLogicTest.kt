@@ -47,6 +47,31 @@ class VeloceLogicTest {
     }
 
     @Test
+    fun dedupeEmergencyBracketsNeverStealAnotherSubsRow() {
+        // Same config under sub ¹; sub ²'s identical raw config is
+        // a second quota and must land as its own row, not reuse
+        // (and overwrite) sub ¹'s bracketed row.
+        val existing = mapOf("old" to profile("Tun (SilcoNG Emergency ¹)"))
+        val incoming = linkedMapOf("fresh" to profile("Tun"))
+        val resolved = VeloceLogic.dedupeGuids(
+            incoming, existing, preserveEmergencyBrackets = true
+        )
+        assertEquals("fresh", resolved["fresh"])
+        // Same bracket still dedupes; unbracketed twin dedupes
+        // with an unbracketed row (merged-first import).
+        val sameBracket = VeloceLogic.dedupeGuids(
+            linkedMapOf("x" to profile("Tun (SilcoNG Emergency ¹)")),
+            existing, preserveEmergencyBrackets = true
+        )
+        assertEquals("old", sameBracket["x"])
+        val unbracketed = VeloceLogic.dedupeGuids(
+            incoming, mapOf("old" to profile("Tun")),
+            preserveEmergencyBrackets = true
+        )
+        assertEquals("old", unbracketed["fresh"])
+    }
+
+    @Test
     fun lanPortsBindAndQr() {
         assertEquals(
             listOf("socks" to 10808, "http" to 10809),

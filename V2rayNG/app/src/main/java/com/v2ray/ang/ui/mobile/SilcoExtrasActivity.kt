@@ -2003,6 +2003,12 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                 com.v2ray.ang.AppConfig.PREF_REAL_SPEED_TEST_ENABLED, true
             )
         ) return getString(R.string.silco_speed_disabled)
+        // The test runs through the core SOCKS inbound; with nothing
+        // connected it can only fail (or measure a stale core) and
+        // must not record a failure against the selected config.
+        if (!com.v2ray.ang.core.CoreServiceManager.isRunning()) {
+            return getString(R.string.connection_not_connected)
+        }
         val guid = MmkvManager.getSelectServer()
         val profile = guid?.let { MmkvManager.decodeServerConfig(it) }
         return try {
@@ -2033,6 +2039,11 @@ class SilcoExtrasActivity : BaseComponentActivity() {
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (e.message ==
+                com.v2ray.ang.handler.RealSpeedTestManager.ALREADY_RUNNING
+            ) {
+                return getString(R.string.silco_speed_already_running)
+            }
             profile?.let {
                 com.v2ray.ang.handler.ConfigHealthManager.recordSpeedFailure(it)
             }
@@ -2127,6 +2138,10 @@ class SilcoExtrasActivity : BaseComponentActivity() {
                     (buf[2].toInt() and 0x80) != 0 &&
                     (buf[2].toInt() and 0x02) == 0 && // not truncated
                     (buf[3].toInt() and 0x0F) == 0 && // rcode NOERROR
+                    // Zero-answer NOERROR is not a working resolver.
+                    buf[4].toInt() == 0 && buf[5].toInt() == 1 &&
+                    ((buf[6].toInt() and 0xFF) shl 8 or
+                        (buf[7].toInt() and 0xFF)) > 0 &&
                     // The question section must echo ours, not some other query.
                     (12 until query.size).all { buf[it] == query[it] }
                 if (ok) (System.currentTimeMillis() - t0).coerceAtLeast(1) else -1L
@@ -2243,9 +2258,9 @@ val defaults = SilcoNetToolsLogic.DOMAIN_DEFAULTS
 
     /** DNS Hunter: same domain via Iranian + global resolvers, compared. */
     private suspend fun dnsHunter(input: String): String {
-        val domain = input.trim().ifEmpty { "google.com" }
-        if (SilcoNetToolsLogic.buildDnsQuery(domain, 1) == null)
-            return getString(R.string.silco_tool_invalid_host, domain)
+        val domain = SilcoNetToolsLogic.normalizeDomain(
+            input.trim().ifEmpty { "google.com" }
+        ) ?: return getString(R.string.silco_tool_invalid_host, input.trim())
         val lines = coroutineScope {
             SilcoNetToolsLogic.HUNTER_RESOLVERS.map { resolver ->
                 async(Dispatchers.IO) {
@@ -2253,31 +2268,38 @@ val defaults = SilcoNetToolsLogic.DOMAIN_DEFAULTS
                         DatagramSocket().use { socket ->
                             socket.soTimeout = 2500
                             socket.connect(InetAddress.getByName(resolver), 53)
-                            val q = SilcoNetToolsLogic.buildDnsQuery(domain, kotlin.random.Random.nextInt(65536))!!
+                            val queryId = kotlin.random.Random.nextInt(65536)
+                            val q = SilcoNetToolsLogic.buildDnsQuery(domain, queryId)!!
                             socket.send(DatagramPacket(q, q.size))
                             val buf = ByteArray(2048); val pkt = DatagramPacket(buf, buf.size)
                             socket.receive(pkt)
-                            SilcoNetToolsLogic.parseDnsAnswers(buf, pkt.length)
+                            SilcoNetToolsLogic.parseDnsAnswers(buf, pkt.length, queryId)
                         }
                     }.getOrDefault(emptyList())
                     resolver to answers
                 }
             }.awaitAll()
         }
-        val distinct = lines.map { it.second.toSet() }.filter { it.isNotEmpty() }.distinct().size
+        val answered = lines.filter { it.second.isNotEmpty() }
+        val distinct = answered.map { it.second.toSet() }.distinct().size
         val body = lines.joinToString("\n") { (r, a) ->
             if (a.isEmpty()) getString(R.string.silco_hunter_none, r)
             else getString(R.string.silco_hunter_line, r, a.joinToString(", "))
         }
-        return body + "\n" + if (distinct > 1) getString(R.string.silco_hunter_diff)
-            else getString(R.string.silco_hunter_same)
+        // No answers at all (or only one resolver answering) is not
+        // "resolvers agree".
+        return body + "\n" + when {
+            answered.isEmpty() -> getString(R.string.silco_hunter_no_answers)
+            distinct > 1 -> getString(R.string.silco_hunter_diff)
+            answered.size == 1 -> getString(R.string.silco_hunter_one_answer)
+            else -> getString(R.string.silco_hunter_same)
+        }
     }
 
     /** ECH fetcher: real HTTPS record via DoH; paste result into config ECH field. */
     private fun echFetch(input: String): String {
-        val domain = input.trim().lowercase().removePrefix("https://").substringBefore('/')
-        if (domain.isEmpty() || SilcoNetToolsLogic.buildDnsQuery(domain, 1) == null)
-            return getString(R.string.silco_tool_invalid_host, input.trim())
+        val domain = SilcoNetToolsLogic.normalizeDomain(input)
+            ?: return getString(R.string.silco_tool_invalid_host, input.trim())
         val json = fetchJson("https://cloudflare-dns.com/dns-query?name=$domain&type=HTTPS", "application/dns-json")
             ?: return getString(R.string.silco_ech_none, domain)
         val ech = SilcoNetToolsLogic.echFromDohText(json.toString())
@@ -2388,12 +2410,15 @@ val defaults = SilcoNetToolsLogic.DOMAIN_DEFAULTS
     }
 
     private fun makeQr(input: String, onBitmap: (android.graphics.Bitmap?) -> Unit): String {
-        val text = input.trim()
+        // Exact text: leading/trailing spaces are part of the payload.
+        val text = input
         if (text.isEmpty()) {
             onBitmap(null)
             return getString(R.string.silco_text_empty)
         }
-        if (text.length > 1800) {
+        // QR capacity is in bytes: 1800 Persian chars are ~3600
+        // UTF-8 bytes and can never encode.
+        if (text.toByteArray(Charsets.UTF_8).size > 1800) {
             onBitmap(null)
             return getString(R.string.silco_qr_too_long)
         }
@@ -2443,7 +2468,15 @@ val defaults = SilcoNetToolsLogic.DOMAIN_DEFAULTS
             }
             values.clear()
             values.put(MediaStore.Images.Media.IS_PENDING, 0)
-            runCatching { contentResolver.update(uri, values, null, null) }
+            val published = runCatching {
+                contentResolver.update(uri, values, null, null)
+            }.getOrDefault(0)
+            if (published <= 0) {
+                // Still pending = invisible in the gallery; do not
+                // report a save nobody can find.
+                runCatching { contentResolver.delete(uri, null, null) }
+                return getString(R.string.silco_qr_save_failed)
+            }
             return getString(
                 R.string.silco_qr_saved,
                 Environment.DIRECTORY_PICTURES + "/SilcoNG/" + name

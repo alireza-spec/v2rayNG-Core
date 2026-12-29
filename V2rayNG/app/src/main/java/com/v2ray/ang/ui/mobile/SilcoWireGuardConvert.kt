@@ -20,7 +20,9 @@ object SilcoWireGuardConvert {
         var peerPublicKeys = 0
         var peerEndpoints = 0
         for (rawLine in text.lineSequence()) {
-            val line = rawLine.trim()
+            // A UTF-8 BOM (Windows editors) is not part of the first
+            // section header; the stored text itself stays exact.
+            val line = rawLine.trim().trimStart('\uFEFF')
             if (line.isEmpty() || line.startsWith("#") || line.startsWith(";")) continue
             if (line.startsWith("[") && line.endsWith("]")) {
                 section = line.substring(1, line.length - 1).trim().lowercase()

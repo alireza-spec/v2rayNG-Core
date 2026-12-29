@@ -105,6 +105,12 @@ class SubscriptionsViewModel private constructor(application: Application, loadI
     }
 
     fun remove(subId: String): Boolean {
+        // Single delete protects Default/Emergency exactly like
+        // bulk delete does.
+        val target = subscriptions.firstOrNull { it.guid == subId }
+        if (subId == AppConfig.DEFAULT_SUBSCRIPTION_ID ||
+            MmkvManager.isEmergencySubscription(target?.subscription)
+        ) return false
         val changed = subscriptions.removeAll { it.guid == subId }
         if (changed) {
             SettingsManager.removeSubscriptionWithDefault(subId)
@@ -136,6 +142,9 @@ class SubscriptionsViewModel private constructor(application: Application, loadI
     }
 
     fun shareClipboard(url: String) {
+        if (url.isBlank()) {
+            toastError(R.string.toast_failure); return
+        }
         if (MmkvManager.isShareLockedSubscriptionUrl(url)) {
             toastError(R.string.silco_emergency_locked); return
         }

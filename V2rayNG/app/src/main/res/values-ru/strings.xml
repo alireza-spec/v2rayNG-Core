@@ -1232,8 +1232,8 @@
     <string name="silco_warp_masque_port">Порт MASQUE</string>
     <string name="silco_warp_scan">Найти чистый IP (сканер)</string>
     <string name="silco_warp_scanning">Сканирование…</string>
-    <string name="silco_warp_scan_desc">Фактическое время TCP-подключения к узлам MASQUE на порту 443; самый быстрый сохраняется как чистый IP MASQUE. WireGuard использует UDP, поэтому его работа проверяется только реальным трафиком при подключении.</string>
-    <string name="silco_warp_scan_none">Ни один узел MASQUE не ответил на TCP 443.</string>
+    <string name="silco_warp_scan_desc">Фактическое время TCP-подключения к узлам MASQUE на порту %1$d; самый быстрый сохраняется как чистый IP MASQUE. WireGuard использует UDP, поэтому его работа проверяется только реальным трафиком при подключении.</string>
+    <string name="silco_warp_scan_none">Ни один узел MASQUE не ответил на TCP %1$d.</string>
     <string name="silco_warp_scan_best">Самые быстрые узлы MASQUE (сохранён лучший):\n%1$s</string>
     <string name="silco_warp_keepalive">Поддержание соединения (секунды)</string>
     <string name="silco_warp_allowed_ips">Разрешённые IP</string>
@@ -1357,6 +1357,9 @@
     <string name="silco_hunter_none">%1$s → нет ответа</string>
     <string name="silco_hunter_diff">Резолверы расходятся.</string>
     <string name="silco_hunter_same">Резолверы согласны.</string>
+    <string name="silco_hunter_no_answers">Ни один резолвер не ответил.</string>
+    <string name="silco_hunter_one_answer">Ответил только один резолвер — сравнивать нечего.</string>
+    <string name="silco_speed_already_running">Тест скорости уже выполняется</string>
     <string name="silco_tool_ech">Получить ECH</string>
     <string name="silco_tool_ech_desc">Получите ECH домена.</string>
     <string name="silco_tool_ech_input">Домен</string>

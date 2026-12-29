@@ -100,7 +100,9 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
                 var cacheFile: File? = null
                 try {
                     cacheFile = backupConfigurationToCache(cacheDir, appName) ?: return@withContext
-                    app.contentResolver.openOutputStream(targetUri)?.use { output ->
+                    // "wt" truncates: plain "w" can leave trailing
+                    // bytes of a larger old file after the new zip.
+                    app.contentResolver.openOutputStream(targetUri, "wt")?.use { output ->
                         cacheFile.inputStream().use { input ->
                             input.copyTo(output)
                         }
@@ -128,7 +130,21 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
                     tempFile = File(cacheDir.absolutePath, "${System.currentTimeMillis()}.zip")
                     app.contentResolver.openInputStream(uri)?.use { input ->
                         tempFile.outputStream().use { fileOut ->
-                            input.copyTo(fileOut)
+                            // Cap the copy at the unzip limit: a huge
+                            // picked file must not fill the cache
+                            // before the archive check ever runs.
+                            val limit = 128L * 1024 * 1024
+                            val buffer = ByteArray(64 * 1024)
+                            var total = 0L
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                total += read
+                                if (total > limit) {
+                                    throw IOException("Backup file too large")
+                                }
+                                fileOut.write(buffer, 0, read)
+                            }
                         }
                     } ?: throw IOException("Unable to open input stream for Uri: $uri")
 
@@ -216,6 +232,13 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
         try {
             if (MMKV.backupAllToDirectory(snapshot.absolutePath) > 0 &&
                 MmkvManager.sanitizeBackupSnapshot(snapshot.absolutePath)) {
+                if (forShare) {
+                    // A shared backup holds every config secret; the
+                    // previous share file must not linger in cache.
+                    cacheDir.listFiles()
+                        ?.filter { it.name.startsWith("${appName}_") && it.extension == "zip" }
+                        ?.forEach { it.delete() }
+                }
                 val archive = if (forShare) {
                     File(cacheDir, generateBackupFileName(appName))
                 } else {
@@ -234,12 +257,23 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
     private suspend fun performRestore(cacheDir: File, zipFile: File): Boolean =
         withContext(Dispatchers.IO) {
             val backupDir = File(cacheDir, "restore_${System.nanoTime()}")
+            val rollbackDir = File(cacheDir, "restore_rollback_${System.nanoTime()}")
             try {
                 if (!ZipUtil.unzipToFolder(zipFile, backupDir.absolutePath)) {
                     return@withContext false
                 }
 
+                // Snapshot first: a partial/foreign archive can
+                // half-restore and then report failure, leaving the
+                // live stores corrupted with no way back.
+                val haveRollback =
+                    MMKV.backupAllToDirectory(rollbackDir.absolutePath) > 0
                 if (MMKV.restoreAllFromDirectory(backupDir.absolutePath) <= 0) {
+                    if (haveRollback) {
+                        runCatching {
+                            MMKV.restoreAllFromDirectory(rollbackDir.absolutePath)
+                        }
+                    }
                     return@withContext false
                 }
 
@@ -249,6 +283,7 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
                 true
             } finally {
                 backupDir.deleteRecursively()
+                rollbackDir.deleteRecursively()
             }
         }
 }

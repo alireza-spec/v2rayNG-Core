@@ -117,4 +117,13 @@ class MasqueFmtTest {
         assertEquals(originalProfile.headers, reparsedProfile.headers)
         assertEquals(originalProfile.remarks, reparsedProfile.remarks)
     }
+
+    @Test
+    fun parseMalformedReturnsNullAndPublicKeyAlias() {
+        assertNull(MasqueFmt.parse("masque://secret@exa mple.com:443"))
+        val profile = MasqueFmt.parse(
+            "masque://secret@example.com:443/?publicKey=pub"
+        )
+        assertEquals("pub", profile?.publicKey)
+    }
 }

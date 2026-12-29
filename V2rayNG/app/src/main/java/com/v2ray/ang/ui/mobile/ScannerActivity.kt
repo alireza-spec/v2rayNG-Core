@@ -135,10 +135,15 @@ class ScannerActivity : HelperBaseComponentActivity() {
     }
 
     private fun finished(text: String) {
-        val intent = Intent()
-        intent.putExtra(SCAN_RESULT, text)
-        setResult(RESULT_OK, intent)
-        finish()
+        // Camera frames arrive on the analyzer thread; activity
+        // result/finish belong on the main thread.
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            val intent = Intent()
+            intent.putExtra(SCAN_RESULT, text)
+            setResult(RESULT_OK, intent)
+            finish()
+        }
     }
 
     private fun showFileChooser() {
@@ -365,6 +370,7 @@ fun CameraXPreview(
         val analysisExecutor = Executors.newSingleThreadExecutor()
         var cameraProvider: ProcessCameraProvider? = null
         var camera: Camera? = null
+        var disposed = false
 
         val resolutionSelector = ResolutionSelector.Builder()
             .setResolutionStrategy(
@@ -393,6 +399,10 @@ fun CameraXPreview(
             {
                 try {
                     cameraProvider = cameraProviderFuture.get()
+                    // Disposed before the provider arrived: binding
+                    // now would leave the camera running on a screen
+                    // that no longer shows the scanner.
+                    if (disposed) return@addListener
                     cameraProvider?.unbindAll()
                     camera = cameraProvider?.bindToLifecycle(
                         lifecycleOwner,
@@ -411,6 +421,7 @@ fun CameraXPreview(
         )
 
         onDispose {
+            disposed = true
             cameraProvider?.unbindAll()
             analysisExecutor.shutdownNow()
         }

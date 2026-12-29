@@ -98,4 +98,8 @@ class SilcoWireGuardConvertTest {
         assertFalse(SilcoWireGuardConvert.isEndpoint("ho st:51820"))
         assertFalse(SilcoWireGuardConvert.isEndpoint(":51820"))
     }
+
+    @Test fun bomConfigPasses() {
+        assertNull(SilcoWireGuardConvert.validate("\uFEFF" + protonLike))
+    }
 }

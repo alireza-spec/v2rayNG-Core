@@ -93,6 +93,15 @@ object SilcoConnect {
     )
     val mode: StateFlow<Mode> = _mode
 
+    /** Mode as persisted: the in-memory flow is stale in other
+     *  processes (:daemon widget/QS) after a UI mode change. */
+    fun currentMode(): Mode = runCatching {
+        Mode.valueOf(
+            MmkvManager.decodeSettingsString(KEY_MODE, Mode.DEFAULT.name)
+                ?: Mode.DEFAULT.name
+        )
+    }.getOrDefault(_mode.value)
+
     fun setMode(mode: Mode) {
         _mode.value = mode
         MmkvManager.encodeSettings(KEY_MODE, mode.name)
@@ -159,6 +168,7 @@ object SilcoConnect {
     // broadcasts back so the UI process cancels its job/monitors
     // instead of reviving the connection.
     const val KEY_WIDGET_CONNECTING = "silco_widget_connecting"
+    const val KEY_WIDGET_CONNECTED = "silco_widget_connected"
     const val KEY_WIDGET_LANE = "silco_widget_lane"
     const val KEY_WIDGET_SESSION = "silco_widget_session"
     private const val KEY_WIDGET_CONNECTING_AT = "silco_widget_connecting_at"
@@ -183,6 +193,7 @@ object SilcoConnect {
         ) Lane.SMART else lane
         runCatching {
             MmkvManager.encodeSettings(KEY_WIDGET_CONNECTING, true)
+            MmkvManager.encodeSettings(KEY_WIDGET_CONNECTED, false)
             MmkvManager.encodeSettings(KEY_WIDGET_LANE, effective.name)
             MmkvManager.encodeSettings(
                 KEY_WIDGET_CONNECTING_AT, System.currentTimeMillis()
@@ -196,6 +207,7 @@ object SilcoConnect {
         ) Lane.SMART else lane
         runCatching {
             MmkvManager.encodeSettings(KEY_WIDGET_CONNECTING, false)
+            MmkvManager.encodeSettings(KEY_WIDGET_CONNECTED, true)
             MmkvManager.encodeSettings(KEY_WIDGET_LANE, effective.name)
         }
     }
@@ -203,8 +215,27 @@ object SilcoConnect {
     fun persistDisconnected() {
         runCatching {
             MmkvManager.encodeSettings(KEY_WIDGET_CONNECTING, false)
+            MmkvManager.encodeSettings(KEY_WIDGET_CONNECTED, false)
             MmkvManager.removeSettings(KEY_WIDGET_LANE)
         }
+    }
+
+    /** Persisted proof-gated connected claim. Cross-process
+     *  surfaces (widget/QS in :daemon) cannot see the UI status;
+     *  without this, Psiphon proxy mode (no core running) read
+     *  as OFF and a widget tap started a second connect instead
+     *  of disconnecting. Core-backed lanes still require the
+     *  core itself running before showing ON. */
+    fun isPersistedConnected(): Boolean = runCatching {
+        MmkvManager.decodeSettingsBool(KEY_WIDGET_CONNECTED, false)
+    }.getOrDefault(false)
+
+    /** Terminal lane failure: clear the persisted Connecting
+     *  claim (widget/QS stuck on Connecting for 30 min), unless
+     *  Smart owns the run and moves to its next stage. */
+    private fun persistTerminalFailure() {
+        if (smartActive) persistConnecting(Lane.SMART)
+        else persistDisconnected()
     }
 
     private fun persistWidgetState(status: Status) {
@@ -665,8 +696,11 @@ object SilcoConnect {
                                     }
                                 }
                                 if (generation != psiGeneration) {
-                                    runCatching { LauncherManager.stopService(context) }
-                                    runCatching { PsiphonManager.stop() }
+                                    // Disconnect / newer lane owns
+                                    // teardown now; stopping the
+                                    // core or Psiphon here killed
+                                    // the connection that replaced
+                                    // this attempt.
                                     return str(context, R.string.silco_psiphon_failed)
                                 }
                                 if (corePing != null) {
@@ -783,6 +817,12 @@ object SilcoConnect {
                 return str(context, R.string.silco_psiphon_failed)
             }
             PsiphonManager.stop()
+            persistTerminalFailure()
+            if (!smartActive) runCatching {
+                com.v2ray.ang.receiver.WidgetProvider.refreshAll(
+                    context, com.v2ray.ang.receiver.SilcoWidgetState.OFF
+                )
+            }
             val msg = if (lastFailure != null && !wild) {
                 str(context, R.string.silco_psiphon_failed_detail, lastFailure)
             } else if (wild) {
@@ -794,20 +834,28 @@ object SilcoConnect {
             msg
         } catch (e: CancellationException) {
             // Caller timed out / screen gone: leave no tunnel or TUN behind
-            // still claiming Connecting.
-            psiGeneration++
-            runCatching { LauncherManager.stopService(context) }
-            runCatching { PsiphonManager.stop() }
-            if (_status.value.lane == Lane.PSIPHON && !_status.value.connected) clear()
+            // still claiming Connecting. Only when nobody superseded
+            // us: a disconnect already tore down, and a newer lane
+            // owns the core/Psiphon now (late cancellation delivery
+            // after a mode switch used to kill the new lane).
+            if (generation == psiGeneration) {
+                psiGeneration++
+                runCatching { LauncherManager.stopService(context) }
+                runCatching { PsiphonManager.stop() }
+                if (_status.value.lane == Lane.PSIPHON && !_status.value.connected) clear()
+            }
             throw e
         } catch (e: Throwable) {
             // Never let a lane exception crash the app (MainActivity launches
             // this in lifecycleScope with no handler).
             LogUtil.e(AppConfig.TAG, "SilcoConnect: connectPsiphon failed", e)
-            runCatching { LauncherManager.stopService(context) }
-            runCatching { PsiphonManager.stop() }
             val msg = str(context, R.string.silco_psiphon_failed)
-            _status.value = Status(Lane.PSIPHON, message = msg)
+            if (generation == psiGeneration) {
+                runCatching { LauncherManager.stopService(context) }
+                runCatching { PsiphonManager.stop() }
+                persistTerminalFailure()
+                _status.value = Status(Lane.PSIPHON, message = msg)
+            }
             msg
         }
     }
@@ -847,6 +895,10 @@ object SilcoConnect {
                 )
             } else {
                 LogUtil.w(AppConfig.TAG, "SilcoConnect: Psiphon tunnel back but no traffic")
+                // onPsiphonTunnelLost gates on psiReconnecting,
+                // cleared at entry above: without restoring it
+                // the claim froze on Connecting forever.
+                psiReconnecting = true
                 onPsiphonTunnelLost(ctx)
             }
         }
@@ -904,8 +956,12 @@ object SilcoConnect {
         // Final loss: stop the engine too, never leave it
         // re-establishing tunnels under the next lane/config.
         runCatching { PsiphonManager.stop() }
-        persistDisconnected()
-        _status.value = Status(_status.value.lane, message = "")
+        val lostLane = _status.value.lane
+        // clear() stops live/auto-switch monitors and the widget
+        // live values; the old path left them probing a dead
+        // tunnel under a retained lane claim.
+        clear()
+        _status.value = Status(lostLane, message = "")
         context?.let { runCatching { LauncherManager.stopService(it) } }
     }
 
@@ -972,7 +1028,9 @@ object SilcoConnect {
         return try {
             val t0 = System.currentTimeMillis()
             client.newCall(Request.Builder().url("http://cp.cloudflare.com/generate_204").build())
-                .execute().use { if (!it.isSuccessful && it.code != 204) return null }
+                // Exactly 204: a captive portal / filter block
+                // page answering 200 is not tunnel proof.
+                .execute().use { if (it.code != 204) return null }
             val ping = System.currentTimeMillis() - t0
             var country = str(context, R.string.silco_unknown)
             var code = ""
@@ -1051,10 +1109,22 @@ object SilcoConnect {
      * zombie reconnect after the user disconnects cannot happen.
      */
     private fun scheduleWarpReconnect(
-        context: Context, generation: Int, preserveSmart: Boolean, reason: String
+        context: Context, generation: Int, preserveSmart: Boolean, reason: String,
+        fromReconnect: Boolean = false
     ) {
         if (generation != warpGeneration) return
-        if (warpReconnectJob?.isActive == true) return
+        // The reschedule at the end of the reconnect job itself
+        // must not be blocked by that same job still being
+        // active (that silently capped auto-reconnect at one
+        // attempt instead of WARP_MAX_RECONNECTS).
+        if (!fromReconnect && warpReconnectJob?.isActive == true) return
+        // A manual disconnect during the caller's probe window
+        // clears the claim (lane NONE): never revive WARP after
+        // it. A fresh manual connect claims Connecting, which a
+        // failed reconnect never does.
+        val claim = _status.value
+        if (claim.lane != Lane.WARP && claim.lane != Lane.SMART) return
+        if (fromReconnect && (claim.connected || claim.connecting)) return
         val lane = if (preserveSmart) Lane.SMART else Lane.WARP
         if (warpReconnectCount >= WARP_MAX_RECONNECTS) {
             LogUtil.e(AppConfig.TAG,
@@ -1063,6 +1133,7 @@ object SilcoConnect {
             AetherCore.onTunnelDied = null
             runCatching { AetherCore.stop() }
             runCatching { LauncherManager.stopService(context) }
+            persistDisconnected()
             _status.value = Status(
                 lane, message = str(context, R.string.silco_warp_failed_network)
             )
@@ -1074,6 +1145,7 @@ object SilcoConnect {
         LogUtil.w(AppConfig.TAG,
             "SilcoConnect: WARP lost ($reason), auto-reconnect " +
                 "$count/$WARP_MAX_RECONNECTS in ${backoff}ms")
+        persistConnecting(lane)
         _status.value = Status(
             lane, connecting = true,
             message = str(context, R.string.silco_warp_reconnecting_attempt, count)
@@ -1086,6 +1158,7 @@ object SilcoConnect {
                 // No start callback survived (disconnect raced us):
                 // never leave a frozen "reconnecting" claim.
                 if (generation == warpGeneration) {
+                    persistDisconnected()
                     _status.value = Status(
                         lane,
                         message = str(appContext, R.string.silco_warp_failed_network)
@@ -1109,8 +1182,14 @@ object SilcoConnect {
             // bounded attempt. Success resets the count after a
             // stable period (see connectWarpAether).
             if (!_status.value.connected) {
+                // connectWarp bumped warpGeneration for its own
+                // attempt; pass the current one. A disconnect
+                // after it failed bumps again and clears the
+                // claim, and the guards in scheduleWarpReconnect
+                // (generation + claim) keep it final.
                 scheduleWarpReconnect(
-                    appContext, warpGeneration, preserveSmart, "reconnect failed"
+                    appContext, warpGeneration, preserveSmart,
+                    "reconnect failed", fromReconnect = true
                 )
             }
         }
@@ -1171,6 +1250,7 @@ object SilcoConnect {
             LogUtil.e(AppConfig.TAG, "SilcoConnect: connectWarp failed", e)
             if (generation == warpGeneration) {
                 runCatching { LauncherManager.stopService(context) }
+                persistTerminalFailure()
                 val lane = if (preserveSmart && isReconnect) Lane.SMART else Lane.WARP
                 val msg = str(context, R.string.silco_warp_failed)
                 _status.value = Status(lane, message = msg)
@@ -1210,7 +1290,8 @@ object SilcoConnect {
         var lastError = ""
         for (settings in plan) {
             if (generation != warpGeneration) {
-                AetherCore.cancel()
+                // Newer lane/disconnect owns Aether now; an
+                // unconditional cancel killed its tunnel.
                 return str(context, R.string.silco_warp_failed)
             }
             val (number, total) = attempts.next()
@@ -1269,7 +1350,7 @@ object SilcoConnect {
                 continue
             }
             if (generation != warpGeneration) {
-                AetherCore.cancel()
+                AetherCore.cancelIf(session)
                 return str(context, R.string.silco_warp_failed)
             }
             // Real traffic through Aether's SOCKS5 before any VPN claim.
@@ -1291,8 +1372,7 @@ object SilcoConnect {
                 context, startVpn, timeoutMs = 20_000, probeDelayMs = 1_000
             )
             if (generation != warpGeneration) {
-                AetherCore.cancel()
-                runCatching { LauncherManager.stopService(context) }
+                AetherCore.cancelIf(session)
                 return str(context, R.string.silco_warp_failed)
             }
             if (ping == null) {
@@ -1347,6 +1427,20 @@ object SilcoConnect {
             if (generation != warpGeneration) {
                 return str(context, R.string.silco_warp_failed)
             }
+            if (!session.alive()) {
+                // Aether died during the exit probe (its death
+                // callback only fires on a connected claim, so
+                // nothing else would catch this): claiming
+                // connected here was a false positive over a
+                // dead SOCKS outbound. Next planned attempt.
+                LogUtil.w(AppConfig.TAG,
+                    "SilcoConnect: WARP Aether died during exit probe")
+                AetherCore.onTunnelDied = null
+                AetherCore.cancelIf(session)
+                runCatching { LauncherManager.stopService(context) }
+                lastError = "Aether died after proof"
+                continue
+            }
             val msg = if (exit != null && exit.countryCode.isNotEmpty()) {
                 str(
                     context, R.string.silco_warp_connected_msg,
@@ -1368,7 +1462,12 @@ object SilcoConnect {
             return msg
         }
         LogUtil.e(AppConfig.TAG, "SilcoConnect: WARP Aether all attempts failed: $lastError")
-        persistDisconnected()
+        persistTerminalFailure()
+        if (!smartActive) runCatching {
+            com.v2ray.ang.receiver.WidgetProvider.refreshAll(
+                context, com.v2ray.ang.receiver.SilcoWidgetState.OFF
+            )
+        }
         val msg = str(context, R.string.silco_warp_failed_network)
         _status.value = Status(lane, message = msg)
         return msg
@@ -1504,8 +1603,8 @@ object SilcoConnect {
                 }
             }
             if (generation != warpGeneration) {
-                // User disconnected mid-retry; disconnectWarp owns status.
-                runCatching { LauncherManager.stopService(context) }
+                // User disconnected / newer lane owns the core;
+                // stopping it here killed the replacement.
                 return str(context, R.string.silco_warp_failed)
             }
             if (ping != null) {
@@ -1533,6 +1632,7 @@ object SilcoConnect {
                 return msg
             }
             val msg = str(context, R.string.silco_warp_failed_network)
+            persistTerminalFailure()
             _status.value = Status(lane, message = msg)
             msg
         } catch (e: CancellationException) {
@@ -1541,9 +1641,12 @@ object SilcoConnect {
             // WARP used to crash the app from MainActivity's unguarded
             // lifecycleScope launch on any exception in this lane.
             LogUtil.e(AppConfig.TAG, "SilcoConnect: connectWarp failed", e)
-            runCatching { LauncherManager.stopService(context) }
             val msg = str(context, R.string.silco_warp_failed)
-            _status.value = Status(lane, message = msg)
+            if (generation == warpGeneration) {
+                runCatching { LauncherManager.stopService(context) }
+                persistTerminalFailure()
+                _status.value = Status(lane, message = msg)
+            }
             msg
         }
     }
@@ -1731,7 +1834,7 @@ object SilcoConnect {
     private val proofGeneration =
         java.util.concurrent.atomic.AtomicInteger(0)
 
-    suspend fun startCoreAndProve(context: Context, startVpn: () -> Unit, timeoutMs: Long = 60_000, probeDelayMs: Long = 2_000): Long? {
+    suspend fun startCoreAndProve(context: Context, startVpn: () -> Unit, timeoutMs: Long = 60_000, probeDelayMs: Long = 400): Long? {
         val proofId = proofGeneration.incrementAndGet()
         // These lanes are whole-device VPN lanes; proxy-only mode would start
         // a core with no TUN and carry no device traffic at all.
@@ -1830,7 +1933,7 @@ object SilcoConnect {
         LauncherManager.stopService(context)
         val deadline = System.currentTimeMillis() + 12_000
         while (System.currentTimeMillis() < deadline) {
-            delay(500)
+            delay(150)
             if (!listening()) return true
         }
         return !listening()
@@ -1898,7 +2001,10 @@ object SilcoConnect {
                 val t0 = System.currentTimeMillis()
                 client.newCall(Request.Builder().url(url).build())
                     .execute().use {
-                        if (it.code == 204 || it.isSuccessful) {
+                        // Exactly 204 (see probeThroughProxy): any
+                        // 2xx let a captive-portal/block page pass
+                        // as traffic proof.
+                        if (it.code == 204) {
                             lastProbeError = ""
                             return System.currentTimeMillis() - t0
                         }
@@ -2136,7 +2242,13 @@ object SilcoConnect {
                 // (proxy mode has no core SOCKS); every other lane
                 // probes through the core SOCKS inbound.
                 val ping = if (st.lane == Lane.PSIPHON) {
-                    probeThroughProxy(appContext)?.pingMs
+                    // Actual bound port, not the 10819 constant:
+                    // when Psiphon bound elsewhere the live ping
+                    // probed a dead port forever (proxy mode).
+                    val httpPort = (PsiphonManager.state.value
+                        as? PsiphonManager.State.Connected)?.httpPort
+                        ?: PsiphonManager.HTTP_PORT
+                    probeThroughProxy(appContext, httpPort)?.pingMs
                         ?: probeThroughCoreSocks()
                 } else {
                     probeThroughCoreSocks()
@@ -2221,6 +2333,14 @@ object SilcoConnect {
      * exactly once so a stale winner never hijacks later taps.
      */
     fun consumePreConnectWinner(): String? {
+        if (!preConnectEnabled()) {
+            runCatching {
+                MmkvManager.removeSettings("silco_preconnect_guid")
+                MmkvManager.removeSettings("silco_preconnect_ping")
+                MmkvManager.removeSettings("silco_preconnect_at")
+            }
+            return null
+        }
         val guid = MmkvManager.decodeSettingsString("silco_preconnect_guid")
             ?.takeIf { it.isNotBlank() } ?: return null
         val at = runCatching {
@@ -2231,7 +2351,10 @@ object SilcoConnect {
             MmkvManager.removeSettings("silco_preconnect_ping")
             MmkvManager.removeSettings("silco_preconnect_at")
         }
-        if (at > 0 && System.currentTimeMillis() - at > 30 * 60_000L) {
+        // Missing/zero timestamp = age unknown, never "fresh":
+        // a guid left without its time must not hijack a tap
+        // hours or days later.
+        if (at <= 0 || System.currentTimeMillis() - at > 30 * 60_000L) {
             return null
         }
         val profile = MmkvManager.decodeServerConfig(guid) ?: return null
@@ -2247,6 +2370,36 @@ object SilcoConnect {
         MmkvManager.decodeSettingsString("silco_preconnect_guid")
             ?.takeIf { it.isNotBlank() }
 
+    /** DNS resolve + real TLS handshake to [host]:[port] with
+     *  [sni], then close. Warms resolver cache and the network
+     *  path; sends no application data, connects no tunnel. */
+    private fun warmEndpoint(host: String, port: Int, sni: String) {
+        if (host.isBlank() || port !in 1..65535) return
+        runCatching {
+            val addr = java.net.InetAddress.getByName(host)
+            if (port == 443 || sni.isNotBlank()) {
+                val factory = javax.net.ssl.SSLSocketFactory.getDefault()
+                    as javax.net.ssl.SSLSocketFactory
+                (factory.createSocket() as javax.net.ssl.SSLSocket).use { socket ->
+                    socket.connect(java.net.InetSocketAddress(addr, port), 2_500)
+                    socket.soTimeout = 2_500
+                    if (sni.isNotBlank() && !sni.all { it.isDigit() || it == '.' }) {
+                        val params = socket.sslParameters
+                        params.serverNames = listOf(
+                            javax.net.ssl.SNIHostName(sni)
+                        )
+                        socket.sslParameters = params
+                    }
+                    socket.startHandshake()
+                }
+            } else {
+                Socket().use {
+                    it.connect(java.net.InetSocketAddress(addr, port), 2_500)
+                }
+            }
+        }
+    }
+
     fun maybePreConnect(context: Context) {
         // Register the state watcher even when pre-connect is
         // off: it is what restores claims/monitors after the UI
@@ -2256,7 +2409,7 @@ object SilcoConnect {
         val st = _status.value
         if (st.connected || st.connecting) return
         val now = System.currentTimeMillis()
-        if (now - lastPreConnectAt < 10 * 60_000L) return
+        if (now - lastPreConnectAt < 2 * 60_000L) return
         if (preConnectJob?.isActive == true) return
         lastPreConnectAt = now
         val appContext = context.applicationContext
@@ -2296,7 +2449,29 @@ object SilcoConnect {
                         ?: return@forEach
                     if (v in 1 until bestMs) { bestMs = v; bestGuid = guid }
                 }
-                if (bestGuid != null) {
+                // User connected while this ran: the winner was
+                // measured on the pre-connect network and storing
+                // it would hijack the NEXT tap. Drop it; the next
+                // idle resume re-prepares.
+                if (bestGuid != null &&
+                    !_status.value.connected && !_status.value.connecting
+                ) {
+                    // Warm what tap-to-connected actually pays:
+                    // DNS + TLS handshake to the winner endpoint
+                    // (SNI = its host) and the core config build,
+                    // so the tap only starts the service.
+                    candidates.firstOrNull { it.first == bestGuid }
+                        ?.second?.let { winner ->
+                            warmEndpoint(
+                                winner.server.orEmpty().trim(),
+                                winner.serverPort?.toIntOrNull() ?: 443,
+                                winner.sni?.takeIf { it.isNotBlank() }
+                                    ?: winner.server.orEmpty().trim()
+                            )
+                        }
+                    runCatching {
+                        CoreConfigManager.getV2rayConfig(appContext, bestGuid)
+                    }
                     MmkvManager.encodeSettings("silco_preconnect_guid", bestGuid)
                     MmkvManager.encodeSettings("silco_preconnect_ping", bestMs)
                     MmkvManager.encodeSettings(
@@ -2305,14 +2480,18 @@ object SilcoConnect {
                     LogUtil.i(AppConfig.TAG,
                         "SilcoConnect: pre-connect ready best=${bestMs}ms")
                 }
-                // Psiphon/WARP endpoint warm-up: DNS + TCP only.
-                listOf(
-                    "s3.amazonaws.com" to 443,
-                    "engage.cloudflareclient.com" to 443,
-                    "162.159.192.1" to 2408
-                ).forEach { (host, port) ->
+                // Psiphon/WARP endpoint warm-up: DNS + TLS
+                // handshake (TCP for the WireGuard UDP port).
+                // Skipped once a tunnel is up/connecting: warming
+                // then only competes with the live connection.
+                if (!_status.value.connected && !_status.value.connecting) {
+                    warmEndpoint("s3.amazonaws.com", 443, "s3.amazonaws.com")
+                    warmEndpoint(
+                        "engage.cloudflareclient.com", 443,
+                        "engage.cloudflareclient.com"
+                    )
                     runCatching {
-                        SpeedtestManager.socketConnectTime(host, port, 2_000)
+                        SpeedtestManager.socketConnectTime("162.159.192.1", 2408, 2_000)
                     }
                 }
             }.onFailure {
@@ -2444,6 +2623,20 @@ object SilcoConnect {
                 cooldownUntil = System.currentTimeMillis() + 60_000
                 if (!switched) {
                     LogUtil.w(AppConfig.TAG, "SilcoConnect: auto-switch found no healthy config")
+                    // autoSwitchToNext left a Connecting claim
+                    // over a stopped core; drop it honestly.
+                    if (generation == autoSwitchGeneration) {
+                        persistDisconnected()
+                        runCatching {
+                            com.v2ray.ang.receiver.WidgetProvider.clearLive()
+                        }
+                        _status.value = Status(
+                            _status.value.lane,
+                            message = str(
+                                appContext, R.string.silco_smart_failed
+                            )
+                        )
+                    }
                     break
                 }
             }
@@ -2891,12 +3084,16 @@ object SilcoConnect {
     val toolRunning: StateFlow<String?> = _toolRunning
     private val toolLock = AtomicBoolean(false)
 
-    /**
-     * Xray refuses plain VLESS (no TLS/REALITY, encryption none) to a
-     * public IP with a red config error. Such candidates are skipped
-     * before the core ever starts; domain/private-IP plain VLESS and
-     * every other protocol stay eligible.
-     */
+    /** UDP-transport profile: a TCP connect probe can never reach
+     *  it, so sweep-based ranking must not filter it out as dead
+     *  (an all-Hysteria2 sub gave Smart zero candidates). */
+    internal fun isUdpProfile(p: ProfileItem): Boolean =
+        p.configType == EConfigType.HYSTERIA2 ||
+            p.configType == EConfigType.HYSTERIA ||
+            p.configType == EConfigType.WIREGUARD ||
+            p.configType == EConfigType.MASQUE ||
+            p.network.orEmpty().trim().lowercase() in setOf("kcp", "quic")
+
     internal fun isConnectableProfile(p: ProfileItem, allowPlain: Boolean = allowPlainVless()): Boolean {
         if (p.configType != EConfigType.VLESS) return true
         // Plain VLESS toggle (default ON, like Veloce): ON lets
@@ -2908,19 +3105,11 @@ object SilcoConnect {
         if (security == "tls" || security == "reality") return true
         val encryption = p.method.orEmpty().trim().lowercase()
         if (encryption.isNotEmpty() && encryption != "none") return true
-        val host = p.server.orEmpty().trim().trim('[', ']')
-        if (host.isEmpty()) return false
-        if (!host.all { it.isDigit() || it == '.' } && !host.contains(":")) return true // domain
-        // IP literal: only private/reserved ranges may run plain.
-        val parts = host.split(".").map { it.toIntOrNull() }
-        if (parts.size == 4 && parts.all { it != null && it in 0..255 }) {
-            val a = parts[0]!!; val b = parts[1]!!
-            return a == 10 || a == 127 || (a == 172 && b in 16..31) ||
-                (a == 192 && b == 168) || (a == 169 && b == 254) || a == 0
-        }
-        val lower = host.lowercase()
-        return lower == "::1" || lower.startsWith("fe80:") ||
-            lower.startsWith("fc") || lower.startsWith("fd")
+        // OFF means refuse plain VLESS, full stop (the settings
+        // summary promises exactly that). The old host check let
+        // domain/private-IP plain configs through with the toggle
+        // off, in Smart/one-tap and at manual connect alike.
+        return false
     }
 
     private fun toolStatus(context: Context, resId: Int, name: String) {
@@ -2956,7 +3145,7 @@ object SilcoConnect {
             toolStatus(context, R.string.silco_auto_connecting_name, "…")
             currentCoroutineContext().ensureActive()
             cleanupReadySubs()
-            syncEmergency(context)
+            if (!emergencyFresh()) syncEmergency(context)
             currentCoroutineContext().ensureActive()
             val preWinner = consumePreConnectWinner()
             val guids = (listOfNotNull(preWinner) +
@@ -3043,10 +3232,10 @@ object SilcoConnect {
                 val name = MmkvManager.decodeServerConfig(guid)?.remarks.orEmpty()
                 toolStatus(context, R.string.silco_auto_connecting_name, name)
                 coreTouched = true
-                var corePing = startCoreAndProve(context, start, timeoutMs = 12_000)
+                var corePing = startCoreAndProve(context, start, timeoutMs = 6_000, probeDelayMs = 400)
                 if (corePing == null && autoRetryEnabled()) {
                     currentCoroutineContext().ensureActive()
-                    corePing = startCoreAndProve(context, start, timeoutMs = 12_000)
+                    corePing = startCoreAndProve(context, start, timeoutMs = 6_000, probeDelayMs = 400)
                 }
                 currentCoroutineContext().ensureActive()
                 if (corePing != null) { proven += guid to corePing; runningGuid = guid }
@@ -3063,7 +3252,7 @@ object SilcoConnect {
                     if (MmkvManager.decodeServerConfig(guid) == null) continue
                     MmkvManager.setSelectServer(guid)
                     onCandidate(guid)
-                    val corePing = startCoreAndProve(context, start, timeoutMs = 12_000)
+                    val corePing = startCoreAndProve(context, start, timeoutMs = 6_000, probeDelayMs = 400)
                     currentCoroutineContext().ensureActive()
                     if (corePing != null) { winner = guid to corePing; break }
                 }
@@ -3238,6 +3427,9 @@ object SilcoConnect {
     fun recordSmartDisconnect() {
         val guid = MmkvManager.getSelectServer().orEmpty()
         val p = MmkvManager.decodeServerConfig(guid) ?: return
+        // Psiphon/WARP stage wins select system profiles; their
+        // disconnect must not pollute config history/health.
+        if (p.systemProfile == true || isSystemLaneRemarks(p.remarks)) return
         recordSmart(p, disconnect = true)
     }
 
@@ -3253,6 +3445,7 @@ object SilcoConnect {
 
     private fun smartSwitch(context: Context, stage: SmartScoring.Stage) {
         smartStage = stage
+        persistConnecting(Lane.SMART)
         val name = when (stage) {
             SmartScoring.Stage.EMERGENCY -> "Emergency"
             SmartScoring.Stage.PSIPHON -> "Psiphon"
@@ -3273,72 +3466,40 @@ object SilcoConnect {
      */
     private suspend fun smartProveCandidates(
         context: Context, start: () -> Unit, onCandidate: (String) -> Unit,
-        stage: SmartScoring.Stage, guids: List<String>, maxProve: Int
+        stage: SmartScoring.Stage, guids: List<String>, maxProve: Int,
+        triedKeys: MutableSet<String> = mutableSetOf()
     ): Pair<String, Long>? {
         val histories = smartHistories()
+        // Distinct server identities only, and never one already
+        // proven dead in this Smart run: 20 subs carry the same
+        // configs, and proving the identical failure 3x12s was
+        // most of the 93s Smart connect (log 2026-12-29 18:56).
+        // Identity is the FULL duplicateIdentity, not smartKey:
+        // smartKey (type/host/port/network/security) collapsed
+        // genuinely different candidates on one endpoint (other
+        // UUID, path, SNI, flow), so one failure blocked them all
+        // for the whole run. smartKey stays the history key only.
         val profiles = guids.mapNotNull { g ->
             MmkvManager.decodeServerConfig(g)?.takeIf { isConnectableProfile(it) }?.let { g to it }
-        }
+        }.distinctBy { it.second.duplicateIdentity() }
+            .filter { it.second.duplicateIdentity().toString() !in triedKeys }
         if (profiles.isEmpty()) return null
-        // Real TCP ping sweep (bounded, parallel), stored as test delay.
-        val timeout = MmkvManager.decodeSettingsInt("silco_ping_timeout", 3000)
-            .coerceIn(200, 10_000)
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val gate = Semaphore(32)
-        val deferreds = profiles.map { (guid, p) ->
-            scope.async {
-                gate.withPermit {
-                    val host = p.server.orEmpty().trim()
-                    val port = p.serverPort?.toIntOrNull()
-                    val v = if (host.isEmpty() || port == null || port !in 1..65535) -1L
-                        else SpeedtestManager.socketConnectTime(host, port, timeout)
-                            .let { if (it == 0L) 1L else it }
-                    if (v > 0) MmkvManager.encodeServerTestDelayMillis(guid, v)
-                    guid to v
-                }
-            }
-        }
-        val pings = try {
-            val deadline = System.currentTimeMillis() + 20_000
-            while (System.currentTimeMillis() < deadline && deferreds.any { !it.isCompleted }) {
-                currentCoroutineContext().ensureActive(); delay(250)
-            }
-            deferreds.filter { it.isCompleted && !it.isCancelled }
-                .mapNotNull { runCatching { it.await() }.getOrNull() }.toMap()
-        } finally {
-            // Independent scope: parent cancellation alone left
-            // queued pings running and writing delays for minutes.
-            scope.cancel()
-        }
-        val reachable = profiles.filter { (pings[it.first] ?: -1) > 0 }
-        if (reachable.isEmpty()) return null
-        val rankedAll = reachable.sortedByScore { (guid, p) ->
-            val h = histories[smartKey(p)] ?: SmartScoring.History()
-            rankingScore(
-                context, p,
-                h.copy(pingMs = pings[guid] ?: h.pingMs)
-            )
-        }
-        // Pre-connect winner first when it belongs to this stage's
-        // candidate set; otherwise it stays for its own stage.
-        val preWinner = if (rankedAll.any { it.first == peekPreConnectWinner() }) {
-            consumePreConnectWinner()
-        } else null
-        val ranked = (listOfNotNull(
-            rankedAll.firstOrNull { it.first == preWinner }
-        ) + rankedAll.filter { it.first != preWinner }).take(maxProve)
-        ranked.forEachIndexed { index, (guid, p) ->
+
+        suspend fun proveOne(
+            index: Int, total: Int, guid: String, p: ProfileItem
+        ): Pair<String, Long>? {
             currentCoroutineContext().ensureActive()
-            if (MmkvManager.decodeServerConfig(guid) == null) return@forEachIndexed
+            if (MmkvManager.decodeServerConfig(guid) == null) return null
+            triedKeys += p.duplicateIdentity().toString()
             MmkvManager.setSelectServer(guid)
             onCandidate(guid)
-            smartStatus(context, stage, index + 1, ranked.size, p.remarks)
-            var ping = startCoreAndProve(context, start, timeoutMs = 12_000)
-            if (ping == null && autoRetryEnabled()) {
-                // Auto-retry: same config once, then the next one.
-                currentCoroutineContext().ensureActive()
-                ping = startCoreAndProve(context, start, timeoutMs = 12_000)
-            }
+            smartStatus(context, stage, index, total, p.remarks)
+            // Short proof: a healthy config passes in ~1-2s; a
+            // dead one must not hold Smart for 12s. No same-config
+            // retry here: the next distinct config is faster.
+            val ping = startCoreAndProve(
+                context, start, timeoutMs = 6_000, probeDelayMs = 400
+            )
             currentCoroutineContext().ensureActive()
             if (ping != null) {
                 recordSmart(p, pingMs = ping, success = true)
@@ -3349,6 +3510,71 @@ object SilcoConnect {
             recordSmart(p, success = false)
             LogUtil.w(AppConfig.TAG,
                 "SilcoConnect: Smart $stage candidate failed ${p.remarks}: $lastProofDetail")
+            return null
+        }
+
+        // Pre-connect winner first, immediately, no sweep at all:
+        // it was already TCP-proven in the background. Sweeping
+        // 168 configs before touching it threw that away.
+        val preWinner = if (profiles.any { it.first == peekPreConnectWinner() }) {
+            consumePreConnectWinner()
+        } else null
+        val rest = if (preWinner != null) {
+            val winner = profiles.first { it.first == preWinner }
+            proveOne(1, maxProve, winner.first, winner.second)?.let { return it }
+            profiles.filter { it.first != preWinner }
+        } else profiles
+        if (rest.isEmpty()) return null
+
+        // Shortlist by history/stored delay first, then a bounded
+        // parallel TCP sweep of at most 24 — never all 168.
+        val shortlist = rest.sortedByScore { (_, p) ->
+            rankingScore(context, p, histories[smartKey(p)] ?: SmartScoring.History())
+        }.take(24)
+        val timeout = MmkvManager.decodeSettingsInt("silco_ping_timeout", 3000)
+            .coerceIn(200, 1_200)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val gate = Semaphore(24)
+        val deferreds = shortlist.map { (guid, p) ->
+            scope.async {
+                gate.withPermit {
+                    val host = p.server.orEmpty().trim()
+                    val port = p.serverPort?.toIntOrNull()
+                    if (isUdpProfile(p)) {
+                        // UDP transport: no TCP probe can reach it.
+                        // Rank it by remembered ping (neutral 900
+                        // when unknown) and let the core proof
+                        // decide; never store a fake test delay.
+                        val remembered = histories[smartKey(p)]?.pingMs
+                            ?.takeIf { it > 0 } ?: 900L
+                        return@withPermit guid to remembered
+                    }
+                    val v = if (host.isEmpty() || port == null || port !in 1..65535) -1L
+                        else SpeedtestManager.socketConnectTime(host, port, timeout)
+                            .let { if (it == 0L) 1L else it }
+                    if (v > 0) MmkvManager.encodeServerTestDelayMillis(guid, v)
+                    guid to v
+                }
+            }
+        }
+        val pings = try {
+            val deadline = System.currentTimeMillis() + 4_000
+            while (System.currentTimeMillis() < deadline && deferreds.any { !it.isCompleted }) {
+                currentCoroutineContext().ensureActive(); delay(100)
+            }
+            deferreds.filter { it.isCompleted && !it.isCancelled }
+                .mapNotNull { runCatching { it.await() }.getOrNull() }.toMap()
+        } finally {
+            scope.cancel()
+        }
+        val reachable = shortlist.filter { (pings[it.first] ?: -1) > 0 }
+        if (reachable.isEmpty()) return null
+        val ranked = reachable.sortedByScore { (guid, p) ->
+            val h = histories[smartKey(p)] ?: SmartScoring.History()
+            rankingScore(context, p, h.copy(pingMs = pings[guid] ?: h.pingMs))
+        }.take(maxProve)
+        ranked.forEachIndexed { index, (guid, p) ->
+            proveOne(index + 1, ranked.size, guid, p)?.let { return it }
         }
         return null
     }
@@ -3396,6 +3622,7 @@ object SilcoConnect {
                 currentCoroutineContext().ensureActive()
                 if (!alive()) return str(context, R.string.silco_smart_failed)
                 smartSwitch(context, stage)
+                var wonPing = 0L
                 val won: String? = when (stage) {
                     SmartScoring.Stage.EMERGENCY -> {
                         // Subscriptions one by one (Alireza 2026-12-29):
@@ -3421,15 +3648,26 @@ object SilcoConnect {
                                 "SilcoConnect: Smart adding Emergency servers (none present)")
                             cleanupReadySubs()
                         }
-                        LogUtil.i(AppConfig.TAG,
-                            "SilcoConnect: Smart checking Emergency for updates ($existingCount present)")
-                        syncEmergency(context)
+                        if (existingCount > 0 && emergencyFresh()) {
+                            LogUtil.i(AppConfig.TAG,
+                                "SilcoConnect: Smart Emergency fresh " +
+                                    "($existingCount present), sync skipped")
+                        } else {
+                            LogUtil.i(AppConfig.TAG,
+                                "SilcoConnect: Smart checking Emergency for updates ($existingCount present)")
+                            syncEmergency(context)
+                        }
                         currentCoroutineContext().ensureActive()
                         val subs = MmkvManager.decodeSubscriptions()
                             .sortedBy {
                                 if (it.subscription.remarks == EMERGENCY_NAME) 0 else 1
                             }
                         var smartWon: String? = null
+                        // One proof per distinct server identity in
+                        // the whole Smart run: the same config in
+                        // 20 subs must not burn 3x12s proving the
+                        // identical failure (log 2026-12-29 18:56).
+                        val smartTriedKeys = mutableSetOf<String>()
                         for (sub in subs) {
                             currentCoroutineContext().ensureActive()
                             if (!alive()) break
@@ -3451,10 +3689,12 @@ object SilcoConnect {
                                 )
                             )
                             val result = smartProveCandidates(
-                                context, start, onCandidate, stage, guids, 3
+                                context, start, onCandidate, stage, guids, 3,
+                                smartTriedKeys
                             )
                             if (result != null) {
                                 val (guid, ping) = result
+                                wonPing = ping
                                 val name = MmkvManager.decodeServerConfig(guid)
                                     ?.remarks.orEmpty()
                                 smartWon = str(
@@ -3489,6 +3729,7 @@ object SilcoConnect {
                             cdnWon = cdnResult != null
                             cdnResult
                                 ?.let { (guid, ping) ->
+                                    wonPing = ping
                                     val name = MmkvManager.decodeServerConfig(guid)?.remarks.orEmpty()
                                     str(context, R.string.silco_smart_connected,
                                         "CDN", "$name - ${ping}ms")
@@ -3519,7 +3760,10 @@ object SilcoConnect {
                         // winning stage; dropping them blanked
                         // the widget/bar until the next probe.
                         countryCode = prev.countryCode,
-                        pingMs = prev.pingMs,
+                        // Emergency/CDN wins carry their proven
+                        // ping in the result, not in prev (a
+                        // Connecting status with ping 0).
+                        pingMs = if (wonPing > 0) wonPing else prev.pingMs,
                         countryName = prev.countryName
                     )
                     persistConnected(Lane.SMART)
@@ -3538,6 +3782,12 @@ object SilcoConnect {
                 }
             }
             val msg = str(context, R.string.silco_smart_failed)
+            persistDisconnected()
+            runCatching {
+                com.v2ray.ang.receiver.WidgetProvider.refreshAll(
+                    context, com.v2ray.ang.receiver.SilcoWidgetState.OFF
+                )
+            }
             _status.value = Status(Lane.SMART, message = msg)
             return msg
         } catch (e: CancellationException) {
@@ -3545,7 +3795,10 @@ object SilcoConnect {
         } catch (e: Throwable) {
             LogUtil.e(AppConfig.TAG, "SilcoConnect: connectSmart failed", e)
             val msg = str(context, R.string.silco_smart_failed)
-            if (alive()) _status.value = Status(Lane.SMART, message = msg)
+            if (alive()) {
+                persistDisconnected()
+                _status.value = Status(Lane.SMART, message = msg)
+            }
             return msg
         } finally {
             frameJob.cancel()
@@ -3881,18 +4134,33 @@ object SilcoConnect {
      * Returns link -> number plus the full local registry text
      * to persist.
      */
+    /** Local-registry key for a sub link: its SHA-256, never the
+     *  link itself. The mother/sub links must not sit in settings
+     *  (backup/export would carry them), yet numbering must stay
+     *  stable per link forever. */
+    internal fun emergencyLinkKey(link: String): String =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(link.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
     internal fun emergencyNumbersWithLocal(
         links: List<String>,
         registryText: String?,
         localText: String?
     ): Pair<Map<String, Int>, String> {
         val registered = parseEmergencyRegistry(registryText)
-        val local = parseEmergencyRegistry(localText).toMutableMap()
+        // Local entries are keyed by link hash; raw-link entries
+        // from older builds are migrated to hashes on write.
+        val local = mutableMapOf<String, Int>()
+        parseEmergencyRegistry(localText).forEach { (key, number) ->
+            local[if (key.startsWith("http")) emergencyLinkKey(key) else key] =
+                number
+        }
         var next = (registered.values + local.values).maxOrNull()?.plus(1) ?: 1
         val claimed = mutableSetOf<Int>()
         val result = linkedMapOf<String, Int>()
         for (link in links) {
-            val candidate = local[link] ?: registered[link]
+            val candidate = local[emergencyLinkKey(link)] ?: registered[link]
             val number = if (candidate != null && candidate !in claimed) {
                 candidate
             } else {
@@ -3901,7 +4169,7 @@ object SilcoConnect {
             }
             claimed += number
             result[link] = number
-            local[link] = number
+            local[emergencyLinkKey(link)] = number
         }
         val localOut = local.entries.sortedBy { it.value }
             .joinToString("\n") { "${it.value}\t${it.key}" }
@@ -3918,11 +4186,18 @@ object SilcoConnect {
      * sub's number (which masked them as that sub for presence,
      * pruning and dedupe).
      */
-    private fun renameEmergencyConfigs(guid: String, before: Set<String>, subNumber: Int?) {
+    private fun renameEmergencyConfigs(
+        guid: String, beforeRemarks: Map<String, String>, subNumber: Int?
+    ) {
         MmkvManager.decodeServerList(guid)
             .forEach { serverGuid ->
                 val profile = MmkvManager.decodeServerConfig(serverGuid) ?: return@forEach
-                val isNew = serverGuid !in before
+                // New row, or an existing unbracketed row the append
+                // dedupe reused and overwrote with the raw remarks:
+                // both belong to this import and take its bracket.
+                // (Guid-only "new" left a merged-first row unbracketed
+                // forever, so its sub counted missing every sync.)
+                val isNew = beforeRemarks[serverGuid] != profile.remarks
                 // Legacy rows (imported before naming, or by a generic
                 // subscription update) still carry refgift junk or a
                 // plain-digit bracket: clean them too, keeping the sub
@@ -3930,8 +4205,12 @@ object SilcoConnect {
                 val needsClean = profile.remarks.contains("refgift", ignoreCase = true) ||
                     Regex("""\(SilcoNG Emergency\s*[0-9]+\)\s*$""").containsMatchIn(profile.remarks.trim())
                 if (!isNew && !needsClean) return@forEach
+                // Untouched legacy row: keep only the bracket it
+                // already carries, never this import's number (its
+                // owning sub is unknown; a fake bracket would mask
+                // it as that sub for presence/pruning).
                 val number = if (isNew) subNumber
-                    else emergencyBracketNumber(profile.remarks) ?: subNumber
+                    else emergencyBracketNumber(profile.remarks)
                 val cleaned = if (number != null) {
                     emergencyRemarks(profile.remarks, number)
                 } else {
@@ -4032,19 +4311,38 @@ object SilcoConnect {
     internal fun dedupeEmergencyExact(guid: String): Int {
         val selected = MmkvManager.getSelectServer()
         val seen = mutableMapOf<String, String>()
+        // Identities that exist WITH a sub bracket. A merged-file
+        // copy carries no bracket; it is the same quota as its
+        // bracketed twin, never a second one. Importing the
+        // mother file on top of 133 bracketed configs inflated
+        // the group to 168 (phone log 2026-12-29 18:56) because
+        // the old key treated bracketed/unbracketed as distinct.
+        val bracketedIdentities = mutableSetOf<String>()
+        val rows = MmkvManager.decodeServerList(guid).mapNotNull { serverGuid ->
+            MmkvManager.decodeServerConfig(serverGuid)?.let { serverGuid to it }
+        }
+        rows.forEach { (_, p) ->
+            if (emergencyBracketNumber(p.remarks) != null) {
+                bracketedIdentities += p.duplicateIdentity().toString()
+            }
+        }
         val dupes = mutableListOf<String>()
-        MmkvManager.decodeServerList(guid).forEach { serverGuid ->
-            val p = MmkvManager.decodeServerConfig(serverGuid)
-                ?: return@forEach
+        rows.forEach { (serverGuid, p) ->
             // Bracket number + the FULL duplicateIdentity: the
             // same config in two different subs is two quotas and
             // must survive; fields the old key omitted (alpn,
             // fingerprint, obfs, headers, chain, ...) also make
             // configs distinct. duplicateIdentity() is a data
             // class copy, so equality/hash cover every field.
-            val key = (emergencyBracketNumber(p.remarks)?.toString() ?: "-") +
-                "|" + p.duplicateIdentity().hashCode().toString() +
-                "|" + p.duplicateIdentity().toString()
+            val identity = p.duplicateIdentity().toString()
+            val bracket = emergencyBracketNumber(p.remarks)
+            if (bracket == null && identity in bracketedIdentities &&
+                serverGuid != selected
+            ) {
+                dupes += serverGuid
+                return@forEach
+            }
+            val key = (bracket?.toString() ?: "-") + "|" + identity
             val kept = seen[key]
             when {
                 kept == null -> seen[key] = serverGuid
@@ -4061,6 +4359,27 @@ object SilcoConnect {
                 "SilcoConnect: Emergency removed ${dupes.size} exact duplicates")
         }
         return dupes.size
+    }
+
+    private const val KEY_EMERGENCY_LAST_SYNC = "silco_emergency_last_sync_at"
+
+    private fun markEmergencySynced() {
+        runCatching {
+            MmkvManager.encodeSettings(
+                KEY_EMERGENCY_LAST_SYNC, System.currentTimeMillis()
+            )
+        }
+    }
+
+    /** True when Emergency configs exist and synced recently:
+     *  Smart must connect in seconds, not re-fetch 20 subs first
+     *  (93s connect, phone log 2026-12-29 18:56). Manual update
+     *  still always syncs. */
+    fun emergencyFresh(): Boolean {
+        val at = runCatching {
+            MmkvManager.decodeSettingsLong(KEY_EMERGENCY_LAST_SYNC, 0L)
+        }.getOrDefault(0L)
+        return at > 0 && System.currentTimeMillis() - at < 3 * 60 * 60_000L
     }
 
     fun syncEmergency(context: Context): String = try {
@@ -4128,7 +4447,9 @@ object SilcoConnect {
                 LogUtil.w(AppConfig.TAG, "SilcoConnect: Emergency deleted mid-sync, aborting")
                 return str(context, R.string.silco_emergency_none)
             }
-            val before = MmkvManager.decodeServerList(guid).toSet()
+            val before = MmkvManager.decodeServerList(guid).associateWith {
+                MmkvManager.decodeServerConfig(it)?.remarks.orEmpty()
+            }
             total += AngConfigManager.importBatchConfig(direct.joinToString("\n"), guid, true).first
             renameEmergencyConfigs(guid, before, null)
             first = false
@@ -4143,9 +4464,11 @@ object SilcoConnect {
         val deadNumbers = mutableSetOf<Int>()
         val failedNumbers = mutableSetOf<Int>()
         var skippedDead = 0
+        var deadlineHit = false
         for (link in links) {
             if (System.currentTimeMillis() > syncDeadline) {
                 LogUtil.w(AppConfig.TAG, "SilcoConnect: Emergency sync deadline hit, returning partial result")
+                deadlineHit = true
                 break
             }
             var (text, userInfo) = fetchTextWithUserInfo(link)
@@ -4202,7 +4525,11 @@ object SilcoConnect {
                 "SilcoConnect: Emergency skipped $skippedDead exhausted/expired subscriptions")
             // Prune only configs carrying a dead sub's bracket number;
             // other subs' configs, pings and favourites stay untouched.
+            val selectedGuid = MmkvManager.getSelectServer()
             val deadGuids = MmkvManager.decodeServerList(guid).filter { serverGuid ->
+                // Never prune the selected (possibly connected)
+                // config out from under the running core.
+                if (serverGuid == selectedGuid) return@filter false
                 val remarks = MmkvManager.decodeServerConfig(serverGuid)?.remarks.orEmpty()
                 emergencyBracketNumber(remarks) in deadNumbers
             }
@@ -4213,8 +4540,13 @@ object SilcoConnect {
             }
         }
         // Never prune on an empty fetch: host down must not
-        // delete existing Emergency configs.
-        if (fetched.isNotEmpty()) run {
+        // delete existing Emergency configs. Removed-sub prune
+        // also needs complete accounting (every mother link
+        // fetched, dead or failed): a truncated/corrupt mother
+        // list or a deadline cut must not delete healthy subs
+        // that simply were not in the partial list.
+        val accounted = fetched.size + skippedDead + failedNumbers.size
+        if (fetched.isNotEmpty() && !deadlineHit && accounted >= links.size) run {
             val presentBefore = emergencyPresentNumbers(
                 MmkvManager.decodeServerList(guid).map {
                     MmkvManager.decodeServerConfig(it)?.remarks.orEmpty()
@@ -4222,7 +4554,9 @@ object SilcoConnect {
             )
             val removedNumbers = emergencyRemovedNumbers(presentBefore, numbers.values)
             if (removedNumbers.isNotEmpty()) {
+                val selectedGuid = MmkvManager.getSelectServer()
                 val removedGuids = MmkvManager.decodeServerList(guid).filter { serverGuid ->
+                    if (serverGuid == selectedGuid) return@filter false
                     val remarks = MmkvManager.decodeServerConfig(serverGuid)?.remarks.orEmpty()
                     emergencyBracketNumber(remarks) in removedNumbers
                 }
@@ -4253,7 +4587,10 @@ object SilcoConnect {
         val fetchedNumbers = fetched.map { numbers[it.first] ?: 1 }
         val missingNumbers = emergencyMissingNumbers(presentNumbers, fetchedNumbers)
         val existingCount = MmkvManager.decodeServerList(guid).size
-        if (missingNumbers.isEmpty() && fetched.isNotEmpty()) {
+        val absentCurrent = numbers.values.toSet() - presentNumbers
+        if (missingNumbers.isEmpty() && fetched.isNotEmpty() &&
+            absentCurrent.isEmpty()
+        ) {
             dedupeEmergencyExact(guid)
             MmkvManager.encodeSettings("silco_emergency_source_hash", sourceHash)
             LogUtil.i(AppConfig.TAG,
@@ -4261,6 +4598,9 @@ object SilcoConnect {
                     "$existingCount configs kept, nothing added" +
                     if (failedNumbers.isEmpty()) ""
                     else ", fetch failed for $failedNumbers")
+            // Fresh only when complete: a failed sub must be
+            // retried next Smart tap, not hidden for 3 hours.
+            if (failedNumbers.isEmpty() && !deadlineHit) markEmergencySynced()
             DataChangeBus.notify(DataChangeBus.Reason.SERVERS)
             return str(context, R.string.silco_no_new_configs)
         }
@@ -4271,7 +4611,9 @@ object SilcoConnect {
                 LogUtil.w(AppConfig.TAG, "SilcoConnect: Emergency deleted mid-sync, aborting")
                 return str(context, R.string.silco_emergency_none)
             }
-            val before = MmkvManager.decodeServerList(guid).toSet()
+            val before = MmkvManager.decodeServerList(guid).associateWith {
+                MmkvManager.decodeServerConfig(it)?.remarks.orEmpty()
+            }
             total += AngConfigManager.importBatchConfig(text, guid, true).first
             renameEmergencyConfigs(guid, before, numbers[link] ?: 1)
             first = false
@@ -4291,7 +4633,13 @@ object SilcoConnect {
             if (mergedConfigs.isNotEmpty() &&
                 MmkvManager.decodeSubscription(guid) != null
             ) {
-                val before = MmkvManager.decodeServerList(guid).toSet()
+                // Clean any earlier merged-on-top inflation first,
+                // then import; dedupe after keeps only genuinely
+                // new configs (missing subs), never duplicates.
+                dedupeEmergencyExact(guid)
+                val before = MmkvManager.decodeServerList(guid).associateWith {
+                    MmkvManager.decodeServerConfig(it)?.remarks.orEmpty()
+                }
                 val added = AngConfigManager.importBatchConfig(
                     mergedConfigs.joinToString("\n"), guid, true
                 ).first
@@ -4299,8 +4647,11 @@ object SilcoConnect {
                 dedupeEmergencyExact(guid)
                 val count = MmkvManager.decodeServerList(guid).size
                 LogUtil.i(AppConfig.TAG,
-                    "SilcoConnect: Emergency individual links down, " +
-                        "imported $added configs from mother merged file, $count total")
+                    "SilcoConnect: Emergency mother merged file, " +
+                        "imported $added configs, $count total after dedupe")
+                if (failedNumbers.isEmpty() && !deadlineHit) {
+                    markEmergencySynced()
+                }
                 DataChangeBus.notify(DataChangeBus.Reason.SERVERS)
                 return if (count > 0) {
                     str(context, R.string.silco_emergency_ready, count, links.size)
@@ -4330,6 +4681,7 @@ object SilcoConnect {
                 "${fetched.size}/${links.size} subs fetched" +
                 if (failedNumbers.isEmpty()) "" else ", failed $failedNumbers"
         )
+        if (failedNumbers.isEmpty() && !deadlineHit) markEmergencySynced()
         // Final explicit refresh so renamed configs show even if the last
         // storage write landed inside the collector's debounce window.
         DataChangeBus.notify(DataChangeBus.Reason.SERVERS)

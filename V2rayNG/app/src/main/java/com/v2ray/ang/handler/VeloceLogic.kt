@@ -20,20 +20,47 @@ object VeloceLogic {
         else cleaned.take(MAX_NAME_LENGTH).trimEnd()
     }
 
+    /** Emergency sub number carried by a remarks bracket, if any.
+     *  Mirrors SilcoConnect.emergencyBracketNumber; kept here so
+     *  this pure logic needs no core dependency. */
+    private fun emergencyBracketNumber(remarks: String): Int? {
+        val match = Regex("""\(SilcoNG Emergency\s*([⁰¹²³⁴⁵⁶⁷⁸⁹0-9]+)\)\s*$""")
+            .find(remarks.trim()) ?: return null
+        val superscriptDigits = "⁰¹²³⁴⁵⁶⁷⁸⁹"
+        return match.groupValues[1].map { ch ->
+            val idx = superscriptDigits.indexOf(ch)
+            if (idx >= 0) '0' + idx else ch
+        }.joinToString("").toIntOrNull()?.takeIf { it > 0 }
+    }
+
     /** GUID to reuse for each incoming profile when appending to a
      *  group: an identical config already in the group (or earlier in
-     *  the batch) is updated in place instead of duplicated. */
+     *  the batch) is updated in place instead of duplicated.
+     *
+     *  [preserveEmergencyBrackets] (Emergency group only): the same
+     *  config in two subs is two quotas, so identity alone must not
+     *  collapse them. Keying by identity only reused the bracketed
+     *  row of sub A for sub B's identical config and overwrote its
+     *  remarks, stealing it to B's bracket (or stripping the
+     *  bracket on a merged-file import); A then counted missing
+     *  and the next sync stole it back. With the bracket in the
+     *  key, a raw incoming config never reuses a bracketed row:
+     *  it lands as its own row and rename/dedupe finish the job. */
     fun dedupeGuids(
         incoming: Map<String, ProfileItem>,
         existing: Map<String, ProfileItem?>,
+        preserveEmergencyBrackets: Boolean = false,
     ): Map<String, String> {
-        val byIdentity = HashMap<ProfileItem, String>()
+        fun key(profile: ProfileItem): Pair<Int?, ProfileItem> =
+            (if (preserveEmergencyBrackets) {
+                emergencyBracketNumber(profile.remarks)
+            } else null) to profile.duplicateIdentity()
+        val byIdentity = HashMap<Pair<Int?, ProfileItem>, String>()
         existing.forEach { (guid, profile) ->
-            if (profile != null) byIdentity.putIfAbsent(profile.duplicateIdentity(), guid)
+            if (profile != null) byIdentity.putIfAbsent(key(profile), guid)
         }
         return incoming.mapValues { (guid, profile) ->
-            val identity = profile.duplicateIdentity()
-            byIdentity.getOrPut(identity) { guid }
+            byIdentity.getOrPut(key(profile)) { guid }
         }
     }
 

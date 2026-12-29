@@ -1236,8 +1236,8 @@
     <string name="silco_warp_masque_port">منفذ MASQUE</string>
     <string name="silco_warp_scan">البحث عن IP نظيف (الماسح)</string>
     <string name="silco_warp_scanning">جارٍ الفحص…</string>
-    <string name="silco_warp_scan_desc">أزمنة اتصال TCP حقيقية بحواف MASQUE على المنفذ 443؛ والأسرع يُحفظ IP نظيفًا لـMASQUE. WireGuard هو UDP، لذا لا يُثبت إلا بحركة مرور حقيقية عند الاتصال.</string>
-    <string name="silco_warp_scan_none">لم تُجب أي حافة MASQUE على TCP 443.</string>
+    <string name="silco_warp_scan_desc">أزمنة اتصال TCP حقيقية بحواف MASQUE على المنفذ %1$d؛ والأسرع يُحفظ IP نظيفًا لـMASQUE. WireGuard هو UDP، لذا لا يُثبت إلا بحركة مرور حقيقية عند الاتصال.</string>
+    <string name="silco_warp_scan_none">لم تُجب أي حافة MASQUE على TCP %1$d.</string>
     <string name="silco_warp_scan_best">أسرع حواف MASQUE (حُفظ الأفضل):\n%1$s</string>
     <string name="silco_warp_keepalive">إبقاء الاتصال (بالثواني)</string>
     <string name="silco_warp_allowed_ips">عناوين IP المسموحة</string>
@@ -1361,6 +1361,9 @@
     <string name="silco_hunter_none">%1$s → لا إجابة</string>
     <string name="silco_hunter_diff">المحلات تختلف.</string>
     <string name="silco_hunter_same">المحلات متفقة.</string>
+    <string name="silco_hunter_no_answers">لم يُجب أي محلّل.</string>
+    <string name="silco_hunter_one_answer">أجاب محلّل واحد فقط — لا شيء للمقارنة.</string>
+    <string name="silco_speed_already_running">اختبار سرعة يعمل بالفعل</string>
     <string name="silco_tool_ech">جلب ECH</string>
     <string name="silco_tool_ech_desc">اجلب ECH الحقيقي للنطاق.</string>
     <string name="silco_tool_ech_input">النطاق</string>

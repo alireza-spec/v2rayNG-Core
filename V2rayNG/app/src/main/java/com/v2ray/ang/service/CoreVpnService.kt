@@ -58,6 +58,17 @@ class CoreVpnService : VpnService(), ServiceControl {
 
     override fun onRevoke() {
         LogUtil.w(AppConfig.TAG, "StartCore-VPN: Permission revoked")
+        // Revoke is a manual-equivalent stop: the UI process
+        // must cancel its job/monitors and stop the Psiphon /
+        // Aether engines, or they keep tunnelling invisibly
+        // with no TUN and a stale connected claim.
+        runCatching {
+            com.v2ray.ang.core.SilcoConnect.persistDisconnected()
+            com.v2ray.ang.receiver.WidgetProvider.clearLive()
+            com.v2ray.ang.helper.MessageHelper.sendMsg2UI(
+                this, AppConfig.MSG_STATE_STOP_SUCCESS, "manual"
+            )
+        }
         stopAllService()
     }
 
@@ -85,6 +96,12 @@ class CoreVpnService : VpnService(), ServiceControl {
             }
         }
 
+        // Destroyed without stopAllService (system kill of the
+        // service, process alive): the core must not keep its
+        // SOCKS proxy running with no TUN and no notification.
+        if (isRunning || killSwitchBlocking) {
+            runCatching { CoreServiceManager.stopCoreLoop() }
+        }
         unlockStart()
         runCatching { NotificationManager.cancelNotification() }
     }
@@ -388,6 +405,7 @@ class CoreVpnService : VpnService(), ServiceControl {
         // Handle the VPN service's own package according to the mode
         if (bypassApps) apps.add(selfPackageName) else apps.remove(selfPackageName)
 
+        var added = 0
         apps.forEach {
             try {
                 if (bypassApps) {
@@ -397,9 +415,17 @@ class CoreVpnService : VpnService(), ServiceControl {
                     // In proxy mode, only allow the selected apps
                     builder.addAllowedApplication(it)
                 }
+                added++
             } catch (e: PackageManager.NameNotFoundException) {
                 LogUtil.e(AppConfig.TAG, "StartCore-VPN: Failed to configure app", e)
             }
+        }
+        if (!bypassApps && added == 0) {
+            // Every selected app is gone. A builder with no allowed
+            // applications captures ALL apps including this one
+            // (VPN loop); fall back to the empty-selection behaviour.
+            LogUtil.w(AppConfig.TAG, "StartCore-VPN: per-app proxy selection resolved to no installed apps")
+            builder.addDisallowedApplication(selfPackageName)
         }
     }
 
@@ -433,9 +459,28 @@ class CoreVpnService : VpnService(), ServiceControl {
         }
 
         try {
-            tun2SocksService?.startTun2Socks()
+            val started = tun2SocksService?.startTun2Socks() ?: true
+            if (!started) {
+                // HEV failed to start: launchCore zeroes the TUN
+                // fd while HEV is enabled, so continuing would
+                // blackhole device traffic into an unread TUN
+                // while the SOCKS proof still passes (false
+                // connected). Fall back to Xray's TUN inbound,
+                // same as the missing-library path.
+                LogUtil.e(
+                    AppConfig.TAG,
+                    "StartCore-VPN: tun2socks failed, falling back to Xray TUN"
+                )
+                runCatching {
+                    MmkvManager.encodeSettings(AppConfig.PREF_USE_HEV_TUNNEL, false)
+                }
+                tun2SocksService = null
+            }
         } catch (t: Throwable) {
             LogUtil.e(AppConfig.TAG, "StartCore-VPN: tun2socks start failed", t)
+            runCatching {
+                MmkvManager.encodeSettings(AppConfig.PREF_USE_HEV_TUNNEL, false)
+            }
             tun2SocksService = null
         }
     }

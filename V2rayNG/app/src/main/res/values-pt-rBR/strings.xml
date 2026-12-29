@@ -1220,8 +1220,8 @@
     <string name="silco_warp_masque_port">Porta do MASQUE</string>
     <string name="silco_warp_scan">Encontrar IP limpo (varredura)</string>
     <string name="silco_warp_scanning">Escaneando…</string>
-    <string name="silco_warp_scan_desc">Tempos reais de conexão TCP aos pontos de borda do MASQUE na porta 443; o mais rápido é salvo como o IP limpo do MASQUE. O WireGuard é UDP, então só é comprovado por tráfego real ao conectar.</string>
-    <string name="silco_warp_scan_none">Nenhum ponto de borda do MASQUE respondeu na porta TCP 443.</string>
+    <string name="silco_warp_scan_desc">Tempos reais de conexão TCP aos pontos de borda do MASQUE na porta %1$d; o mais rápido é salvo como o IP limpo do MASQUE. O WireGuard é UDP, então só é comprovado por tráfego real ao conectar.</string>
+    <string name="silco_warp_scan_none">Nenhum ponto de borda do MASQUE respondeu na porta TCP %1$d.</string>
     <string name="silco_warp_scan_best">Pontos de borda do MASQUE mais rápidos (melhor salvo):\n%1$s</string>
     <string name="silco_warp_keepalive">Manter ativo (segundos)</string>
     <string name="silco_warp_allowed_ips">IPs permitidos</string>
@@ -1351,6 +1351,9 @@
     <string name="silco_hunter_none">%1$s → sem resposta</string>
     <string name="silco_hunter_diff">Resolvers discordam.</string>
     <string name="silco_hunter_same">Resolvers concordam.</string>
+    <string name="silco_hunter_no_answers">Nenhum resolvedor respondeu.</string>
+    <string name="silco_hunter_one_answer">Apenas um resolvedor respondeu — nada para comparar.</string>
+    <string name="silco_speed_already_running">Um teste de velocidade já está em execução</string>
     <string name="silco_tool_ech">Buscar ECH</string>
     <string name="silco_tool_ech_desc">Busque o ECH real do domínio.</string>
     <string name="silco_tool_ech_input">Domínio</string>

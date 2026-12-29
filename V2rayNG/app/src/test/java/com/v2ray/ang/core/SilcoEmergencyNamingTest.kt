@@ -176,4 +176,24 @@ class SilcoEmergencyNamingTest {
         assertEquals(emptySet<Int>(),
             SilcoConnect.emergencyRemovedNumbers(setOf(13, 22), (13..22).toList()))
     }
+
+    @Test
+    fun localRegistryStoresHashesNotLinks() {
+        val links = listOf("https://a.example/sub", "https://b.example/sub")
+        val (numbers, localOut) =
+            SilcoConnect.emergencyNumbersWithLocal(links, null, null)
+        assertEquals(mapOf(links[0] to 1, links[1] to 2), numbers)
+        // Persisted local registry must never carry the sub links.
+        org.junit.jupiter.api.Assertions.assertFalse(localOut.contains("http"))
+        // Round-trip keeps the same permanent numbers.
+        val (again, _) =
+            SilcoConnect.emergencyNumbersWithLocal(links, null, localOut)
+        assertEquals(numbers, again)
+        // Legacy raw-link entries migrate to hashes, same numbers.
+        val legacy = "7\thttps://a.example/sub\n9\thttps://b.example/sub"
+        val (migrated, migratedOut) =
+            SilcoConnect.emergencyNumbersWithLocal(links, null, legacy)
+        assertEquals(mapOf(links[0] to 7, links[1] to 9), migrated)
+        org.junit.jupiter.api.Assertions.assertFalse(migratedOut.contains("http"))
+    }
 }

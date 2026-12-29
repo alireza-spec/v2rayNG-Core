@@ -351,7 +351,7 @@ fun MainScreen(
     if (showModes) {
         ConnectionModesDialog(
             mode = connectMode,
-            onModeChange = { SilcoConnect.setMode(it) },
+            onModeChange = { onAction(MainAction.ChangeConnectionMode(it)) },
             onResetMode = { SilcoConnect.resetMode() },
             onDismiss = { showModes = false },
             onImportServers = { showImportServers = true },

@@ -110,6 +110,9 @@ fun SilcoCdnSection(
     var scanPort by remember { mutableStateOf("443") }
     var scanTargets by remember { mutableStateOf("") }
     var scanHits by remember { mutableStateOf<List<SilcoIpScanner.Hit>>(emptyList()) }
+    // Kind the shown hits were scanned with: applying a hit must
+    // target that kind, not whatever the picker shows by tap time.
+    var scanHitsKind by remember { mutableStateOf(SilcoIpScanner.Kind.WIREGUARD) }
     var scanJob by remember { mutableStateOf<Job?>(null) }
     var scanProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
@@ -853,6 +856,7 @@ fun SilcoCdnSection(
             if (scanKind == SilcoIpScanner.Kind.CUSTOM_PORT) {
                 OutlinedTextField(
                     value = scanPort,
+                    enabled = scanJob == null,
                     onValueChange = { scanPort = it.filter { c -> c.isDigit() }.take(5) },
                     label = { Text(stringResource(R.string.silco_scan_port)) },
                     isError = !scanPortValid,
@@ -873,6 +877,7 @@ fun SilcoCdnSection(
             }
             OutlinedTextField(
                 value = scanTargets,
+                enabled = scanJob == null,
                 onValueChange = { scanTargets = it },
                 label = { Text(stringResource(R.string.silco_scan_targets)) },
                 supportingText = { Text(stringResource(R.string.silco_scan_targets_hint)) },
@@ -915,17 +920,26 @@ fun SilcoCdnSection(
                             return@Button
                         }
                         scanHits = emptyList()
+                        val kindAtStart = scanKind
+                        val targetsAtStart = scanTargets
+                        scanHitsKind = kindAtStart
                         scanJob = scope.launch {
+                            var scanFailed = false
                             try {
                                 val hits = SilcoIpScanner.scan(
-                                    context, scanKind, port, scanTargets,
-                                    onError = { onStatus(context.getString(it.stringRes)) }
+                                    context, kindAtStart, port, targetsAtStart,
+                                    onError = {
+                                        scanFailed = true
+                                        onStatus(context.getString(it.stringRes))
+                                    }
                                 ) { done, total, ranked ->
                                     scanProgress = done to total
                                     scanHits = ranked
                                 }
                                 scanHits = hits
-                                if (hits.isEmpty()) {
+                                // An error already explained itself; the
+                                // generic "none" must not overwrite it.
+                                if (hits.isEmpty() && !scanFailed) {
                                     onStatus(context.getString(R.string.silco_scan_none))
                                 }
                             } catch (e: CancellationException) {
@@ -964,7 +978,7 @@ fun SilcoCdnSection(
                         Row(
                             Modifier.fillMaxWidth()
                                 .clickable {
-                                    if (SilcoIpScanner.applyToSelected(scanKind, hit.ip)) {
+                                    if (SilcoIpScanner.applyToSelected(scanHitsKind, hit.ip)) {
                                         onStatus(
                                             context.getString(
                                                 R.string.silco_scan_applied, hit.ip

@@ -128,6 +128,12 @@ internal fun SubscriptionUsageHeader(
     val fraction = info.usedFraction
     val expired = info.expire > 0 && info.expire * 1000L < System.currentTimeMillis()
     val barColor = usageBarColor(fraction, expired)
+    // Header numbers/date follow the same panel language as the
+    // info dialog (saved panel choice wins, else the app
+    // language, Auto = system) instead of always Latin digits.
+    // Re-read on recomposition, so toggling the language in the
+    // dialog updates the header when the dialog closes.
+    val fa = panelIsFa(MmkvManager.decodeSettingsString(PREF_SUB_PANEL_LANG))
 
     Column(
         modifier = Modifier
@@ -180,13 +186,13 @@ internal fun SubscriptionUsageHeader(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = usageSummaryText(subscription),
+                text = usageSummaryText(subscription, fa),
                 style = MaterialTheme.typography.bodySmall,
                 color = if (expired) barColor else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
             )
             Text(
-                text = expirySummaryText(subscription),
+                text = expirySummaryText(subscription, fa),
                 style = MaterialTheme.typography.bodySmall,
                 color = if (expired) barColor else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -220,29 +226,35 @@ internal fun SubscriptionUsageHeader(
 }
 
 @Composable
-private fun usageSummaryText(subscription: SubscriptionItem): String {
+private fun usageSummaryText(subscription: SubscriptionItem, fa: Boolean): String {
     val info = subscription.usageInfo
     if (info == null || !info.hasVolume) return ""
     if (info.isUnlimited) {
         return if (info.usedKnown) {
-            "${formatPanelTraffic(info.used, fa = false)} / ${stringResource(R.string.sub_info_unlimited)}"
+            "${formatPanelTraffic(info.used, fa = fa)} / ${stringResource(R.string.sub_info_unlimited)}"
         } else stringResource(R.string.sub_info_unlimited)
     }
     return if (info.usedKnown) {
-        "${formatPanelTraffic(info.used, fa = false)} / ${formatPanelTraffic(info.total, fa = false)}"
-    } else formatPanelTraffic(info.total, fa = false)
+        "${formatPanelTraffic(info.used, fa = fa)} / ${formatPanelTraffic(info.total, fa = fa)}"
+    } else formatPanelTraffic(info.total, fa = fa)
 }
 
 @Composable
-private fun expirySummaryText(subscription: SubscriptionItem): String {
+private fun expirySummaryText(subscription: SubscriptionItem, fa: Boolean): String {
     val info = subscription.usageInfo
     if (info == null || info.expire <= 0) {
         return if (info != null && info.expireProvided) {
             stringResource(R.string.sub_usage_no_expiry)
         } else ""
     }
-    val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
-    val date = remember(info.expire) { dateFormat.format(Date(info.expire * 1000L)) }
+    // Same date rendering as the info dialog: Gregorian
+    // yyyy-MM-dd HH:mm, digits localized to the panel language.
+    // (Locale.getDefault() ignored the app/panel language and a
+    // fa system locale could switch the calendar entirely.)
+    val dateFormat = remember(fa) { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US) }
+    val date = remember(info.expire, fa) {
+        localizePanelDigits(dateFormat.format(Date(info.expire * 1000L)), fa)
+    }
     return if (info.expire * 1000L < System.currentTimeMillis()) {
         stringResource(R.string.sub_usage_expired) + " · " + date
     } else {

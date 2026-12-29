@@ -22,6 +22,10 @@
 
 SilcoNG is a Persian-first Android VPN client based on v2rayNG, with its own dedicated sections. Light, fast and smooth, even on weak phones.
 
+## What's new in v1.1.5
+
+Bug-fix release after a deep audit of cores, sections, settings and tools. Fixed: changing connection mode now stops the old tunnel and Smart/WARP/Psiphon auto-connect after Save (Default stays manual); Emergency duplicates cleaned (mother-file copies no longer inflate the list); Smart connects in seconds (no full sync/test first, distinct candidates, shorter proof); pre-connect really warms DNS/TLS/core for every mode; a broken config can no longer leak traffic direct; broken chain hops are rejected instead of silently dropped; Trojan/Hysteria2 without TLS, Fragment on UDP, CDN without SNI, Fast DNS truly parallel, empty per-app loop; Psiphon/WARP tunnel and notification races; scanner, DNS Hunter, converters, backup/restore, QR and subscription fixes; settings toggles verified. Light and smooth as before.
+
 ## What's new in v1.1.4
 
 Bug-fix release after a full audit. Fixed: crash during Emergency update / ping test, bottom connection bar back to classic (flag, ping, country, IP; hold 1.5s only for live speed), chain share with Emergency targets, widget Connecting/flag/live ping correctness, single correct-mode notification, manual stop from notification/widget/QS no longer revives, widget/QS/boot respect the chosen mode, kill switch on core-start failure, ping concurrency truly limited (light with 1,000 configs), light test no longer marks WireGuard/MASQUE dead, chained configs ping through their chain, scanner validation and exit-only endpoint swap, chain import crash-safety and delete-to-Alone everywhere, Emergency dedupe/registry safety, subscription bulk update/delete correctness, settings search to the exact row, true named themes, and many smaller fixes. Light and smooth as before.
@@ -92,6 +96,10 @@ SilcoNG is based on v2rayNG by 2dust and is released under GPL-3.0. The WARP eng
 
 # SilcoNG (فارسی)
 SilcoNG کلاینت VPN اندروید فارسی‌محور است؛ بر پایه v2rayNG ساخته شده و بخش‌های اختصاصی خودش را دارد. سبک، سریع و روان، حتی روی گوشی‌های ضعیف.
+
+## تازه‌های نسخه 1.1.5
+
+نسخه رفع باگ بعد ممیزی عمیق هسته‌ها و بخش‌ها و تنظیمات و ابزارها. درست شد: تعویض حالت اتصال قبلی را قطع می‌کند و اسمارت و وارپ و سایفون بعد سیو خودشان وصل می‌شوند (دیفالت دستی می‌ماند)؛ تکراری‌های Emergency تمیز شد؛ Smart در چند ثانیه وصل می‌شود؛ پیش‌اتصال برای همه حالت‌ها واقعاً گرم می‌کند؛ کانفیگ خراب دیگر ترافیک را مستقیم نشت نمی‌دهد؛ هاپ خراب زنجیره رد می‌شود؛ Trojan و Hysteria2 بدون TLS، Fragment روی UDP، CDN بدون SNI، DNS سریع واقعاً موازی، لوپ per-app خالی؛ رقابت‌های تونل و نوتیفیکیشن سایفون و وارپ؛ اصلاح اسکنر و DNS Hunter و مبدل‌ها و بکاپ و QR و اشتراک؛ تاگل‌های تنظیمات بررسی شد. سبک و روان مثل قبل.
 
 ## تازه‌های نسخه 1.1.4
 

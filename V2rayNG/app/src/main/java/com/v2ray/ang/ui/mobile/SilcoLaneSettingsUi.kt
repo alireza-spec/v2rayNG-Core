@@ -59,6 +59,7 @@ import com.v2ray.ang.ui.mobile.compose.FlagImage
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -718,7 +719,7 @@ fun WarpSettingsSection(onStatus: (String) -> Unit) {
     val createFailedText = stringResource(R.string.silco_warp_create_failed)
     val pasteBadText = stringResource(R.string.silco_warp_paste_bad)
     val pasteFilledText = stringResource(R.string.silco_warp_paste_filled)
-    val scanNoneText = stringResource(R.string.silco_warp_scan_none)
+    val scanNoneFmt = stringResource(R.string.silco_warp_scan_none)
     val scanBestFmt = stringResource(R.string.silco_warp_scan_best)
     val msFmt = stringResource(R.string.silco_tool_ms)
 
@@ -982,25 +983,38 @@ fun WarpSettingsSection(onStatus: (String) -> Unit) {
             onClick = {
                 if (scanning) return@OutlinedButton
                 scanning = true
+                val probePort = masquePort
                 scope.launch {
-                    // Real TCP connect times to MASQUE H2 edges (clean-IP
-                    // reachability); the best is saved as the MASQUE host.
-                    // WireGuard is UDP, so no TCP ping is faked for it.
+                    // Real TCP connect times to MASQUE edges on the
+                    // port actually configured (clean-IP reachability);
+                    // the best is saved as the MASQUE host. WireGuard
+                    // is UDP, so no TCP ping is faked for it.
                     val hosts = SilcoNetToolsLogic.WARP_ENDPOINTS
-                    val hits = withContext(Dispatchers.IO) {
-                        hosts.map { host ->
-                            val t0 = System.currentTimeMillis()
-                            val ok = runCatching {
-                                java.net.Socket().use {
-                                    it.connect(java.net.InetSocketAddress(host, 443), 2000)
-                                }
-                            }.isSuccess
-                            if (ok) host to (System.currentTimeMillis() - t0) else null
-                        }.filterNotNull().sortedBy { it.second }
+                    val hits = try {
+                        withContext(Dispatchers.IO) {
+                            hosts.map { host ->
+                                // Leaving the screen cancels the scope;
+                                // a blocking connect loop must notice
+                                // and never save a host afterwards.
+                                ensureActive()
+                                val t0 = System.currentTimeMillis()
+                                val ok = runCatching {
+                                    java.net.Socket().use {
+                                        it.connect(
+                                            java.net.InetSocketAddress(host, probePort),
+                                            2000
+                                        )
+                                    }
+                                }.isSuccess
+                                if (ok) host to (System.currentTimeMillis() - t0) else null
+                            }.filterNotNull().sortedBy { it.second }
+                        }
+                    } finally {
+                        scanning = false
                     }
-                    scanning = false
+                    ensureActive()
                     if (hits.isEmpty()) {
-                        scanResult = scanNoneText
+                        scanResult = String.format(scanNoneFmt, probePort)
                     } else {
                         SilcoLaneSettings.setWarpMasqueHost(hits.first().first)
                         scanResult = String.format(
@@ -1020,7 +1034,7 @@ fun WarpSettingsSection(onStatus: (String) -> Unit) {
                 ), maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
-        Note(stringResource(R.string.silco_warp_scan_desc))
+        Note(stringResource(R.string.silco_warp_scan_desc, masquePort))
         if (scanResult.isNotBlank()) Note(scanResult)
     }
 

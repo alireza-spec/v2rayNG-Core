@@ -45,6 +45,15 @@ class BootReceiver : BroadcastReceiver() {
             }
         }
 
+        // Nothing survives a reboot / package replace: a
+        // persisted Connecting/Connected claim from before must
+        // not pin the widget/QS on a tunnel that no longer
+        // exists (auto-start below re-claims honestly).
+        runCatching {
+            com.v2ray.ang.core.SilcoConnect.persistDisconnected()
+            com.v2ray.ang.receiver.WidgetProvider.clearLive()
+        }
+
         if (!MmkvManager.decodeStartOnBoot()) {
             LogUtil.i(AppConfig.TAG, "BootReceiver: Auto-start on boot is disabled")
             return

@@ -61,6 +61,11 @@ class QSTileService : TileService() {
         } else {
             setState(Tile.STATE_INACTIVE)
         }
+        // onStartListening can fire again without a stop in
+        // between; never stack a second receiver.
+        mMsgReceive?.let {
+            runCatching { applicationContext.unregisterReceiver(it) }
+        }
         mMsgReceive = ReceiveMessageHandler(this)
         val mFilter = IntentFilter(AppConfig.BROADCAST_ACTION_ACTIVITY)
         ContextCompat.registerReceiver(applicationContext, mMsgReceive, mFilter, Utils.receiverFlags())
@@ -93,6 +98,9 @@ class QSTileService : TileService() {
         // system lane profiles), never a raw profile start.
         if (com.v2ray.ang.core.SilcoConnect.isPersistedConnecting() ||
             com.v2ray.ang.core.SilcoConnect.status.value.connecting ||
+            // Psiphon proxy mode: no core running, claim is the
+            // persisted proof-gated connected flag.
+            com.v2ray.ang.core.SilcoConnect.isPersistedConnected() ||
             CoreServiceManager.isRunning()
         ) {
             com.v2ray.ang.core.SilcoConnect.disconnectCurrent(this)

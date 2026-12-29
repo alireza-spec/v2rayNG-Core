@@ -159,6 +159,11 @@ fun MainBottomBar(
             briefNotice(context.getString(R.string.silco_speed_disabled))
             return
         }
+        // Capture the measured config now: reading the selection
+        // after the test recorded the result on whatever config
+        // happened to be selected by then.
+        val measuredProfile = MmkvManager.getSelectServer()
+            ?.let { MmkvManager.decodeServerConfig(it) }
         speedJob = scope.launch {
             speedOverride = speedLines(-1.0, -1.0)
             try {
@@ -167,21 +172,26 @@ fun MainBottomBar(
                 )
                 speedOverride = speedLines(r.downloadMbps, r.uploadMbps)
                 runCatching {
-                    MmkvManager.getSelectServer()
-                        ?.let { MmkvManager.decodeServerConfig(it) }
-                        ?.let {
-                            ConfigHealthManager.recordSpeed(
-                                it, r.downloadMbps, r.uploadMbps, r.loadedPingMs
-                            )
-                        }
+                    measuredProfile?.let {
+                        ConfigHealthManager.recordSpeed(
+                            it, r.downloadMbps, r.uploadMbps, r.loadedPingMs
+                        )
+                    }
                 }
                 // No auto-revert: the result stays until dismissed.
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                speedOverride = context.getString(
-                    R.string.silco_speed_failed, e.message ?: e.javaClass.simpleName
-                )
+                speedOverride = if (e.message ==
+                    RealSpeedTestManager.ALREADY_RUNNING
+                ) {
+                    context.getString(R.string.silco_speed_already_running)
+                } else {
+                    context.getString(
+                        R.string.silco_speed_failed,
+                        e.message ?: e.javaClass.simpleName
+                    )
+                }
             }
         }
     }

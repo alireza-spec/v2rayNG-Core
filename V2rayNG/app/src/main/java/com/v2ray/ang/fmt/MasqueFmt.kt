@@ -30,7 +30,10 @@ object MasqueFmt : FmtBase() {
     fun parse(str: String): ProfileItem? {
         val config = ProfileItem.create(EConfigType.MASQUE)
 
-        val uri = URI(Utils.fixIllegalUrl(str.trim()))
+        // A malformed link is a rejected import, never a crash for
+        // whichever caller handed it to us.
+        val uri = runCatching { URI(Utils.fixIllegalUrl(str.trim())) }
+            .getOrNull() ?: return null
         // A bare masque://key@host link (no query) is valid: every
         // query field has a default below.
         val queryParam = if (uri.rawQuery.isNullOrEmpty()) emptyMap()
@@ -51,7 +54,8 @@ object MasqueFmt : FmtBase() {
         // publickey is canonical; pbk (already read into publicKey
         // by getItemFormQuery) is the fallback, never overwritten
         // with blank.
-        config.publicKey = queryParam["publickey"]?.trim()?.nullIfBlank()
+        config.publicKey = (queryParam["publickey"] ?: queryParam["publicKey"])
+            ?.trim()?.nullIfBlank()
             ?: config.publicKey?.trim().orEmpty()
         config.security = AppConfig.TLS
         config.network = NetworkType.MASQUE.type

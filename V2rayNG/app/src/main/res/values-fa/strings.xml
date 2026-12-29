@@ -1170,8 +1170,8 @@
     <string name="silco_warp_masque_port">پورت MASQUE</string>
     <string name="silco_warp_scan">پیدا کردن IP تمیز (اسکنر)</string>
     <string name="silco_warp_scanning">در حال اسکن…</string>
-    <string name="silco_warp_scan_desc">زمان واقعی اتصال TCP به لبه‌های MASQUE روی پورت 443؛ سریع‌ترین به‌عنوان IP تمیز MASQUE ذخیره می‌شود. WireGuard روی UDP است و فقط با ترافیک واقعی موقع اتصال ثابت می‌شود.</string>
-    <string name="silco_warp_scan_none">هیچ لبه MASQUE روی TCP پورت 443 جواب نداد.</string>
+    <string name="silco_warp_scan_desc">زمان واقعی اتصال TCP به لبه‌های MASQUE روی پورت %1$d؛ سریع‌ترین به‌عنوان IP تمیز MASQUE ذخیره می‌شود. WireGuard روی UDP است و فقط با ترافیک واقعی موقع اتصال ثابت می‌شود.</string>
+    <string name="silco_warp_scan_none">هیچ لبه MASQUE روی TCP پورت %1$d جواب نداد.</string>
     <string name="silco_warp_scan_best">سریع‌ترین لبه‌های MASQUE (بهترین ذخیره شد):
 %1$s</string>
     <string name="silco_warp_keepalive">Keep alive (ثانیه)</string>
@@ -1358,6 +1358,9 @@
     <string name="silco_hunter_none">%1$s ← جواب نداد</string>
     <string name="silco_hunter_diff">DNSها اختلاف دارن، احتمال فیلتر یا مسمومیت هست.</string>
     <string name="silco_hunter_same">DNSها یکی‌ان.</string>
+    <string name="silco_hunter_no_answers">هیچ ریزالوری جواب نداد.</string>
+    <string name="silco_hunter_one_answer">فقط یه ریزالور جواب داد — چیزی واسه مقایسه نیست.</string>
+    <string name="silco_speed_already_running">یه تست سرعت همین حالا در حال اجراست</string>
     <string name="silco_tool_ech">گرفتن ECH</string>
     <string name="silco_tool_ech_desc">ECH واقعی دامنه رو بگیر، تو فیلد ECH کانفیگ بذار.</string>
     <string name="silco_tool_ech_input">دامنه</string>

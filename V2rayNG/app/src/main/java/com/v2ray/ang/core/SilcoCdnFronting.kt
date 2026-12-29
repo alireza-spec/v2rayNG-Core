@@ -549,7 +549,26 @@ object SilcoCdnFronting {
         if (useFront) out.sni = front
         // No SNI: Host/authority above still carry the real name for
         // CDN routing; only the TLS ClientHello name is dropped.
-        if (useNoSni) out.sni = NO_SNI_SENTINEL
+        // The certificate must still verify against the real name,
+        // or the core checks it against the clean IP and every
+        // no-SNI handshake fails unless cert checking is skipped.
+        if (useNoSni) {
+            if (out.verifyPeerCertByName.isNullOrBlank() &&
+                !options.skipCert && out.insecure != true &&
+                out.pinnedCA256.isNullOrBlank()
+            ) {
+                val realName = listOf(
+                    out.sni, out.host?.split(",")?.firstOrNull(),
+                    out.authority, profile.server
+                ).firstOrNull { candidate ->
+                    !candidate.isNullOrBlank() &&
+                        candidate.trim() != NO_SNI_SENTINEL &&
+                        isValidFrontHost(candidate.trim())
+                }?.trim()
+                if (realName != null) out.verifyPeerCertByName = realName
+            }
+            out.sni = NO_SNI_SENTINEL
+        }
         if (useSkipCert) out.insecure = true
         if (useTlsProfile) out.fingerPrint = options.tlsProfile.fingerprint
         if (useAlpn) out.alpn = options.alpnMode.value
@@ -889,8 +908,19 @@ object SilcoCdnFronting {
         val ranges = rangesFor(type)
         if (ranges.isEmpty() || sni.isBlank()) return emptyList()
         val random = Random(System.nanoTime())
+        // A small custom range (e.g. one /32) holds fewer addresses
+        // than [count]: cap the target at the address-space size and
+        // bound the attempts, or this loop never ends and Stop
+        // cannot interrupt it.
+        val addressSpace = ranges.sumOf { 1L shl (32 - it.substringAfter('/').toInt()) }
+        val target = minOf(count.toLong(), addressSpace).toInt()
         val candidates = LinkedHashSet<String>()
-        while (candidates.size < count) candidates += pickWeightedIp(ranges, random)
+        var guard = 0
+        while (candidates.size < target && guard++ < target * 40 + 40) {
+            coroutineContext.ensureActive()
+            candidates += pickWeightedIp(ranges, random)
+        }
+        if (candidates.isEmpty()) return emptyList()
 
         // Stage 1: quick probe of many random IPs.
         val found = mutableListOf<IpHit>()

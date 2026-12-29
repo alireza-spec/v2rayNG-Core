@@ -1228,8 +1228,8 @@
     <string name="silco_warp_masque_port">MASQUE পোর্ট</string>
     <string name="silco_warp_scan">ক্লিন IP খুঁজুন (স্ক্যানার)</string>
     <string name="silco_warp_scanning">স্ক্যান হচ্ছে…</string>
-    <string name="silco_warp_scan_desc">পোর্ট 443-এ MASQUE এজে আসল TCP কানেক্ট সময়; সবচেয়ে দ্রুতটি MASQUE ক্লিন IP হিসেবে সেভ হয়। WireGuard হলো UDP, তাই কানেক্টে আসল ট্রাফিক দিয়েই প্রমাণ হয়।</string>
-    <string name="silco_warp_scan_none">কোনো MASQUE এজ TCP 443-এ সাড়া দেয়নি।</string>
+    <string name="silco_warp_scan_desc">পোর্ট %1$d-এ MASQUE এজে আসল TCP কানেক্ট সময়; সবচেয়ে দ্রুতটি MASQUE ক্লিন IP হিসেবে সেভ হয়। WireGuard হলো UDP, তাই কানেক্টে আসল ট্রাফিক দিয়েই প্রমাণ হয়।</string>
+    <string name="silco_warp_scan_none">কোনো MASQUE এজ TCP %1$d-এ সাড়া দেয়নি।</string>
     <string name="silco_warp_scan_best">সবচেয়ে দ্রুত MASQUE এজ (সেরাটি সেভ হয়েছে):\n%1$s</string>
     <string name="silco_warp_keepalive">Keep alive (সেকেন্ড)</string>
     <string name="silco_warp_allowed_ips">অনুমোদিত IP</string>
@@ -1353,6 +1353,9 @@
     <string name="silco_hunter_none">%1$s → উত্তর নেই</string>
     <string name="silco_hunter_diff">DNS ভিন্ন।</string>
     <string name="silco_hunter_same">DNS একই।</string>
+    <string name="silco_hunter_no_answers">কোনো রিজলভার সাড়া দেয়নি।</string>
+    <string name="silco_hunter_one_answer">শুধু একটি রিজলভার সাড়া দিয়েছে — তুলনা করার কিছু নেই।</string>
+    <string name="silco_speed_already_running">একটি স্পিড টেস্ট ইতিমধ্যে চলছে</string>
     <string name="silco_tool_ech">ECH আনুন</string>
     <string name="silco_tool_ech_desc">ডোমেইনের ECH আনুন।</string>
     <string name="silco_tool_ech_input">ডোমেইন</string>

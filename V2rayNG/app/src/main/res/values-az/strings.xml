@@ -1170,8 +1170,8 @@
     <string name="silco_warp_masque_port">MASQUE portu</string>
     <string name="silco_warp_scan">Təmiz IP tap (skaner)</string>
     <string name="silco_warp_scanning">Skan edilir…</string>
-    <string name="silco_warp_scan_desc">443 portundakı MASQUE kənar serverlərinə real TCP qoşulma vaxtları; ən sürətlisi MASQUE təmiz IP-si kimi saxlanılır. WireGuard UDP olduğundan, yalnız qoşulma zamanı real trafiklə təsdiqlənir.</string>
-    <string name="silco_warp_scan_none">TCP 443-də heç bir MASQUE kənar serveri cavab vermədi.</string>
+    <string name="silco_warp_scan_desc">%1$d portundakı MASQUE kənar serverlərinə real TCP qoşulma vaxtları; ən sürətlisi MASQUE təmiz IP-si kimi saxlanılır. WireGuard UDP olduğundan, yalnız qoşulma zamanı real trafiklə təsdiqlənir.</string>
+    <string name="silco_warp_scan_none">TCP %1$d-də heç bir MASQUE kənar serveri cavab vermədi.</string>
     <string name="silco_warp_scan_best">Ən sürətli MASQUE kənar serverləri (ən yaxşısı saxlanıldı):\n%1$s</string>
     <string name="silco_warp_keepalive">Canlı saxlama (saniyə)</string>
     <string name="silco_warp_allowed_ips">İcazə verilən IP-lər</string>
@@ -1354,6 +1354,9 @@
     <string name="silco_hunter_none">%1$s → cavab yoxdur</string>
     <string name="silco_hunter_diff">DNS-lər fərqlidir.</string>
     <string name="silco_hunter_same">DNS-lər eynidir.</string>
+    <string name="silco_hunter_no_answers">Heç bir resolver cavab vermədi.</string>
+    <string name="silco_hunter_one_answer">Yalnız bir resolver cavab verdi — müqayisə ediləcək heç nə yoxdur.</string>
+    <string name="silco_speed_already_running">Sürət testi artıq işləyir</string>
     <string name="silco_tool_ech">ECH al</string>
     <string name="silco_tool_ech_desc">Domenin ECH konfiqurasiyasını al.</string>
     <string name="silco_tool_ech_input">Domen</string>

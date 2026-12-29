@@ -264,7 +264,9 @@ class RealPingWorkerService(
                 config.configType == EConfigType.MASQUE
             ) return false
             if (!config.chainAfterGuid.isNullOrBlank() ||
-                !config.chainAfterRemarks.isNullOrBlank()
+                (!config.chainAfterRemarks.isNullOrBlank() &&
+                    config.chainAfterRemarks !=
+                    com.v2ray.ang.core.SilcoChain.ALONE_MARKER)
             ) return false
             if (hasH3Alpn(config.alpn)) return false
             val network = config.network.orEmpty().trim().lowercase()
@@ -297,7 +299,9 @@ class RealPingWorkerService(
         }
         val chainedWireGuard = config.configType == EConfigType.WIREGUARD &&
             (!config.chainAfterGuid.isNullOrBlank() ||
-                !config.chainAfterRemarks.isNullOrBlank())
+                (!config.chainAfterRemarks.isNullOrBlank() &&
+                    config.chainAfterRemarks !=
+                    com.v2ray.ang.core.SilcoChain.ALONE_MARKER))
         val measure: suspend () -> Long = {
           RealPingExecutionLimiter.run(config.configType) {
             val url = SettingsManager.getDelayTestUrl()

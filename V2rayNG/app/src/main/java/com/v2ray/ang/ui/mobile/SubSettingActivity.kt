@@ -197,7 +197,9 @@ fun SubSettingScreen(
                                     val links = subscriptions
                                         .filter { it.subscription.url.isNotEmpty() && !MmkvManager.isEmergencySubscription(it.subscription) }
                                         .joinToString("\n") { it.subscription.url }
-                                    if (links.isNotEmpty()) onShareClipboard(links)
+                                    // Always call: empty must toast,
+                                    // not silently do nothing.
+                                    onShareClipboard(links)
                                 }
                             )
                             DropdownMenuItem(
@@ -252,7 +254,7 @@ fun SubSettingScreen(
                         val links = subscriptions
                             .filter { it.guid in selected && it.subscription.url.isNotEmpty() && !MmkvManager.isEmergencySubscription(it.subscription) }
                             .joinToString("\n") { it.subscription.url }
-                        if (links.isNotEmpty()) onShareClipboard(links)
+                        onShareClipboard(links)
                     },
                     enabled = selected.isNotEmpty()
                 ) {
@@ -357,9 +359,12 @@ fun SubSettingScreen(
                                                 contentDescription = stringResource(R.string.acc_edit)
                                             )
                                         }
-                                        // Emergency row: no delete at all
-                                        // (locked mother subscription).
-                                        if (!isEmergencySub) IconButton(onClick = {
+                                        // Emergency/Default rows: no
+                                        // delete at all (locked mother
+                                        // subscription / built-in group).
+                                        if (!isEmergencySub &&
+                                            subCache.guid != AppConfig.DEFAULT_SUBSCRIPTION_ID
+                                        ) IconButton(onClick = {
                                             if (confirmRemove) removeTarget = SubscriptionDeleteTarget(subCache.guid, subCache.subscription.remarks)
                                             else onRemoveSub(subCache.guid)
                                         }) {

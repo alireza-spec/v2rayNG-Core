@@ -353,15 +353,20 @@ object SilcoIpScanner {
             when (kind) {
                 Kind.WIREGUARD -> if (protocol == "wireguard") {
                     val peers = settings.getAsJsonArray("peers") ?: continue
-                    for (peerElement in peers) {
-                        val peer = peerElement.takeIf { it.isJsonObject }
-                            ?.asJsonObject ?: continue
-                        val endpoint = peer.get("endpoint")?.asString ?: continue
-                        val port = endpoint.substringAfterLast(':', "")
-                        if (port.isEmpty()) continue
-                        peer.addProperty("endpoint", "$ip:$port")
-                        swapped = true
+                    // Several peers each keep their own endpoint;
+                    // pointing them all at one candidate would test a
+                    // config that is not the selected one.
+                    val withEndpoint = peers.mapNotNull { peerElement ->
+                        peerElement.takeIf { it.isJsonObject }?.asJsonObject
+                            ?.takeIf { it.get("endpoint")?.asString?.isNotBlank() == true }
                     }
+                    if (withEndpoint.size != 1) continue
+                    val peer = withEndpoint.single()
+                    val endpoint = peer.get("endpoint").asString
+                    val port = endpoint.substringAfterLast(':', "").toIntOrNull()
+                    if (port == null || port !in 1..65535) continue
+                    peer.addProperty("endpoint", "$ip:$port")
+                    swapped = true
                 }
                 Kind.MASQUE -> if (protocol == "masque") {
                     settings.addProperty("address", ip)

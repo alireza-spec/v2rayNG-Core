@@ -10,4 +10,11 @@ class SilcoDnsScannerLogicTest {
         assertTrue(SilcoDnsScannerLogic.AUTO_RESOLVERS.size >= 50)
         assertTrue(SilcoDnsScannerLogic.AUTO_RESOLVERS.all { SilcoDnsScannerLogic.ipv4ToLong(it) != null })
     }
+
+    @Test fun invalidTokensAreReportedNotDropped() {
+        assertEquals(listOf("bad", "01.2.3.4", "10.0.0.0/8"),
+            SilcoDnsScannerLogic.invalidTokens("1.1.1.1 bad 01.2.3.4 10.0.0.0/8"))
+        assertTrue(SilcoDnsScannerLogic.invalidTokens("1.1.1.1 10.0.0.0/24").isEmpty())
+        assertNull(SilcoDnsScannerLogic.ipv4ToLong("+1.2.3.4"))
+    }
 }

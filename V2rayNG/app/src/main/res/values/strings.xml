@@ -1183,8 +1183,8 @@
     <string name="silco_warp_masque_port">MASQUE port</string>
     <string name="silco_warp_scan">Find clean IP (scanner)</string>
     <string name="silco_warp_scanning">Scanning…</string>
-    <string name="silco_warp_scan_desc">Real TCP connect times to MASQUE edges on port 443; the fastest is saved as the MASQUE clean IP. WireGuard is UDP, so it is proven only by real traffic on connect.</string>
-    <string name="silco_warp_scan_none">No MASQUE edge answered on TCP 443.</string>
+    <string name="silco_warp_scan_desc">Real TCP connect times to MASQUE edges on port %1$d; the fastest is saved as the MASQUE clean IP. WireGuard is UDP, so it is proven only by real traffic on connect.</string>
+    <string name="silco_warp_scan_none">No MASQUE edge answered on TCP %1$d.</string>
     <string name="silco_warp_scan_best">Fastest MASQUE edges (best saved):
 %1$s</string>
     <string name="silco_warp_keepalive">Keep alive (seconds)</string>
@@ -1360,6 +1360,9 @@
     <string name="silco_hunter_none">%1$s → no answer</string>
     <string name="silco_hunter_diff">Resolvers disagree — filtering or poisoning likely.</string>
     <string name="silco_hunter_same">Resolvers agree.</string>
+    <string name="silco_hunter_no_answers">No resolver answered.</string>
+    <string name="silco_hunter_one_answer">Only one resolver answered — nothing to compare.</string>
+    <string name="silco_speed_already_running">A speed test is already running</string>
     <string name="silco_tool_ech">ECH fetcher</string>
     <string name="silco_tool_ech_desc">Fetch a domain\'s real ECH config; paste it into the config ECH field.</string>
     <string name="silco_tool_ech_input">Domain</string>

@@ -36,7 +36,9 @@ object LauncherManager {
             SilcoConnect.disconnectCurrent(context)
             return true
         }
-        return when (SilcoConnect.mode.value) {
+        // Persisted mode: this process's flow is stale after a
+        // UI-process mode change (widget/QS live in :daemon).
+        return when (SilcoConnect.currentMode()) {
             SilcoConnect.Mode.PSIPHON ->
                 dispatchLane(context, SilcoConnect.Lane.PSIPHON)
             SilcoConnect.Mode.WARP ->
@@ -87,6 +89,10 @@ object LauncherManager {
             context.toast(R.string.app_tile_first_use)
             return false
         }
+        if (profile != null && !SilcoConnect.isConnectableProfile(profile)) {
+            context.toast(R.string.silco_plain_vless_refused)
+            return false
+        }
         SilcoConnect.onNormalConfigConnect(context)
         return try {
             startContextService(context)
@@ -110,6 +116,10 @@ object LauncherManager {
                 explicit?.systemProfile == true
             ) {
                 if (lane != SilcoConnect.Lane.NONE) dispatchLane(context, lane)
+                return
+            }
+            if (explicit != null && !SilcoConnect.isConnectableProfile(explicit)) {
+                context.toast(R.string.silco_plain_vless_refused)
                 return
             }
             MmkvManager.setSelectServer(guid)

@@ -17,6 +17,7 @@ import okio.BufferedSink
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -45,6 +46,10 @@ object RealSpeedTestManager {
     private const val PING_URL = "http://cp.cloudflare.com/generate_204"
     private const val LEG_MS = 8_000L
 
+    /** Sentinel error message: another test already owns the line. */
+    const val ALREADY_RUNNING = "speed-test-already-running"
+    private val running = AtomicBoolean(false)
+
     private fun client(): OkHttpClient = OkHttpClient.Builder()
         .proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", SettingsManager.getSocksPort())))
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -63,6 +68,22 @@ object RealSpeedTestManager {
         /** Live measured Mbps (download, upload); -1 = leg not started. Throttled. */
         onProgress: (Double, Double) -> Unit = { _, _ -> }
     ): Result = withContext(Dispatchers.IO) {
+        // Two tests (Tools + hold-the-bar) saturating the same line
+        // would each report the other's traffic as their own speed.
+        if (!running.compareAndSet(false, true)) {
+            throw IllegalStateException(ALREADY_RUNNING)
+        }
+        try {
+            runLocked(onPhase, onProgress)
+        } finally {
+            running.set(false)
+        }
+    }
+
+    private suspend fun runLocked(
+        onPhase: (String) -> Unit,
+        onProgress: (Double, Double) -> Unit
+    ): Result {
         val http = client()
         onPhase("download")
         val loadedPings = mutableListOf<Long>()
@@ -180,7 +201,16 @@ object RealSpeedTestManager {
 
     private fun probePing(http: OkHttpClient): Long? = try {
         val t0 = System.currentTimeMillis()
-        http.newCall(Request.Builder().url(PING_URL).build()).execute().use { res ->
+        // Short caps: this blocking call is not cancellable, and with
+        // the legs' 40s call timeout a hung probe held the whole
+        // test (coroutineScope waits for the pinger) long after the
+        // download leg had finished.
+        val pingHttp = http.newBuilder()
+            .connectTimeout(2, TimeUnit.SECONDS)
+            .readTimeout(2, TimeUnit.SECONDS)
+            .callTimeout(3, TimeUnit.SECONDS)
+            .build()
+        pingHttp.newCall(Request.Builder().url(PING_URL).build()).execute().use { res ->
             if (res.code != 204 && !res.isSuccessful) null
             else System.currentTimeMillis() - t0
         }

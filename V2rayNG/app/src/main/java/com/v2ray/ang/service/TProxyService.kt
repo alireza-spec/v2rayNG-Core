@@ -57,10 +57,10 @@ class TProxyService(
     /**
      * Starts the tun2socks process with the appropriate parameters.
      */
-    override fun startTun2Socks() {
+    override fun startTun2Socks(): Boolean {
         if (!isLibraryLoaded) {
             LogUtil.e(AppConfig.TAG, "HevSocks5Tunnel not started: native library missing")
-            return
+            return false
         }
         val configContent = buildConfig()
         val configFile = File(context.filesDir, "hev-socks5-tunnel.yaml").apply {
@@ -69,14 +69,16 @@ class TProxyService(
 //        LogUtil.i(AppConfig.TAG, "Config file created: ${configFile.absolutePath}")
         LogUtil.d(AppConfig.TAG, "HevSocks5Tunnel Config content:\n$configContent")
 
-        try {
+        return try {
             val started = TProxyStartService(configFile.absolutePath, vpnInterface.fd)
             if (!started) {
                 LogUtil.e(AppConfig.TAG, "HevSocks5Tunnel TProxyStartService returned false")
             }
+            started
         } catch (t: Throwable) {
             // UnsatisfiedLinkError / NoClassDefFoundError are Errors, not Exceptions.
             LogUtil.e(AppConfig.TAG, "HevSocks5Tunnel start failed", t)
+            false
         }
     }
 

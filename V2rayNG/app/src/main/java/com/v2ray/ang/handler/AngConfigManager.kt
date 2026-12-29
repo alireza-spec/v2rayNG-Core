@@ -284,8 +284,12 @@ object AngConfigManager {
             // its chain. Every share path (single, list/bulk, QR)
             // routes it through silcong://c/ instead; when the chain
             // cannot be shared the link is empty, never a bare URI.
+            // Explicit Alone (ALONE_MARKER) is not a chain: it
+            // shares as the plain URI below, never via silcong://c/.
             if (!config.chainAfterGuid.isNullOrBlank() ||
-                !config.chainAfterRemarks.isNullOrBlank()
+                (!config.chainAfterRemarks.isNullOrBlank() &&
+                    config.chainAfterRemarks !=
+                    com.v2ray.ang.core.SilcoChain.ALONE_MARKER)
             ) {
                 return shareChainLinkResult(config, guid).link
             }
@@ -422,8 +426,14 @@ object AngConfigManager {
             var current = main
             while (true) {
                 val guidRef = current.chainAfterGuid?.takeIf { it.isNotBlank() }
+                // Explicit Alone ends the walk: the marker is not a
+                // remarks reference (looking it up failed the whole
+                // share whenever a hop was set to Alone).
                 val remarksRef = current.chainAfterRemarks
-                    ?.takeIf { it.isNotBlank() }
+                    ?.takeIf {
+                        it.isNotBlank() &&
+                            it != com.v2ray.ang.core.SilcoChain.ALONE_MARKER
+                    }
                 if (guidRef == null && remarksRef == null) break
                 if (hops.size > com.v2ray.ang.core.SilcoChain.MAX_DEPTH) {
                     return ShareChainResult(error = ShareChainError.UNSUPPORTED)

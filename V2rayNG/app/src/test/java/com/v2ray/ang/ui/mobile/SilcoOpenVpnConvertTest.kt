@@ -69,4 +69,11 @@ class SilcoOpenVpnConvertTest {
             SilcoOpenVpnConvert.validate("remote h 1194\n<ca>\n</ca>\n")
         )
     }
+
+    @Test fun connectionBlockAndBomPass() {
+        val text = "\uFEFFclient\ndev tun\n<connection>\n" +
+            "remote vpn.example.com 1194 udp\n</connection>\n" +
+            "<ca>\ncert\n</ca>\n"
+        assertNull(SilcoOpenVpnConvert.validate(text))
+    }
 }

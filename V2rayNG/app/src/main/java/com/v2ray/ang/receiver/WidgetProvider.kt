@@ -170,10 +170,10 @@ class WidgetProvider : AppWidgetProvider() {
     // re-decoding the sprite each time was both blurry (inSampleSize
     // 4 shrank the 160px cell to 40px, then the launcher upscaled it
     // to 30dp) and heavy (full 2560x2560 decode). Region-decode just
-    // the one cell at full resolution and cache it by code.
-    @Volatile private var cachedFlagCode: String? = null
-    @Volatile private var cachedFlag: Bitmap? = null
-
+    // the one cell at full resolution and cache it by code (the
+    // cache lives in the companion: Android creates a fresh
+    // provider instance per broadcast, so instance fields would
+    // never survive to the next update).
     private fun flagBitmap(context: Context, code: String): Bitmap? {
         val cc = code.lowercase()
         if (cc == cachedFlagCode) return cachedFlag
@@ -208,8 +208,12 @@ class WidgetProvider : AppWidgetProvider() {
                 }
             }
         }.getOrNull()
-        cachedFlagCode = cc
-        cachedFlag = flag
+        // Never cache a failure: a transient decode error used
+        // to blank that country's flag until the code changed.
+        if (flag != null) {
+            cachedFlagCode = cc
+            cachedFlag = flag
+        }
         return flag
     }
 
@@ -231,12 +235,21 @@ class WidgetProvider : AppWidgetProvider() {
         update(context, appWidgetManager, appWidgetId, currentState())
     }
 
-    internal fun currentState(): SilcoWidgetState =
-        SilcoWidgetLogic.state(
-            CoreServiceManager.isRunning(),
+    internal fun currentState(): SilcoWidgetState {
+        // Psiphon proxy mode has no core: the persisted
+        // proof-gated claim is the only ON signal cross-process.
+        val lane = com.v2ray.ang.core.SilcoConnect.persistedLane()
+        val proxyLaneOn = com.v2ray.ang.core.SilcoConnect.isPersistedConnected() &&
+            (lane == com.v2ray.ang.core.SilcoConnect.Lane.PSIPHON ||
+                lane == com.v2ray.ang.core.SilcoConnect.Lane.SMART) &&
+            com.v2ray.ang.core.SilcoLaneSettings.psiMode() ==
+                com.v2ray.ang.core.SilcoLaneSettings.PsiMode.PROXY
+        return SilcoWidgetLogic.state(
+            CoreServiceManager.isRunning() || proxyLaneOn,
             connecting || com.v2ray.ang.core.SilcoConnect.isPersistedConnecting() ||
                 com.v2ray.ang.core.SilcoConnect.status.value.connecting
         )
+    }
 
     private fun refresh(context: Context, state: SilcoWidgetState) {
         val manager = AppWidgetManager.getInstance(context) ?: return
@@ -270,15 +283,30 @@ class WidgetProvider : AppWidgetProvider() {
                 AppConfig.MSG_STATE_NOT_RUNNING, AppConfig.MSG_STATE_START_FAILURE,
                 AppConfig.MSG_STATE_STOP_SUCCESS -> {
                     connecting = false
-                    clearLive()
-                    com.v2ray.ang.core.SilcoConnect.persistDisconnected()
-                    refresh(context, SilcoWidgetState.OFF)
+                    if (com.v2ray.ang.core.SilcoConnect.isPersistedConnecting()) {
+                        // Lane switch / candidate proof: the old
+                        // core stopping is not a disconnect. The
+                        // old code cleared the persisted Connecting
+                        // claim here, so a widget tap mid-attempt
+                        // started a second connect instead of
+                        // cancelling, and the widget flashed OFF.
+                        refresh(context, SilcoWidgetState.CONNECTING)
+                    } else {
+                        clearLive()
+                        com.v2ray.ang.core.SilcoConnect.persistDisconnected()
+                        refresh(context, SilcoWidgetState.OFF)
+                    }
                 }
             }
         }
     }
 
     companion object {
+        // Last decoded flag, shared across provider instances.
+        @Volatile
+        private var cachedFlagCode: String? = null
+        @Volatile
+        private var cachedFlag: Bitmap? = null
         @Volatile
         private var connecting = false
         @Volatile
@@ -392,6 +420,7 @@ class WidgetClickReceiver : android.content.BroadcastReceiver() {
                 val stopping =
                     com.v2ray.ang.core.SilcoConnect.isPersistedConnecting() ||
                         com.v2ray.ang.core.SilcoConnect.status.value.connecting ||
+                        com.v2ray.ang.core.SilcoConnect.isPersistedConnected() ||
                         CoreServiceManager.isRunning()
                 if (stopping) {
                     com.v2ray.ang.core.SilcoConnect.disconnectCurrent(context)

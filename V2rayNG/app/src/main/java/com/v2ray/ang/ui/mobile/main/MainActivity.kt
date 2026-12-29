@@ -196,6 +196,7 @@ open class MainActivity : HelperBaseComponentActivity() {
             MainAction.ConnectPsiphon -> connectPsiphon()
             MainAction.ConnectWarp -> connectWarp()
             MainAction.ConnectSmart -> connectSmart()
+            is MainAction.ChangeConnectionMode -> changeConnectionMode(action.mode)
             MainAction.DisconnectSilco -> handleFabAction()
             MainAction.TestCurrentServer -> handleLayoutTestClick()
             is MainAction.ImportQRcode -> {
@@ -274,6 +275,61 @@ open class MainActivity : HelperBaseComponentActivity() {
             // notification beside the config's own notification.
             SilcoConnect.onNormalConfigConnect(this)
             requestServiceStart()
+        }
+    }
+
+    /**
+     * Modes-dialog Save. Changing the mode while connected or
+     * connecting must not leave the previous tunnel running under
+     * the new label: cancel the attempt and tear the old lane/core
+     * down (notification + widget cleared by disconnectCurrent).
+     * Smart, WARP and Psiphon then start connecting automatically,
+     * even when nothing was up before the change. Default is the
+     * exception: it never auto-connects after a mode change; the
+     * user connects the chosen config manually.
+     */
+    private fun changeConnectionMode(mode: SilcoConnect.Mode) {
+        if (mode == SilcoConnect.mode.value) return
+        val silco = SilcoConnect.status.value
+        // An in-flight connect job counts as active even in the
+        // window where its claim already cleared (failure cleanup):
+        // without this the fresh lane hit the duplicate guard,
+        // returned silently, and the new mode never started.
+        val wasActive = silco.connected || silco.connecting ||
+            silcoConnectJob?.isActive == true ||
+            mainViewModel.uiState.value.isRunning
+        SilcoConnect.setMode(mode)
+        if (!wasActive) {
+            when (mode) {
+                SilcoConnect.Mode.PSIPHON -> connectPsiphon()
+                SilcoConnect.Mode.WARP -> connectWarp()
+                SilcoConnect.Mode.SMART -> connectSmart()
+                SilcoConnect.Mode.DEFAULT -> Unit
+            }
+            return
+        }
+        val previousJob = silcoConnectJob
+        silcoConnectJob = null
+        previousJob?.cancel()
+        // Internal (not manual) core stop: the stop-success
+        // broadcast must not cancel the fresh attempt below, and
+        // an enabled kill switch keeps blocking until it is up.
+        SilcoConnect.disconnectCurrent(this, sendStop = false)
+        LauncherManager.stopService(this)
+        if (mode == SilcoConnect.Mode.DEFAULT) {
+            // Manual connect only: clear any stale lane claim so
+            // the user's own connect starts from a clean state.
+            SilcoConnect.onNormalConfigConnect(this)
+            return
+        }
+        lifecycleScope.launch {
+            previousJob?.join()
+            when (mode) {
+                SilcoConnect.Mode.PSIPHON -> connectPsiphon()
+                SilcoConnect.Mode.WARP -> connectWarp()
+                SilcoConnect.Mode.SMART -> connectSmart()
+                SilcoConnect.Mode.DEFAULT -> Unit
+            }
         }
     }
 

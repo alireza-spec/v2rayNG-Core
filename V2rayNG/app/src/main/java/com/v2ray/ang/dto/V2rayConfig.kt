@@ -459,7 +459,7 @@ data class V2rayConfig(
         data class BalancerBean(
             val tag: String,
             val selector: List<String>,
-            val fallbackTag: String? = null,
+            var fallbackTag: String? = null,
             val strategy: StrategyObject? = null
         )
 

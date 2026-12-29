@@ -69,8 +69,12 @@ class SubEditViewModel(application: Application) : BaseViewModel(application) {
         val subItem = rawItem.copy(url = Utils.cleanSubscriptionUrl(rawItem.url))
         if (TextUtils.isEmpty(subItem.remarks) || subItem.invalidSettings() != null) return
 
-        MmkvManager.encodeSubscription(editSubId, subItem)
-        SubscriptionUpdater.syncOne(subId = editSubId)
+        // A new sub needs its real GUID before encoding/scheduling:
+        // syncOne("") found no record and cancelled, so a new
+        // auto-update sub was never scheduled until the next sync.
+        val subId = editSubId.ifBlank { Utils.getUuid() }
+        MmkvManager.encodeSubscription(subId, subItem)
+        SubscriptionUpdater.syncOne(subId = subId)
         SettingsChangeManager.makeSetupGroupTab()
         toastSuccess(R.string.toast_success)
         viewModelScope.launch {
@@ -79,6 +83,13 @@ class SubEditViewModel(application: Application) : BaseViewModel(application) {
     }
 
     fun deleteSubscription(editSubId: String) {
+        // Default and Emergency are never deleted from the editor
+        // (bulk delete already protects both).
+        if (editSubId == AppConfig.DEFAULT_SUBSCRIPTION_ID ||
+            MmkvManager.isEmergencySubscription(
+                MmkvManager.decodeSubscription(editSubId)
+            )
+        ) return
         if (editSubId.isNotEmpty()) {
             viewModelScope.launch(Dispatchers.IO) {
                 SettingsManager.removeSubscriptionWithDefault(editSubId)

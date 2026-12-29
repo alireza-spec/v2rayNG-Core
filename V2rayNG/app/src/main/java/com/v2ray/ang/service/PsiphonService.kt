@@ -105,8 +105,12 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
                 startTunnel()
             }
             MSG_STOP -> {
-                generation = msg.data.getInt(KEY_GENERATION, generation)
-                stopTunnel(killAfter = true)
+                val gen = msg.data.getInt(KEY_GENERATION, generation)
+                // A stop older than the current start is stale.
+                if (gen >= generation) {
+                    generation = gen
+                    stopTunnel(killAfter = true)
+                }
             }
         }
         true
@@ -195,6 +199,12 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
     }
 
     override fun onDestroy() {
+        // Service destroyed without MSG_STOP (system / stopService
+        // race): the tunnel must not keep running invisibly in a
+        // cached process with no notification and no owner.
+        val dying = tunnel
+        tunnel = null
+        if (dying != null) executor.execute { runCatching { dying.stop() } }
         // Never leave the Psiphon foreground notification behind for
         // another lane (WARP/Smart/config) to be mislabelled by.
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
@@ -300,7 +310,10 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
     }
 
     private fun startTunnel() {
+        val gen = generation
         executor.execute {
+            // Superseded by a newer start/stop while queued.
+            if (gen != generation) return@execute
             try {
                 tunnel?.let { expectedExits++; runCatching { it.stop() } }
                 tunnel = null
@@ -312,6 +325,7 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
                 }
                 LogUtil.i(AppConfig.TAG, "PsiphonService: tunnel starting gen=$generation")
                 send(MSG_CONNECTING)
+                if (gen != generation) return@execute
                 System.loadLibrary("psiphon")
                 val t = PsiphonTunnel.newPsiphonTunnel(this)
                 tunnel = t
@@ -324,7 +338,11 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
     }
 
     private fun stopTunnel(killAfter: Boolean) {
+        val gen = generation
         executor.execute {
+            // A newer start queued behind this stop owns the
+            // tunnel now; killing the process here would kill it.
+            if (gen != generation) return@execute
             if (tunnel != null) expectedExits++
             runCatching { tunnel?.stop() }
             tunnel = null
@@ -370,5 +388,14 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
         if (expectedExits > 0) { expectedExits--; return }
         tunnel = null
         send(MSG_EXITING)
+        // Unexpected engine exit: drop the foreground claim too,
+        // or a stale "SilcoNG Psiphon" notification outlives the
+        // tunnel and mislabels whatever lane runs next.
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        runCatching {
+            getSystemService(NotificationManager::class.java)
+                ?.cancel(AppConfig.PSIPHON_NOTIFICATION_ID)
+        }
+        stopSelf()
     }
 }

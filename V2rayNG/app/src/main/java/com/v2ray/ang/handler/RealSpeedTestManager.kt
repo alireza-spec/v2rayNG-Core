@@ -116,7 +116,7 @@ object RealSpeedTestManager {
             "RealSpeedTest: down=${"%.1f".format(downloadMbps)}Mbps " +
                 "up=${"%.1f".format(uploadMbps)}Mbps loadedPing=${loadedPing}ms"
         )
-        Result(downloadMbps, uploadMbps, loadedPing, downBytes, upBytes)
+        return Result(downloadMbps, uploadMbps, loadedPing, downBytes, upBytes)
     }
 
     private suspend fun downloadLeg(http: OkHttpClient, onMbps: (Double) -> Unit = {}): Pair<Long, Double> {

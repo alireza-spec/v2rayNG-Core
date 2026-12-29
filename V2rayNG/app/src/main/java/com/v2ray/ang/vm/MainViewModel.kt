@@ -924,6 +924,7 @@ class MainViewModel(
             is MainAction.ImportManually,
             MainAction.RestartService,
             MainAction.LocateSelectedServer,
+            is MainAction.ChangeConnectionMode,
             is MainAction.EditServer -> {
                 // Handled by Activity via its onAction lambda
             }

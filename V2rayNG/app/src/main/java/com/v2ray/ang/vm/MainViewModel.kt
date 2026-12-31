@@ -673,9 +673,13 @@ class MainViewModel(
         // service stores the delay with recordHealth=false, so a
         // manual result is not double-counted (auto results are
         // recorded by AutoRealDelay instead).
-        withContext(ioDispatcher) {
-            updates.forEach { (guid, delayMs) ->
-                MmkvManager.encodeServerTestDelayMillis(guid, delayMs)
+        // TCP-only batch: rows show it transiently under its own
+        // label, but it is never persisted as real-delay ping/health.
+        if (!request.onlyTcp) {
+            withContext(ioDispatcher) {
+                updates.forEach { (guid, delayMs) ->
+                    MmkvManager.encodeServerTestDelayMillis(guid, delayMs)
+                }
             }
         }
         if (testRequests.bulk?.id != request.id) return
@@ -2212,7 +2216,7 @@ class MainViewModel(
                 }
             )
         }
-        val request = testRequests.beginBulk(groupId)
+        val request = testRequests.beginBulk(groupId, onlyTcp)
         val message = TestServiceMessage(
             key = AppConfig.MSG_MEASURE_CONFIG_START,
             subscriptionId = groupId,

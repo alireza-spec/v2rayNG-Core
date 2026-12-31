@@ -2073,7 +2073,7 @@ class SilcoExtrasActivity : BaseComponentActivity() {
             .filter { it > 0 }.sorted()
         if (vals.isEmpty()) return getString(R.string.silco_ping_no_answer, p.remarks)
         val median = vals[vals.size / 2]
-        MmkvManager.encodeServerTestDelayMillis(guid, median)
+        // TCP tool result only; stored row ping is real-delay only.
         MmkvManager.encodeSettings(KEY_LAST_PING, median)
         return getString(R.string.silco_ping_result, p.remarks, median)
     }

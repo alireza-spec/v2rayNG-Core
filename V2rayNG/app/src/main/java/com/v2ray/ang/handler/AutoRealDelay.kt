@@ -498,6 +498,9 @@ object AutoRealDelay {
                     key = AppConfig.MSG_MEASURE_CONFIG_START,
                     subscriptionId = next.groupId,
                     serverGuids = next.guids,
+                    // After-add test is ALWAYS real delay (core
+                    // traffic), never TCPing.
+                    onlyTcp = false,
                     autoTest = true
                 ),
                 requestId

@@ -2463,9 +2463,8 @@ object SilcoConnect {
                             val port = p.serverPort?.toIntOrNull()
                             val v = if (host.isEmpty() || port == null) -1L
                                 else SpeedtestManager.socketConnectTime(host, port, 2_500)
-                            if (v > 0) {
-                                MmkvManager.encodeServerTestDelayMillis(guid, v)
-                            }
+                            // TCP pre-connect ranking only: never store
+                            // as test delay (green = real traffic only).
                             guid to v
                         }
                     }
@@ -3222,11 +3221,7 @@ object SilcoConnect {
                         }
                         vals.sort()
                         val delayMs = if (vals.isEmpty()) -1L else vals[vals.size / 2]
-                        if (delayMs > 0 && isActive) {
-                            endpointGuids.forEach {
-                                if (isActive) MmkvManager.encodeServerTestDelayMillis(it, delayMs)
-                            }
-                        }
+                        // TCP ranking only; stored ping stays real-delay.
                         endpointGuids.first() to delayMs
                     }
                 }
@@ -3587,7 +3582,8 @@ object SilcoConnect {
                     val v = if (host.isEmpty() || port == null || port !in 1..65535) -1L
                         else SpeedtestManager.socketConnectTime(host, port, timeout)
                             .let { if (it == 0L) 1L else it }
-                    if (v > 0) MmkvManager.encodeServerTestDelayMillis(guid, v)
+                    // TCP sweep ranks candidates; green ping is
+                    // stored only from the real core proof.
                     guid to v
                 }
             }

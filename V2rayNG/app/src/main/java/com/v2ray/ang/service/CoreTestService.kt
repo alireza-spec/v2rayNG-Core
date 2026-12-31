@@ -185,9 +185,13 @@ class CoreTestService : Service() {
                 // result consumer (AutoRealDelay / MainViewModel);
                 // recording here too double-counted every auto result
                 // and raced the main process's health cache.
-                MmkvManager.encodeServerTestDelayMillis(
-                    event.guid, event.delayMillis, recordHealth = false
-                )
+                // TCP-only results are transient ranking, never
+                // persisted as the row's (real-delay) ping.
+                if (!message.onlyTcp) {
+                    MmkvManager.encodeServerTestDelayMillis(
+                        event.guid, event.delayMillis, recordHealth = false
+                    )
+                }
                 MessageHelper.sendMsg2UI(
                     this,
                     AppConfig.MSG_MEASURE_CONFIG_SUCCESS,

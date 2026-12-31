@@ -4388,6 +4388,12 @@ object SilcoConnect {
                 serverGuid != selected -> dupes += serverGuid
             }
         }
+        // Safety net: cleanup must never empty the group. If a
+        // future identity bug marks every row a duplicate, keep
+        // the first row instead of wiping Emergency whole.
+        if (dupes.size >= rows.size && rows.isNotEmpty()) {
+            dupes.remove(rows.first().first)
+        }
         if (dupes.isNotEmpty()) {
             MmkvManager.removeServers(dupes, guid)
             LogUtil.i(AppConfig.TAG,
@@ -4396,46 +4402,49 @@ object SilcoConnect {
         return dupes.size
     }
 
-    /** Every Emergency row carries its sub suffix. Unbracketed
-     *  mother copies that survived dedupe are the absent sub's
-     *  configs (single absent: bracket with its number); when
-     *  every sub fetched cleanly, an unbracketed unique row
-     *  belongs to no current sub and is removed (selected row
-     *  is renamed instead of deleted under the running core). */
+    /** Suffix number for an unbracketed Emergency row, or null
+     *  to keep it unbracketed. Only a single absent sub can be
+     *  assigned honestly; guessing among several absent subs
+     *  stamps the wrong suffix and blocks that sub's re-import. */
+    internal fun emergencySuffixNumber(absent: Set<Int>): Int? =
+        absent.singleOrNull()
+
+    /** Every Emergency row should carry its sub suffix, but a
+     *  missing suffix is NEVER a reason to delete a config.
+     *  Mother-file imports land unbracketed whenever several
+     *  subs are absent, and the old cleanup then removed every
+     *  one of them in the same sync (133 rows 2026-12-29 22:19,
+     *  then 119 rows leaving 0 total 2026-12-31 12:13).
+     *  Standing rule: an empty/failed/partial sync never deletes
+     *  existing Emergency configs. Unbracketed rows are kept;
+     *  when their sub later fetches cleanly, the bracketed
+     *  import lands and dedupe removes the unbracketed twin
+     *  (proven duplicate, bracketed quota kept). */
     private fun enforceEmergencySuffix(
         guid: String, absent: Set<Int>, complete: Boolean
     ) {
-        val selected = MmkvManager.getSelectServer()
         val rows = MmkvManager.decodeServerList(guid).mapNotNull { g ->
             MmkvManager.decodeServerConfig(g)?.let { g to it }
         }
-        val present = rows.mapNotNull {
-            emergencyBracketNumber(it.second.remarks)
-        }.toSet()
-        val remove = mutableListOf<String>()
+        val number = emergencySuffixNumber(absent)
+        var kept = 0
         rows.forEach { (g, profile) ->
             if (emergencyBracketNumber(profile.remarks) != null) {
                 return@forEach
             }
-            // Multiple absent subs: guessing min stamped the
-            // wrong suffix. Remove unbracketed rows instead;
-            // missing subs re-import with their correct suffix.
-            val number = absent.singleOrNull()
-                ?: if (absent.isEmpty() && g == selected) present.minOrNull() else null
-            when {
-                number != null -> {
-                    profile.remarks =
-                        emergencyRemarks(profile.remarks, number)
-                    MmkvManager.encodeServerConfig(g, profile)
-                }
-                g != selected -> remove += g
+            if (number != null) {
+                profile.remarks =
+                    emergencyRemarks(profile.remarks, number)
+                MmkvManager.encodeServerConfig(g, profile)
+            } else {
+                kept++
             }
         }
-        if (remove.isNotEmpty()) {
-            MmkvManager.removeServers(remove, guid)
+        if (kept > 0) {
             LogUtil.i(AppConfig.TAG,
-                "SilcoConnect: Emergency removed ${remove.size} " +
-                    "suffix-less rows of no current sub")
+                "SilcoConnect: Emergency kept $kept suffix-less rows " +
+                    "(absent $absent, complete=$complete); " +
+                    "never deleted by cleanup")
         }
     }
 

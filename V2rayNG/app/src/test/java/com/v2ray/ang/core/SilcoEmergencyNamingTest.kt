@@ -196,4 +196,26 @@ class SilcoEmergencyNamingTest {
         assertEquals(mapOf(links[0] to 7, links[1] to 9), migrated)
         org.junit.jupiter.api.Assertions.assertFalse(migratedOut.contains("http"))
     }
+
+    @Test
+    fun suffixCleanupNeverGuessesOrDeletes() {
+        // Regression 2026-12-31: mother import landed 119
+        // suffix-less rows with subs 23-42 absent and cleanup
+        // deleted every one, leaving Emergency at 0. Several
+        // absent subs -> no honest suffix -> keep rows as-is.
+        org.junit.jupiter.api.Assertions.assertNull(
+            SilcoConnect.emergencySuffixNumber((23..42).toSet()))
+        org.junit.jupiter.api.Assertions.assertNull(
+            SilcoConnect.emergencySuffixNumber(emptySet()))
+        // Exactly one absent sub: its rows take that suffix.
+        assertEquals(29, SilcoConnect.emergencySuffixNumber(setOf(29)))
+        // Suffix-less rows do not fake presence for any sub, so
+        // a later clean fetch still imports bracketed configs
+        // and dedupe then removes the unbracketed twins.
+        assertEquals(emptySet<Int>(),
+            SilcoConnect.emergencyPresentNumbers(
+                listOf("Tunnel ⚡", "Tun PRO 🇩🇪")))
+        assertEquals(listOf(23, 24),
+            SilcoConnect.emergencyMissingNumbers(emptySet(), listOf(23, 24)))
+    }
 }

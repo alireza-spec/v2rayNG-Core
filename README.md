@@ -22,6 +22,10 @@
 
 SilcoNG is a Persian-first Android VPN client based on v2rayNG, with its own dedicated sections. Light, fast and smooth, even on weak phones.
 
+## What's new in v1.1.7
+
+Emergency wipe fixed for real: a sync can never delete the Emergency configs it just imported. Suffix-less configs are kept, never removed; the suffix is attached only when exactly one subscription is missing, never guessed; duplicate cleanup can never empty the group. Emergency updates and adds cleanly, every config with its own (SilcoNG Emergency N) suffix. Light and smooth as before.
+
 ## What's new in v1.1.6
 
 Emergency cleaned for real: duplicates and suffix-less copies removed, every Emergency config carries its own (SilcoNG Emergency N) suffix, missing subs come only from the mother file. Plain VLESS on ws/domain connects. Manual connect proof is parallel and fails fast. Kill Switch really blocks traffic on any drop while on (off by default). Main button respects the selected mode. Test start auto-scrolls to the top of the subscription (Emergency and Chain too) and stays there until the test ends, unless you scroll yourself. Widget, notifications, themes, TV settings, share/import (VMess/Shadowsocks/Hysteria2/Clash), backup validation and many audit fixes. Light and smooth as before.
@@ -100,6 +104,10 @@ SilcoNG is based on v2rayNG by 2dust and is released under GPL-3.0. The WARP eng
 
 # SilcoNG (فارسی)
 SilcoNG کلاینت VPN اندروید فارسی‌محور است؛ بر پایه v2rayNG ساخته شده و بخش‌های اختصاصی خودش را دارد. سبک، سریع و روان، حتی روی گوشی‌های ضعیف.
+
+## تازه‌های نسخه 1.1.7
+
+پاک‌شدن Emergency واقعاً درست شد: سینک دیگه کانفیگایی که خودش آورده رو پاک نمی‌کنه. بی‌پسوند نگه داشته می‌شه، حذف نمی‌شه؛ پسوند فقط وقتی دقیقاً یه ساب گمشده باشه می‌خوره، حدس نمی‌زنه؛ پاک‌سازی تکراری هیچ‌وقت گروه رو خالی نمی‌کنه. Emergency تمیز آپدیت و اضافه می‌شه، همه با پسوند خودشون. سبک و روان مثل قبل.
 
 ## تازه‌های نسخه 1.1.6
 

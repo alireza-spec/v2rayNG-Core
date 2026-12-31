@@ -1505,7 +1505,13 @@ object CoreConfigManager {
             val address = outbound.settings?.address?.toString()
                 ?.trim()?.trim('[', ']') ?: return@forEach
             val port = outbound.settings?.port ?: return@forEach
-            if (!isIpLiteral(address)) return@forEach
+            // Domains too: connect config carries dns.hosts +
+            // sockopt UseIP, so the core resolves the domain to a
+            // public IP and then refuses plain VLESS at load
+            // (CloudFlare ws, phone 2026-12-31 14:36), while the
+            // speedtest config strips dns and pinged green. The
+            // freedom redirect dials the original domain:port, so
+            // wire bytes and WS Host stay identical.
             val redirectTag = "plain-redirect-${outbound.tag}"
             if (v2rayConfig.outbounds.any { it.tag == redirectTag } ||
                 additions.any { it.tag == redirectTag }
@@ -1536,14 +1542,12 @@ object CoreConfigManager {
     }
 
     /**
-     * Every IP literal gets the loopback transform, private ones
-     * included: which ranges the core counts as "private" (CGNAT,
-     * link-local, benchmarking, ...) is the core's own definition,
-     * and guessing it here left plain VLESS to those addresses
-     * refused at config load. The redirect dials the exact same
-     * address:port either way, so transforming a private address
-     * changes nothing on the wire. Domains need no transform: the
-     * core already allows plain VLESS to a domain.
+     * Every plain VLESS gets the loopback transform, IP literal
+     * or domain, private included: which ranges the core counts
+     * as "private" is its own definition, and a domain is
+     * resolved to a public IP by dns.hosts/UseIP before the
+     * core's plain-VLESS check. The redirect dials the exact
+     * same address:port either way.
      */
     internal fun isIpLiteral(host: String): Boolean {
         val parts = host.split(".")

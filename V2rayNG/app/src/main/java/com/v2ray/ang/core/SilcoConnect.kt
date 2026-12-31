@@ -4028,12 +4028,15 @@ object SilcoConnect {
 
     /** Mother subscription in Alireza's sub repo; the app reads it live. */
     const val EMERGENCY_NAME = "Silco Emergency"
+
+    /** First registry number of the encrypted era (43+). */
+    const val EMERGENCY_FIRST_FRESH_NUMBER = 43
     const val EMERGENCY_URL =
-        "https://cdn.jsdelivr.net/gh/alireza-spec/V2rayAGsub@main/sub.txt"
+        "https://cdn.jsdelivr.net/gh/alireza-spec/V2rayAGsub@main/sub.enc"
     const val EMERGENCY_SOURCES_URL =
-        "https://cdn.jsdelivr.net/gh/alireza-spec/V2rayAGsub@main/sources.txt"
+        "https://cdn.jsdelivr.net/gh/alireza-spec/V2rayAGsub@main/sources.enc"
     const val EMERGENCY_REGISTRY_URL =
-        "https://cdn.jsdelivr.net/gh/alireza-spec/V2rayAGsub@main/emergency-registry.txt"
+        "https://cdn.jsdelivr.net/gh/alireza-spec/V2rayAGsub@main/emergency-registry.enc"
     // Raw GitHub is primary: jsDelivr caches @main for hours, so a
     // renewed mother (old subs removed, new numbers added) kept
     // serving the dead old links and the new subs never arrived
@@ -4115,7 +4118,8 @@ object SilcoConnect {
     ): Set<Int> = present - currentNumbers.toSet()
 
     /**
-     * Permanent sub numbers live in emergency-registry.txt in the sub repo
+     * Permanent sub numbers live in emergency-registry.enc (ciphertext)
+     * in the sub repo; decrypted in memory only
      * ("<number>\t<url>" per line). A link keeps its number forever; new
      * subs continue after the highest number, never restart at 1. Links
      * missing from the registry continue after the highest known number
@@ -4191,11 +4195,18 @@ object SilcoConnect {
             local[if (key.startsWith("http")) emergencyLinkKey(key) else key] =
                 number
         }
-        var next = (registered.values + local.values).maxOrNull()?.plus(1) ?: 1
+        // Fresh subs start at 43: numbers 1..42 belonged to the
+        // leaked plaintext era and are never reused, even if a
+        // stale registry/local entry still carries one.
+        var next = maxOf(
+            EMERGENCY_FIRST_FRESH_NUMBER,
+            ((registered.values + local.values).maxOrNull() ?: 0) + 1
+        )
         val claimed = mutableSetOf<Int>()
         val result = linkedMapOf<String, Int>()
         for (link in links) {
-            val candidate = local[emergencyLinkKey(link)] ?: registered[link]
+            val candidate = (local[emergencyLinkKey(link)] ?: registered[link])
+                ?.takeIf { it >= EMERGENCY_FIRST_FRESH_NUMBER }
             val number = if (candidate != null && candidate !in claimed) {
                 candidate
             } else {
@@ -4260,6 +4271,54 @@ object SilcoConnect {
                     MmkvManager.encodeServerConfig(serverGuid, profile)
                 }
             }
+    }
+
+
+    /**
+     * Mother-file suffix assignment: configs of one sub share one
+     * credential and land contiguously in mother order. When the
+     * credential-group count exactly equals the absent-sub count,
+     * groups zip to absent numbers in link order and every row
+     * takes its bracket (119 suffix-less rows, phone 2026-12-31
+     * 14:36). Any mismatch assigns nothing: a guessed suffix
+     * blocks that sub's honest re-import.
+     */
+    internal fun emergencyMotherSuffixes(
+        credentialsInOrder: List<String>, absentInLinkOrder: List<Int>
+    ): Map<String, Int> {
+        val groups = credentialsInOrder.filter { it.isNotBlank() }
+            .distinct()
+        if (groups.isEmpty() || groups.size != absentInLinkOrder.size) {
+            return emptyMap()
+        }
+        return groups.zip(absentInLinkOrder).toMap()
+    }
+
+    private fun assignMotherSuffixes(
+        guid: String, beforeRemarks: Map<String, String>,
+        absentInLinkOrder: List<Int>
+    ): Boolean {
+        val rows = MmkvManager.decodeServerList(guid).mapNotNull { g ->
+            MmkvManager.decodeServerConfig(g)?.let { g to it }
+        }.filter { (g, profile) ->
+            beforeRemarks[g] != profile.remarks &&
+                emergencyBracketNumber(profile.remarks) == null
+        }
+        val byCredential = emergencyMotherSuffixes(
+            rows.map { it.second.password.orEmpty() },
+            absentInLinkOrder
+        )
+        if (byCredential.isEmpty()) return false
+        rows.forEach { (g, profile) ->
+            val number = byCredential[profile.password.orEmpty()]
+                ?: return@forEach
+            profile.remarks = emergencyRemarks(profile.remarks, number)
+            MmkvManager.encodeServerConfig(g, profile)
+        }
+        LogUtil.i(AppConfig.TAG,
+            "SilcoConnect: Emergency mother suffixes assigned " +
+                "for subs $absentInLinkOrder")
+        return true
     }
 
     // Serializes Emergency sync/ensure: Smart + one-tap + manual +
@@ -4486,10 +4545,10 @@ object SilcoConnect {
         // identity now matches unbracketed copies to bracketed
         // twins, so this actually reduces the group.
         dedupeEmergencyExact(guid)
-        // Mother file lists the subscription links; sub.txt is the merged
+        // Mother file lists the subscription links; sub.enc is the merged
         // fallback the repo workflow rebuilds every 6 hours.
-        val mother = fetchMotherText("sources.txt", EMERGENCY_SOURCES_URL)
-            ?: fetchText(EMERGENCY_URL)
+        val mother = fetchMotherText("sources.enc", EMERGENCY_SOURCES_URL)
+            ?: fetchMotherText("sub.enc", EMERGENCY_URL)
             ?: run {
                 LogUtil.w(AppConfig.TAG, "SilcoConnect: Emergency mother subscription fetch failed")
                 DataChangeBus.notify(DataChangeBus.Reason.SUBSCRIPTIONS)
@@ -4499,7 +4558,7 @@ object SilcoConnect {
         // into thousands of fetches held in memory (real count: 10).
         val links = urlRegex.findAll(mother).map { it.value.trimEnd('.', ',', ')') }
             .filter { it != EMERGENCY_URL }.distinct().take(100).toList()
-        val registryText = fetchMotherText("emergency-registry.txt", EMERGENCY_REGISTRY_URL)
+        val registryText = fetchMotherText("emergency-registry.enc", EMERGENCY_REGISTRY_URL)
         // Registry fetch FAILED (null/blank): numbers cannot be
         // trusted, abort whole and keep existing configs untouched.
         // Registry fetched but not covering every link (e.g. the 20
@@ -4719,9 +4778,9 @@ object SilcoConnect {
         }
         if (first) {
             // Every individual sub link failed (host down), but the
-            // mother merged file (sub.txt) still carries the configs:
+            // mother merged file (sub.enc) still carries the configs:
             // import from it instead of leaving Emergency empty.
-            val merged = fetchText(EMERGENCY_URL)
+            val merged = fetchMotherText("sub.enc", EMERGENCY_URL)
             val mergedConfigs = merged?.lines()?.filter { line ->
                 listOf("vless://", "vmess://", "ss://", "trojan://", "hysteria2://", "hy2://")
                     .any { line.trim().startsWith(it) }
@@ -4747,9 +4806,13 @@ object SilcoConnect {
                 // its number so it counts present next sync
                 // instead of re-importing the mother file forever.
                 val absent = numbers.values.toSet() - presentNumbers
-                renameEmergencyConfigs(
-                    guid, before, absent.singleOrNull()
-                )
+                val absentInLinkOrder = links.mapNotNull { numbers[it] }
+                    .filter { it in absent }
+                if (!assignMotherSuffixes(guid, before, absentInLinkOrder)) {
+                    renameEmergencyConfigs(
+                        guid, before, absent.singleOrNull()
+                    )
+                }
                 dedupeEmergencyExact(guid)
                 enforceEmergencySuffix(guid, absent, false)
                 val count = MmkvManager.decodeServerList(guid).size
@@ -4833,11 +4896,25 @@ object SilcoConnect {
     }
 
     /** Mother/registry fetch: raw GitHub first (no CDN cache),
-     *  jsDelivr cache-busted as fallback. */
+     *  jsDelivr cache-busted as fallback. The repo carries only
+     *  AES-GCM ciphertext (.enc); each mirror's body is decrypted
+     *  in memory and a plaintext/legacy or tampered body is
+     *  rejected, then the next mirror is tried. There is NO
+     *  plaintext fallback: both mirrors failing keeps the
+     *  existing Emergency configs untouched. */
     private fun fetchMotherText(file: String, cdnUrl: String): String? {
+        val logical = when (file) {
+            "sources.enc" -> "sources"
+            "sub.enc" -> "sub"
+            "emergency-registry.enc" -> "registry"
+            else -> return null
+        }
         val bust = System.currentTimeMillis()
-        return fetchText("$EMERGENCY_RAW_BASE$file?t=$bust")
-            ?: fetchText("$cdnUrl?t=$bust")
+        return EmergencyCrypto.decrypt(
+            logical, fetchText("$EMERGENCY_RAW_BASE$file?t=$bust")
+        ) ?: EmergencyCrypto.decrypt(
+            logical, fetchText("$cdnUrl?t=$bust")
+        )
     }
 
     /** Removes the retired SilcoNG ready subscriptions; Emergency replaces them. */

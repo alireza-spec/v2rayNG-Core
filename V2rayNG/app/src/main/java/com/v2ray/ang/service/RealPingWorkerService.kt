@@ -343,7 +343,16 @@ class RealPingWorkerService(
                 attempts()
             }
         } else {
-            measure()
+            // Fast failure (EOF/reset in <4s, TCP pre-check already
+            // passed) is often transient on filtered links: one
+            // retry, so a healthy config does not flip green->-1
+            // (Germany TLS EOF, phone 2026-12-31 14:37). Slow
+            // timeouts are not retried, keeping the batch light.
+            val startedAt = System.currentTimeMillis()
+            val first = measure()
+            if (first <= 0 &&
+                System.currentTimeMillis() - startedAt < 4_000L
+            ) measure() else first
         }
     }
 

@@ -76,13 +76,30 @@ class SilcoEmergencyNamingTest {
 
     @Test
     fun numbersNeverRestart() {
-        val registry = "1\thttps://a.example/sub\n2\thttps://b.example/sub\n"
+        // Encrypted era: fresh numbers start at 43, never reuse
+        // the leaked plaintext-era 1..42.
+        val registry = "43\thttps://a.example/sub\n44\thttps://b.example/sub\n"
         val numbers = SilcoConnect.emergencyNumbers(
             listOf("https://c.example/sub", "https://a.example/sub"),
             registry
         )
-        assertEquals(3, numbers["https://c.example/sub"])
-        assertEquals(1, numbers["https://a.example/sub"])
+        assertEquals(45, numbers["https://c.example/sub"])
+        assertEquals(43, numbers["https://a.example/sub"])
+        // No registry at all: first fresh sub is 43, not 1.
+        assertEquals(
+            43,
+            SilcoConnect.emergencyNumbers(
+                listOf("https://c.example/sub"), null
+            )["https://c.example/sub"]
+        )
+        // A stale leaked-era registry number is not reused.
+        assertEquals(
+            43,
+            SilcoConnect.emergencyNumbers(
+                listOf("https://a.example/sub"),
+                "12\thttps://a.example/sub\n"
+            )["https://a.example/sub"]
+        )
     }
 
     @Test
@@ -182,7 +199,7 @@ class SilcoEmergencyNamingTest {
         val links = listOf("https://a.example/sub", "https://b.example/sub")
         val (numbers, localOut) =
             SilcoConnect.emergencyNumbersWithLocal(links, null, null)
-        assertEquals(mapOf(links[0] to 1, links[1] to 2), numbers)
+        assertEquals(mapOf(links[0] to 43, links[1] to 44), numbers)
         // Persisted local registry must never carry the sub links.
         org.junit.jupiter.api.Assertions.assertFalse(localOut.contains("http"))
         // Round-trip keeps the same permanent numbers.
@@ -190,10 +207,12 @@ class SilcoEmergencyNamingTest {
             SilcoConnect.emergencyNumbersWithLocal(links, null, localOut)
         assertEquals(numbers, again)
         // Legacy raw-link entries migrate to hashes, same numbers.
-        val legacy = "7\thttps://a.example/sub\n9\thttps://b.example/sub"
+        // Legacy raw-link entries migrate to hashes; leaked-era
+        // numbers (< 43) are burned and reassigned fresh.
+        val legacy = "7\thttps://a.example/sub\n49\thttps://b.example/sub"
         val (migrated, migratedOut) =
             SilcoConnect.emergencyNumbersWithLocal(links, null, legacy)
-        assertEquals(mapOf(links[0] to 7, links[1] to 9), migrated)
+        assertEquals(mapOf(links[0] to 50, links[1] to 49), migrated)
         org.junit.jupiter.api.Assertions.assertFalse(migratedOut.contains("http"))
     }
 
@@ -217,5 +236,20 @@ class SilcoEmergencyNamingTest {
                 listOf("Tunnel ⚡", "Tun PRO 🇩🇪")))
         assertEquals(listOf(23, 24),
             SilcoConnect.emergencyMissingNumbers(emptySet(), listOf(23, 24)))
+    }
+
+    @Test
+    fun motherSuffixesZipCredentialGroupsToAbsentSubs() {
+        // 119 mother rows, 17 subs x 7 configs sharing one
+        // credential each: exact group/absent match assigns.
+        val credentials = (1..17).flatMap { n -> List(7) { "cred$n" } }
+        val assigned = SilcoConnect.emergencyMotherSuffixes(
+            credentials, (23..39).toList())
+        assertEquals(23, assigned["cred1"])
+        assertEquals(39, assigned["cred17"])
+        // Mismatch assigns nothing rather than guessing.
+        assertEquals(emptyMap<String, Int>(),
+            SilcoConnect.emergencyMotherSuffixes(
+                credentials, (23..42).toList()))
     }
 }

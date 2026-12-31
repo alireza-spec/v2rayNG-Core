@@ -969,7 +969,7 @@ object AngConfigManager {
         try {
             // Emergency is updated only by SilcoConnect.syncEmergency
             // (mother links, permanent numbers, whole-sub rule); the
-            // generic path would fetch the merged sub.txt and replace
+            // generic path would fetch the merged sub.enc and replace
             // the renamed configs with raw names / stale CDN content.
             if (it.subscription.remarks == "Silco Emergency") {
                 return SubscriptionUpdateResult(skipCount = 1)

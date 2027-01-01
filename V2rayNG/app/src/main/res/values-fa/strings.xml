@@ -73,7 +73,7 @@
     <string name="server_lab_request_host_xhttp">هاست XHTTP</string>
     <string name="server_lab_request_host_h2">هاست H2</string>
     <string name="server_lab_request_host_quic">QUIC امنیت</string>
-    <string name="server_lab_request_host_grpc">gRPC Authority</string>
+    <string name="server_lab_request_host_grpc">هاست gRPC (Authority)</string>
     <string name="server_lab_request_host_masque">هاست MASQUE</string>
     <string name="server_lab_path">مسیر</string>
     <string name="server_lab_path_ws">مسیر WS</string>
@@ -277,6 +277,8 @@
     <string name="title_pref_delay_test_url">URL آزمایش تأخیر واقعی</string>
     <string name="summary_pref_delay_test_url" translatable="false">URL</string>
     <string name="title_pref_real_ping_concurrency">آزمایش‌های هم‌زمان تأخیر واقعی</string>
+    <string name="title_pref_real_delay_test_timeout">مهلت تست تأخیر واقعی</string>
+    <string name="summary_pref_real_delay_test_timeout">%1$s ثانیه</string>
 
     <string name="title_pref_ip_api_url">URL آزمایش اطلاعات اتصال فعلی</string>
     <string name="summary_pref_ip_api_url" translatable="false">URL</string>
@@ -353,7 +355,7 @@
     <string name="title_root_lan_sharing">اشتراک VPN با شبکهٔ محلی / دستگاه‌های متصل (کاربران Root)</string>
     <string name="summary_root_lan_sharing">ترافیک دستگاه‌های متصل به نقطهٔ اتصال Wi-Fi و USB را از VPN عبور می‌دهد.</string>
 
-    <string name="title_logcat" translatable="false">Logcat</string>
+    <string name="title_logcat" translatable="false">لاگ‌کت</string>
     <string name="logcat_copy">کپی</string>
     <string name="logcat_clear">پاک کردن</string>
     <string name="logcat_update">به‌روزرسانی</string>
@@ -369,7 +371,7 @@
     <string name="action_update_subscriptions">به‌روزرسانی اشتراک‌ها</string>
     <string name="sub_setting_remarks">ملاحظات</string>
     <string name="sub_setting_url">URL اختیاری</string>
-    <string name="sub_setting_user_agent" translatable="false">User Agent</string>
+    <string name="sub_setting_user_agent" translatable="false">یوزر ایجنت</string>
     <string name="sub_setting_request_headers">سرآیندهای درخواست (قالب JSON)</string>
     <string name="sub_setting_filter">فیلتر عبارت منظم برای نام‌ها</string>
     <string name="sub_setting_enable">فعال کردن به‌روزرسانی</string>
@@ -385,6 +387,7 @@
     <string name="title_sub_update_more">به‌روزرسانی گروه فعلی اشتراک (بیشتر)</string>
     <string name="title_ping_all_server">آزمایش تأخیر TCP (TCPing)</string>
     <string name="title_real_ping_all_server">آزمایش تأخیر واقعی</string>
+    <string name="title_test_all_subscriptions">آزمایش همه اشتراک‌ها</string>
     <string name="title_user_asset_setting">فایل های منبع جغرافیایی</string>
     <string name="title_sort_by_test_results">مرتب‌سازی بر اساس نتایج آزمایش</string>
     <string name="title_filter_config">فیلتر کردن کانفیگ‌ها</string>
@@ -426,14 +429,14 @@
     <string name="routing_settings_export_rulesets_to_clipboard">صادر کردن مجموعه قوانین به کلیپ بورد</string>
     <string name="routing_settings_locked">قفل است، این قانون را هنگام وارد کردن از پیش تنظیم‌ ها حفظ کنید</string>
     <string name="routing_settings_enable_rule">فعال کردن قانون</string>
-    <string name="routing_settings_domain" translatable="false">domain</string>
+    <string name="routing_settings_domain" translatable="false">دامنه</string>
     <string name="routing_settings_ip" translatable="false">ip</string>
-    <string name="routing_settings_process">process (نام بسته — فقط هنگام استفاده از Xray TUN، فعال بودن routeOnly و Android 10+ پشتیبانی می‌شود)</string>
+    <string name="routing_settings_process">پروسه (نام بسته — فقط هنگام استفاده از Xray TUN، فعال بودن routeOnly و Android 10+ پشتیبانی می‌شود)</string>
     <string name="routing_settings_process_select">انتخاب نام بسته</string>
-    <string name="routing_settings_port" translatable="false">port</string>
-    <string name="routing_settings_protocol" translatable="false">protocol</string>
+    <string name="routing_settings_port" translatable="false">پورت</string>
+    <string name="routing_settings_protocol" translatable="false">پروتکل</string>
     <string name="routing_settings_protocol_tip" translatable="false">[http,tls,bittorrent]</string>
-    <string name="routing_settings_network" translatable="false">network</string>
+    <string name="routing_settings_network" translatable="false">شبکه</string>
     <string name="routing_settings_outbound_tag_hint">proxy / direct / block / &lt;%1$s&gt;</string>
     <string name="routing_settings_outbound_tag" translatable="false">outboundTag</string>
 
@@ -761,7 +764,7 @@
     <string name="silco_aether_register_done">هویت تازه وارپ ثبت شد.</string>
     <string name="silco_aether_register_failed">ثبت هویت نشد؛ هویت فعلی دست نخورده موند.</string>
     <string name="silco_aether_credit">هسته وارپ: Aether نسخه ۲.۵.۰ از CluvexStudio (لایسنس AGPL-3.0). سورس: github.com/CluvexStudio/Aether</string>
-    <string name="silco_warp_fallback_note">بخش‌های پایین برای fallback داخلی WireGuard/MASQUE هم هستن که وقتی Aether نیست استفاده می‌شه؛ MTU و Allowed IPs و SNI و پروفایل TLS و mux فقط روی همون fallback اثر دارن.</string>
+    <string name="silco_warp_fallback_note">بخش‌های پایین برای fallback داخلی WireGuard/MASQUE هم هستن که وقتی Aether نیست استفاده می‌شه؛ MTU و IPهای مجاز و SNI و پروفایل TLS و mux فقط روی همون fallback اثر دارن.</string>
     <string name="silco_emergency_mother_failed">ساب مادر گرفته نشد؛ اینترنت را بررسی کن و دوباره بزن.</string>
     <string name="silco_emergency_ready">سرورهای اضطراری آماده‌اند: %1$d کانفیگ از %2$d ساب</string>
     <string name="silco_no_new_configs">کانفیگ جدیدی نیست</string>
@@ -974,7 +977,7 @@
     <string name="silco_tool_invalid_port">پورت معتبر نیست (۱ تا ۶۵۵۳۵): %1$s</string>
     <string name="silco_tool_invalid_url">لینک http/https معتبر نیست: %1$s</string>
     <string name="silco_b64_standard">استاندارد:\n%1$s</string>
-    <string name="silco_b64_urlsafe">URL-safe:\n%1$s</string>
+    <string name="silco_b64_urlsafe">امن برای URL:\n%1$s</string>
     <string name="silco_b64_invalid">Base64 معتبر نیست</string>
     <string name="silco_qr_too_long">متن برای QR کد زیادی بلنده.</string>
     <string name="silco_qr_failed">QR کد ساخته نشد.</string>
@@ -1089,7 +1092,7 @@
     <string name="silco_cdn_tls_ios">iOS</string>
     <string name="silco_cdn_tls_android">اندروید</string>
     <string name="silco_cdn_tls_edge">اج</string>
-    <string name="silco_cdn_tls_random">auto (random)</string>
+    <string name="silco_cdn_tls_random">خودکار (تصادفی)</string>
     <string name="silco_cdn_alpn">ALPN</string>
     <string name="silco_cdn_alpn_default">پیش‌فرض کانفیگ</string>
     <string name="silco_cdn_alpn_h2">h2</string>
@@ -1130,7 +1133,7 @@
     <string name="silco_dns_scanner_copy">کپی</string>
     <string name="silco_dns_scanner_stats">%1$d%% · %2$d/%3$d · پیدا شده: %4$d · گذشته %5$ds · باقی‌مانده %6$ss · %7$s IP/s · نرخ موفقیت %8$s%%</string>
     <string name="silco_psiphon_connecting_detail">در حال اتصال سایفون\n%1$s - %2$s - %3$s</string>
-    <string name="silco_psiphon_reconnecting">Psiphon Connecting - reconnecting</string>
+    <string name="silco_psiphon_reconnecting">در حال اتصال سایفون - اتصال دوباره</string>
     <string name="silco_psiphon_reconnecting_attempt">در حال اتصال سایفون\nاتصال دوباره - تلاش %1$d از ۳</string>
     <string name="silco_warp_reconnecting_attempt">در حال اتصال وارپ\nاتصال دوباره - تلاش %1$d از ۵</string>
     <string name="silco_psiphon_proxy_connected_msg">سایفون در %1$d میلی‌ثانیه وصل شد (فقط پروکسی) — %2$s (%3$s) — SOCKS %4$d / HTTP %5$d</string>
@@ -1174,8 +1177,8 @@
     <string name="silco_warp_scan_none">هیچ لبه MASQUE روی TCP پورت %1$d جواب نداد.</string>
     <string name="silco_warp_scan_best">سریع‌ترین لبه‌های MASQUE (بهترین ذخیره شد):
 %1$s</string>
-    <string name="silco_warp_keepalive">Keep alive (ثانیه)</string>
-    <string name="silco_warp_allowed_ips">Allowed IPs</string>
+    <string name="silco_warp_keepalive">زنده نگه‌داشتن (ثانیه)</string>
+    <string name="silco_warp_allowed_ips">IPهای مجاز</string>
     <string name="silco_warp_ip_mode">حالت IP</string>
     <string name="silco_warp_ipv4">فقط IPv4</string>
     <string name="silco_warp_ipv4_ipv6">IPv4 + IPv6</string>
@@ -1184,10 +1187,10 @@
     <string name="silco_warp_lan_desc">دستگاه‌های دیگر روی همین Wi-Fi می‌توانند وقتی WARP وصل است از پروکسی محلی SOCKS/HTTP استفاده کنند. بدون رمز، مگر در تنظیمات رمز گذاشته باشی.</string>
     <string name="silco_warp_fragment">فرگمنت (MASQUE H2)</string>
     <string name="silco_warp_fragment_desc">هندشیک TLS در MASQUE H2 را تکه می‌کند (finalmask). WireGuard و H3 هندشیک TLS ندارند، پس آنجا جعل نمی‌شود.</string>
-    <string name="silco_warp_frag_packets">Packets فرگمنت</string>
-    <string name="silco_warp_frag_length">Length فرگمنت</string>
-    <string name="silco_warp_frag_interval">Interval فرگمنت</string>
-    <string name="silco_warp_frag_batch">Batch فرگمنت</string>
+    <string name="silco_warp_frag_packets">بسته‌های فرگمنت</string>
+    <string name="silco_warp_frag_length">طول فرگمنت</string>
+    <string name="silco_warp_frag_interval">فاصله فرگمنت</string>
+    <string name="silco_warp_frag_batch">دسته فرگمنت</string>
     <string name="silco_warp_sni">SNI (MASQUE)</string>
     <string name="silco_warp_tls_profile">پروفایل TLS (اثر انگشت)</string>
     <string name="silco_warp_mux">Mux</string>
@@ -1214,12 +1217,12 @@
     <string name="silco_warp_settings_saved">تنظیمات WARP ذخیره شد؛ از اتصال بعدی اعمال می‌شود.</string>
     <string name="silco_mode_label_psiphon">Psiphon</string>
     <string name="silco_mode_label_warp">WARP</string>
-    <string name="silco_mode_label_smart">Smart</string>
+    <string name="silco_mode_label_smart">هوشمند</string>
     <string name="silco_connect_smart">اتصال هوشمند</string>
     <string name="silco_smart_desc">به ترتیب Emergency، سایفون، WARP و CDN رو امتحان می‌کنه تا ترافیک واقعی رد بشه. بهترین کانفیگ بر اساس پینگ واقعی، سرعت، پایداری و سابقه قطع شدن.</string>
-    <string name="silco_smart_connecting">Smart Connecting - Emergency - attempt 1/1</string>
-    <string name="silco_smart_adding_emergency">Smart Connecting - Emergency - در حال اضافه کردن سرورهای Emergency</string>
-    <string name="silco_smart_switching">Smart Connecting - switching to %1$s</string>
+    <string name="silco_smart_connecting">اتصال هوشمند - اضطراری - تلاش ۱/۱</string>
+    <string name="silco_smart_adding_emergency">اتصال هوشمند - اضطراری - در حال اضافه کردن سرورهای اضطراری</string>
+    <string name="silco_smart_switching">اتصال هوشمند - در حال تغییر به %1$s</string>
     <string name="silco_smart_connected">اتصال هوشمند از طریق %1$s برقرار شد - %2$s</string>
     <string name="silco_smart_failed">اتصال هوشمند ناموفق بود: Emergency، سایفون، WARP و CDN ترافیک واقعی ندادن</string>
     <string name="sub_usage_title">اشتراک</string>
@@ -1298,6 +1301,7 @@
     <string name="silco_select_configs">انتخاب کانفیگ‌ها</string>
     <string name="silco_export_selected">خروجی انتخاب‌شده‌ها در کلیپ‌بورد</string>
     <string name="silco_delete_selected">حذف کانفیگ‌های انتخاب‌شده</string>
+    <string name="silco_connect_selected">وصل شو به کانفیگ‌های انتخاب‌شده</string>
     <string name="silco_test_selected">تست پینگ واقعی انتخاب‌شده‌ها</string>
     <string name="silco_pin_configs">پین کردن کانفیگ‌ها</string>
     <string name="silco_move_to">انتقال به…</string>
@@ -1351,7 +1355,7 @@
     <string name="silco_ip_hosting">کیفیت آی‌پی: دیتاسنتر/هاستینگ (ممکنه فلگ شه)</string>
     <string name="silco_ip_flagged">کیفیت آی‌پی: VPN/پروکسی شناخته شده</string>
     <string name="silco_ip_clean_unknown">کیفیت آی‌پی: نامشخص</string>
-    <string name="silco_tool_hunter">DNS Hunter</string>
+    <string name="silco_tool_hunter">شکارچی DNS</string>
     <string name="silco_tool_hunter_desc">جواب یه دامنه رو از DNSهای ایرانی و جهانی مقایسه کن.</string>
     <string name="silco_tool_hunter_input">دامنه (پیش‌فرض google.com)</string>
     <string name="silco_hunter_line">%1$s → %2$s</string>
@@ -1415,7 +1419,7 @@
     <string name="silco_pref_kill_switch">کیل‌سوییچ</string>
     <string name="silco_pref_kill_switch_summary">اگه VPN یهو قطع شد اینترنت بسته می‌مونه تا دوباره وصل شی یا خودت قطع کنی.</string>
     <string name="silco_kill_switch_blocking_title">کیل‌سوییچ ترافیکو بسته</string>
-    <string name="silco_kill_switch_blocking_text">VPN قطع شد. اینترنت بسته‌ست تا آی‌پی واقعیت لو نره. دوباره وصل شو، یا Stop رو بزن تا قطع کنی و باز بشه.</string>
+    <string name="silco_kill_switch_blocking_text">VPN قطع شد. اینترنت بسته‌ست تا آی‌پی واقعیت لو نره. دوباره وصل شو، یا «توقف» رو بزن تا قطع کنی و باز بشه.</string>
     <string name="silco_pref_allow_plain_vless">اجازه VLESS بدون TLS</string>
     <string name="silco_pref_allow_plain_vless_summary">کانفیگای VLESS بدون TLS وصل می‌شن. خاموش کنی رد می‌شن.</string>
     <string name="silco_pref_keep_alive">گرم نگه داشتن اتصال</string>

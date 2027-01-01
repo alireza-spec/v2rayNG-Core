@@ -399,6 +399,13 @@ data class V2rayConfig(
             val stream = streamSettings ?: StreamSettingsBean().also {
                 streamSettings = it
             }
+            // WireGuard is UDP: a freshly created streamSettings
+            // defaults network="tcp", which breaks the WG endpoint
+            // dial (and its chain dialerProxy) in the core. WG
+            // streamSettings must carry sockopt only, no transport.
+            if (protocol.equals(EConfigType.WIREGUARD.name, true)) {
+                stream.network = null
+            }
 
             val sockopt = stream.sockopt ?: StreamSettingsBean.SockoptBean().also {
                 stream.sockopt = it

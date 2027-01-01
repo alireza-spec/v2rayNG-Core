@@ -25,6 +25,7 @@ object SettingsChangeManager {
         AppConfig.PREF_DELAY_TEST_URL,
         AppConfig.PREF_DELAY_TEST_MODE,
         AppConfig.PREF_REAL_PING_CONCURRENCY,
+        AppConfig.PREF_REAL_DELAY_TEST_TIMEOUT,
         AppConfig.PREF_IP_API_URL,
         AppConfig.PREF_AUTO_REMOVE_INVALID_AFTER_TEST,
         AppConfig.PREF_AUTO_SORT_AFTER_TEST,

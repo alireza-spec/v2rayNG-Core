@@ -137,6 +137,7 @@ internal fun TvSettingsRows.TvSettingsForm(
     var isBooted by rememberMmkvBool(AppConfig.PREF_IS_BOOTED, false)
     var delayTestUrl by rememberMmkvString(AppConfig.PREF_DELAY_TEST_URL, "")
     var realPingConcurrency by rememberMmkvString(AppConfig.PREF_REAL_PING_CONCURRENCY, "8")
+    var realDelayTestTimeout by rememberMmkvString(AppConfig.PREF_REAL_DELAY_TEST_TIMEOUT, AppConfig.DEFAULT_REAL_DELAY_TEST_TIMEOUT)
     var ipApiUrl by rememberMmkvString(AppConfig.PREF_IP_API_URL, "")
 
     val isVpn = mode == VPN
@@ -644,6 +645,21 @@ internal fun TvSettingsRows.TvSettingsForm(
             values = listOf("4", "8", "16", "24", "32", "64"),
             selectedValue = realPingConcurrency,
             onSelected = { realPingConcurrency = it }
+        )
+        ListRow(
+            titleRes = R.string.title_pref_real_delay_test_timeout,
+            entries = listOf(
+                stringResource(R.string.summary_pref_real_delay_test_timeout, "5"),
+                stringResource(R.string.summary_pref_real_delay_test_timeout, "10"),
+                stringResource(R.string.summary_pref_real_delay_test_timeout, "15"),
+                stringResource(R.string.summary_pref_real_delay_test_timeout, "20"),
+                stringResource(R.string.summary_pref_real_delay_test_timeout, "30"),
+                stringResource(R.string.summary_pref_real_delay_test_timeout, "45"),
+                stringResource(R.string.summary_pref_real_delay_test_timeout, "60")
+            ),
+            values = listOf("5", "10", "15", "20", "30", "45", "60"),
+            selectedValue = realDelayTestTimeout,
+            onSelected = { realDelayTestTimeout = it }
         )
         ListRow(
             titleRes = R.string.title_pref_delay_test_mode,

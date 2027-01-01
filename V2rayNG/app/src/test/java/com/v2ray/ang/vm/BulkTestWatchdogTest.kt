@@ -18,8 +18,23 @@ class BulkTestWatchdogTest {
 
     @Test
     fun fiftyRealPingConfigsScaleByWaves() {
-        // 50 configs, 16 parallel real pings -> 4 waves x 15s + 20s grace.
-        assertEquals(80_000L, bulkTestWatchdogMs(count = 50, onlyTcp = false, concurrency = 16))
+        // 50 configs, 16 parallel real pings, default 45s timeout
+        // -> 4 waves x 45s + 20s grace.
+        assertEquals(200_000L, bulkTestWatchdogMs(count = 50, onlyTcp = false, concurrency = 16))
+        // A shorter configured timeout scales the watchdog down.
+        assertEquals(
+            60_000L,
+            bulkTestWatchdogMs(count = 50, onlyTcp = false, concurrency = 16, realTimeoutMs = 10_000L)
+        )
+    }
+
+    @Test
+    fun stallBudgetIsTimeoutPlusGrace() {
+        assertEquals(20_000L, bulkTestStallMs(onlyTcp = true))
+        // Default timeout keeps the previous 75s stall budget.
+        assertEquals(75_000L, bulkTestStallMs(onlyTcp = false))
+        assertEquals(40_000L, bulkTestStallMs(onlyTcp = false, realTimeoutMs = 10_000L))
+        assertEquals(90_000L, bulkTestStallMs(onlyTcp = false, realTimeoutMs = 60_000L))
     }
 
     @Test

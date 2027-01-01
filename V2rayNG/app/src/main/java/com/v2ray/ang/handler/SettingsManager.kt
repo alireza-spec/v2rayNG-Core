@@ -665,6 +665,38 @@ object SettingsManager {
         return normalized
     }
 
+    /** Values (seconds) the Settings dropdown actually offers. */
+    internal val REAL_DELAY_TEST_TIMEOUT_ALLOWED = listOf(5, 10, 15, 20, 30, 45, 60)
+
+    /** Nearest dropdown value (ties take the lower, lighter one). */
+    internal fun normalizeRealDelayTestTimeout(value: Int): Int =
+        REAL_DELAY_TEST_TIMEOUT_ALLOWED.minWithOrNull(
+            compareBy<Int> { kotlin.math.abs(it - value) }.thenBy { it }
+        ) ?: 45
+
+    /**
+     * Per-config real-delay test timeout in seconds. This caps the
+     * whole probe (TCP pre-check, warm request and retries included)
+     * in RealPingWorkerService; the native measure call itself keeps
+     * its own internal limit. Default 45 preserves prior behaviour.
+     */
+    fun getRealDelayTestTimeoutSeconds(): Int {
+        val raw = MmkvManager.decodeSettingsString(AppConfig.PREF_REAL_DELAY_TEST_TIMEOUT)
+            ?.trim()?.toIntOrNull()
+            ?: AppConfig.DEFAULT_REAL_DELAY_TEST_TIMEOUT.toInt()
+        val normalized = normalizeRealDelayTestTimeout(raw)
+        if (normalized != raw) {
+            runCatching {
+                MmkvManager.encodeSettings(
+                    AppConfig.PREF_REAL_DELAY_TEST_TIMEOUT, normalized.toString()
+                )
+            }
+        }
+        return normalized
+    }
+
+    fun getRealDelayTestTimeoutMs(): Long = getRealDelayTestTimeoutSeconds() * 1_000L
+
     /** Warm (default): two requests, only the second is reported. Cold: one. */
     fun isWarmDelayTest(): Boolean =
         MmkvManager.decodeSettingsString(AppConfig.PREF_DELAY_TEST_MODE, "warm") != "cold"

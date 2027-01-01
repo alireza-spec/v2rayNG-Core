@@ -140,6 +140,13 @@ object CoreConfigContextBuilder {
             }
         }
 
+        if (resolvedEntries.isEmpty()) {
+            // Empty ProxyChain (every member deleted/ambiguous/
+            // system): emitting no proxy outbound could fall back
+            // to direct and leak. Fail closed instead.
+            LogUtil.e(AppConfig.TAG, "Outbound '$tag' resolved to no profiles, refusing")
+            return null
+        }
         return CoreConfigContext.ResolvedOutbound(
             tag = tag,
             entry = entry,
@@ -245,9 +252,14 @@ object CoreConfigContextBuilder {
                 // duplicate name drops the member instead of
                 // silently chaining through the wrong twin.
                 .mapNotNull { remark -> SettingsManager.getUniqueProfileEntryViaRemarks(remark) }
-                .filter { it.profile.server.isNotNullEmpty() }
+                // Same hop rules as per-config Chain: system
+                // profiles (Psiphon/WARP lane entries), complex
+                // types and CUSTOM can never be a hop, and the
+                // same member listed twice is one hop, not a
+                // dialerProxy loop through itself.
+                .filter { SilcoChain.isChainable(it) }
                 .filter { Utils.isPureIpAddress(it.profile.server!!) || Utils.isValidUrl(it.profile.server!!) }
-                .filter { !it.profile.configType.isComplexType() }
+                .distinctBy { it.guid }
                 .toList()
                 .reversed()
         } catch (e: Exception) {
@@ -274,9 +286,21 @@ object CoreConfigContextBuilder {
         try {
             val subItem = MmkvManager.decodeSubscription(entry.profile.subscriptionId) ?: return listOf(entry)
             val resolved = mutableListOf<ProfileEntry>()
-            SettingsManager.getUniqueProfileEntryViaRemarks(subItem.nextProfile)?.let { resolved.add(it) }
+            // Neighbours obey the same hop rules: never a system/
+            // complex profile, never the entry itself or the same
+            // neighbour twice (next == prev, or a neighbour name
+            // resolving back to the selected config).
+            fun addNeighbour(remark: String?) {
+                val neighbour = SettingsManager
+                    .getUniqueProfileEntryViaRemarks(remark) ?: return
+                if (!SilcoChain.isChainable(neighbour)) return
+                if (neighbour.guid == entry.guid) return
+                if (resolved.any { it.guid == neighbour.guid }) return
+                resolved.add(neighbour)
+            }
+            addNeighbour(subItem.nextProfile)
             resolved.add(entry)
-            SettingsManager.getUniqueProfileEntryViaRemarks(subItem.prevProfile)?.let { resolved.add(it) }
+            addNeighbour(subItem.prevProfile)
             return resolved
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to resolve proxy chain from group for '${entry.profile.remarks}'", e)

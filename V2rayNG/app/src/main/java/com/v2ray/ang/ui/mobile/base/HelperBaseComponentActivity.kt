@@ -27,10 +27,23 @@ abstract class HelperBaseComponentActivity : BaseComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        fileChooser = FileChooserHelper(this)
+        // Handlers are bound here, at registration, so a picker
+        // result delivered to a recreated activity instance still
+        // reaches that instance's override (see FileChooserHelper).
+        fileChooser = FileChooserHelper(
+            this,
+            onFileChosen = { uri -> onFileChooserResult(uri) },
+            onDocumentCreated = { uri -> onCreateDocumentResult(uri) }
+        )
         permissionRequester = PermissionHelper(this)
         qrCodeScanner = QRCodeScannerHelper(this)
     }
+
+    /** Result of [launchFileChooser]; override in the activity that launches it. */
+    protected open fun onFileChooserResult(uri: Uri?) {}
+
+    /** Result of [launchCreateDocument]; override in the activity that launches it. */
+    protected open fun onCreateDocumentResult(uri: Uri?) {}
 
     /**
      * Check if permission is granted and request it if not.
@@ -50,14 +63,12 @@ abstract class HelperBaseComponentActivity : BaseComponentActivity() {
      * Launch file chooser with ACTION_GET_CONTENT intent.
      * Convenience method that delegates to fileChooser helper.
      *
+     * The result is delivered to [onFileChooserResult].
+     *
      * @param mimeType MIME type filter for files
-     * @param onResult Callback invoked with the selected file URI (null if cancelled)
      */
-    protected fun launchFileChooser(
-        mimeType: String = "*/*",
-        onResult: (Uri?) -> Unit
-    ) {
-        fileChooser.launch(mimeType, onResult)
+    protected fun launchFileChooser(mimeType: String = "*/*") {
+        fileChooser.launch(mimeType)
     }
 
     /**
@@ -65,14 +76,12 @@ abstract class HelperBaseComponentActivity : BaseComponentActivity() {
      * Convenience method that delegates to fileChooser helper.
      * Note: No permission check needed as CreateDocument uses Storage Access Framework.
      *
+     * The result is delivered to [onCreateDocumentResult].
+     *
      * @param fileName Default file name for the new document
-     * @param onResult Callback invoked with the created file URI (null if cancelled)
      */
-    protected fun launchCreateDocument(
-        fileName: String,
-        onResult: (Uri?) -> Unit
-    ) {
-        fileChooser.createDocument(fileName, onResult)
+    protected fun launchCreateDocument(fileName: String) {
+        fileChooser.createDocument(fileName)
     }
 
     /**

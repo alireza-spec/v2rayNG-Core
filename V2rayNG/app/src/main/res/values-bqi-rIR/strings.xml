@@ -277,6 +277,8 @@
     <string name="title_pref_delay_test_url">نشۊوی اینترنتی آزمایش تئخیر واقعی</string>
     <string name="summary_pref_delay_test_url" translatable="false">URL</string>
     <string name="title_pref_real_ping_concurrency">تعداڌ هوم زمووی تست تئخیر واقعی</string>
+    <string name="title_pref_real_delay_test_timeout">مهلت تست تئخیر واقعی</string>
+    <string name="summary_pref_real_delay_test_timeout">%1$s ثانیه</string>
 
     <string name="title_pref_ip_api_url">نشۊوی اینترنتی آزمایش دووسمندیا منپیز هیم سکویی</string>
     <string name="summary_pref_ip_api_url" translatable="false">URL</string>
@@ -385,6 +387,7 @@
     <string name="title_sub_update_more">ورۊ کردن اشتراک بونکۊ سکویی (بیشتر)</string>
     <string name="title_ping_all_server">آزمایش تئخیر TCP (TCPing)</string>
     <string name="title_real_ping_all_server">آزمایش تئخیر واقعی</string>
+    <string name="title_test_all_subscriptions">آزمایش همه اشتراک‌یا</string>
     <string name="title_user_asset_setting">فایلا بونچک جوقرافیایی</string>
     <string name="title_sort_by_test_results">ترتیب و ری نتیجه یل پینگ</string>
     <string name="title_filter_config">فیلتر کردن کانفیگا</string>
@@ -724,6 +727,7 @@
     <string name="silco_select_configs">کانفیگ‌یا رو انتخاب کن</string>
     <string name="silco_export_selected">انتخاب‌شده‌یا رو وه حافظهٔ موقت خروجی بگیر</string>
     <string name="silco_delete_selected">کانفیگ‌یا انتخاب‌شده رو پاک کن</string>
+    <string name="silco_connect_selected">کانفیگ‌یا انتخاب‌شده رو وصل کن</string>
     <string name="silco_test_selected">تأخیر واقعی انتخاب‌شده‌یا رو تست کن</string>
     <string name="silco_pin_configs">کانفیگ‌یا رو پین کن</string>
     <string name="silco_move_to">انتقال به…</string>

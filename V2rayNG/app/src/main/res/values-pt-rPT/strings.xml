@@ -263,6 +263,8 @@
     <string name="title_pref_delay_test_url">URL do teste de latência real</string>
     <string name="summary_pref_delay_test_url" translatable="false">URL</string>
     <string name="title_pref_real_ping_concurrency">Testes de latência real simultâneos</string>
+    <string name="title_pref_real_delay_test_timeout">Tempo limite do teste de atraso real</string>
+    <string name="summary_pref_real_delay_test_timeout">%1$s segundos</string>
 
     <string name="title_pref_ip_api_url">URL do teste de informações da ligação atual</string>
     <string name="summary_pref_ip_api_url" translatable="false">URL</string>
@@ -371,6 +373,7 @@
     <string name="title_sub_update_more">Atualizar subscrição (mais)</string>
     <string name="title_ping_all_server">Testar latências TCP (TCPing)</string>
     <string name="title_real_ping_all_server">Testar latências reais</string>
+    <string name="title_test_all_subscriptions">Testar todas as subscrições</string>
     <string name="title_user_asset_setting">Ficheiros de recurso</string>
     <string name="title_sort_by_test_results">Ordenar por resultados do teste</string>
     <string name="title_filter_config">Filtrar configurações</string>
@@ -716,6 +719,7 @@
     <string name="silco_select_configs">Selecionar configurações</string>
     <string name="silco_export_selected">Exportar selecionados para a área de transferência</string>
     <string name="silco_delete_selected">Eliminar configurações selecionadas</string>
+    <string name="silco_connect_selected">Ligar às configurações selecionadas</string>
     <string name="silco_test_selected">Testar atraso real dos selecionados</string>
     <string name="silco_pin_configs">Fixar configurações</string>
     <string name="silco_move_to">Mover para…</string>

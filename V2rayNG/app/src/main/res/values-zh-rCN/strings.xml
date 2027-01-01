@@ -277,6 +277,8 @@
     <string name="title_pref_delay_test_url">真连接延迟测试 URL</string>
     <string name="summary_pref_delay_test_url" translatable="false">URL</string>
     <string name="title_pref_real_ping_concurrency">真连接延迟并发测试数</string>
+    <string name="title_pref_real_delay_test_timeout">真连接延迟测试超时</string>
+    <string name="summary_pref_real_delay_test_timeout">%1$s 秒</string>
 
     <string name="title_pref_ip_api_url">当前连接信息测试网址</string>
     <string name="summary_pref_ip_api_url" translatable="false">URL</string>
@@ -385,6 +387,7 @@
     <string name="title_sub_update_more">更新订阅（更多）</string>
     <string name="title_ping_all_server">测试 TCP 延迟（TCPing）</string>
     <string name="title_real_ping_all_server">测试真连接延迟</string>
+    <string name="title_test_all_subscriptions">测试全部订阅</string>
     <string name="title_user_asset_setting">资源文件</string>
     <string name="title_sort_by_test_results">按测试结果排序</string>
     <string name="title_filter_config">过滤配置</string>
@@ -722,6 +725,7 @@
     <string name="silco_select_configs">选择配置</string>
     <string name="silco_export_selected">导出所选到剪贴板</string>
     <string name="silco_delete_selected">删除所选配置</string>
+    <string name="silco_connect_selected">连接所选配置</string>
     <string name="silco_test_selected">测试所选的真实延迟</string>
     <string name="silco_pin_configs">置顶配置</string>
     <string name="silco_move_to">移动到…</string>

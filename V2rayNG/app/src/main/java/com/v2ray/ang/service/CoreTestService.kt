@@ -28,7 +28,12 @@ class CoreTestService : Service() {
         super.attachBaseContext(newBase?.let(AppLocaleManager::localizedContext))
     }
 
-    // manage active batch workers so each batch is independent and cancellable
+    // Active batch workers, keyed to their request id. Every batch
+    // (one per subscription/group) is independent: starting,
+    // finishing or cancelling one must never stop another. A cancel
+    // carrying a request id cancels only that batch; only a cancel
+    // with no request id (notification Stop, explicit cancel-all)
+    // cancels everything.
     private val activeWorkers = ConcurrentHashMap<RealPingWorkerService, String>()
     private val cancelAction by lazy {
         val intent = Intent(this, CoreTestService::class.java).putExtra(
@@ -102,17 +107,18 @@ class CoreTestService : Service() {
                 if (requestId.isNotEmpty()) {
                     MessageHelper.sendMsg2UI(this, AppConfig.MSG_MEASURE_CONFIG_CANCEL, "", requestId)
                 }
-                stopSelf(startId)
+                // stopSelf(startId) with the latest start id would
+                // destroy the service under other groups' running
+                // tests; only stop when no worker is active.
+                stopIfIdle(startId)
                 return START_NOT_STICKY
             }
 
             when (message.key) {
                 AppConfig.MSG_MEASURE_CONFIG_START -> handleMeasureStart(message, startId, requestId)
 
-                AppConfig.MSG_MEASURE_CONFIG_CANCEL -> handleMeasureCancel()
-                else -> {
-                    NotificationHelper.stopForeground(this); stopSelf(startId)
-                }
+                AppConfig.MSG_MEASURE_CONFIG_CANCEL -> handleMeasureCancel(requestId)
+                else -> stopIfIdle(startId)
             }
         } catch (t: Throwable) {
             // Always answer the UI, even on native/FGS failure, so testing ends.
@@ -122,8 +128,9 @@ class CoreTestService : Service() {
                     MessageHelper.sendMsg2UI(this, AppConfig.MSG_MEASURE_CONFIG_CANCEL, "", requestId)
                 }
             }
-            runCatching { NotificationHelper.stopForeground(this) }
-            stopSelf(startId)
+            // A failed start for one group must not tear down the
+            // service while other groups' tests are running.
+            stopIfIdle(startId)
         }
         return START_NOT_STICKY
     }
@@ -162,9 +169,10 @@ class CoreTestService : Service() {
                 }
             }
         } else {
+            // Empty batch: answer this request only. Stopping the
+            // service here killed every other group's parallel test.
             MessageHelper.sendMsg2UI(this, AppConfig.MSG_MEASURE_CONFIG_CANCEL, "", requestId)
-            NotificationHelper.stopForeground(this)
-            stopSelf(startId)
+            stopIfIdle(startId)
         }
     }
 
@@ -239,11 +247,50 @@ class CoreTestService : Service() {
         }
     }
 
-    private fun handleMeasureCancel() {
-        LogUtil.i(AppConfig.TAG, "CoreTestService received cancel message, cancelling ${activeWorkers.size} active workers")
-        cancelWorkers()
-        NotificationHelper.stopForeground(this)
-        stopSelf()
+    /**
+     * Cancel with a [requestId] cancels ONLY that batch (a
+     * same-group retest superseding its own previous batch, or
+     * that batch's stall watchdog); every other subscription's
+     * test keeps running and the service stays foreground for
+     * them. Only a cancel with no request id — notification Stop
+     * or explicit cancel-all — cancels all workers.
+     */
+    private fun handleMeasureCancel(requestId: String) {
+        if (requestId.isEmpty()) {
+            LogUtil.i(AppConfig.TAG, "CoreTestService received cancel-all, cancelling ${activeWorkers.size} active workers")
+            cancelWorkers()
+            NotificationHelper.stopForeground(this)
+            stopSelf()
+            return
+        }
+        val targets = activeWorkers.entries
+            .filter { it.value == requestId }
+        LogUtil.i(
+            AppConfig.TAG,
+            "CoreTestService cancelling batch $requestId " +
+                "(${targets.size} worker(s)); " +
+                "${activeWorkers.size - targets.size} other batch(es) keep running"
+        )
+        targets.forEach { (worker, id) ->
+            if (activeWorkers.remove(worker, id)) {
+                worker.cancel()
+                MessageHelper.sendMsg2UI(
+                    this, AppConfig.MSG_MEASURE_CONFIG_CANCEL, "", id
+                )
+            }
+        }
+        // No reply when the worker is already gone: its finish (or
+        // start-failure cancel) is already on its way, and a second
+        // cancel could complete a batch that actually finished.
+        stopIfIdle()
+    }
+
+    /** Stop foreground + service only when no batch is running;
+     *  otherwise other groups' tests still need this service. */
+    private fun stopIfIdle(startId: Int? = null) {
+        if (activeWorkers.isNotEmpty()) return
+        runCatching { NotificationHelper.stopForeground(this) }
+        if (startId != null) stopSelf(startId) else stopSelf()
     }
 
     private fun cancelWorkers() {

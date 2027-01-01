@@ -277,6 +277,8 @@
     <string name="title_pref_delay_test_url">URL kiểm tra độ trễ thực</string>
     <string name="summary_pref_delay_test_url" translatable="false">URL</string>
     <string name="title_pref_real_ping_concurrency">Số lượt kiểm tra độ trễ thực đồng thời</string>
+    <string name="title_pref_real_delay_test_timeout">Thời gian chờ kiểm tra độ trễ thực</string>
+    <string name="summary_pref_real_delay_test_timeout">%1$s giây</string>
 
     <string name="title_pref_ip_api_url">URL kiểm tra thông tin kết nối hiện tại</string>
     <string name="summary_pref_ip_api_url" translatable="false">URL</string>
@@ -385,6 +387,7 @@
     <string name="title_sub_update_more">Cập nhật gói đăng ký (Thêm)</string>
     <string name="title_ping_all_server">Kiểm tra độ trễ TCP (TCPing)</string>
     <string name="title_real_ping_all_server">Kiểm tra độ trễ thực</string>
+    <string name="title_test_all_subscriptions">Kiểm tra tất cả gói đăng ký</string>
     <string name="title_user_asset_setting">Tệp tài nguyên</string>
     <string name="title_sort_by_test_results">Sắp xếp theo kết quả kiểm tra</string>
     <string name="title_filter_config">Lọc cấu hình</string>
@@ -722,6 +725,7 @@
     <string name="silco_select_configs">Chọn cấu hình</string>
     <string name="silco_export_selected">Xuất mục đã chọn vào bộ nhớ tạm</string>
     <string name="silco_delete_selected">Xóa cấu hình đã chọn</string>
+    <string name="silco_connect_selected">Kết nối cấu hình đã chọn</string>
     <string name="silco_test_selected">Kiểm tra độ trễ thực của mục đã chọn</string>
     <string name="silco_pin_configs">Ghim cấu hình</string>
     <string name="silco_move_to">Di chuyển đến…</string>

@@ -102,13 +102,19 @@ private fun applyTestDelayResults(
  * Upper bound for a bulk test before the UI gives up waiting. The test
  * service runs in another process; if it crashes or is killed, no
  * FINISH/CANCEL ever arrives and "Testing" used to stick forever.
- * Mirrors RealPingWorkerService's per-config caps (TCP 4s, real 15s).
+ * Mirrors RealPingWorkerService's per-config caps (TCP 4s, real =
+ * the configured real-delay timeout, 45s by default).
  */
-internal fun bulkTestWatchdogMs(count: Int, onlyTcp: Boolean, concurrency: Int): Long {
+internal fun bulkTestWatchdogMs(
+    count: Int,
+    onlyTcp: Boolean,
+    concurrency: Int,
+    realTimeoutMs: Long = 45_000L
+): Long {
     if (count <= 0) return 0L
     val parallel = (if (onlyTcp) concurrency * 2 else concurrency).coerceAtLeast(1)
     val waves = (count + parallel - 1) / parallel
-    val perConfigMs = if (onlyTcp) 4_000L else 15_000L
+    val perConfigMs = if (onlyTcp) 4_000L else realTimeoutMs.coerceAtLeast(1_000L)
     return waves * perConfigMs + 20_000L
 }
 
@@ -118,10 +124,11 @@ internal fun bulkTestWatchdogMs(count: Int, onlyTcp: Boolean, concurrency: Int):
  * time. A slow-but-moving batch (45s per-config cap, serialized
  * chained WireGuard) used to be cancelled mid-flight by the total-
  * time formula above; silence past the cap is the dead-service
- * signal. TCP probes cap at 7s, real probes at 45s.
+ * signal. TCP probes cap at 7s; real probes at the configured
+ * timeout (45s default), so stall = timeout + 30s grace.
  */
-internal fun bulkTestStallMs(onlyTcp: Boolean): Long =
-    if (onlyTcp) 20_000L else 75_000L
+internal fun bulkTestStallMs(onlyTcp: Boolean, realTimeoutMs: Long = 45_000L): Long =
+    if (onlyTcp) 20_000L else realTimeoutMs.coerceAtLeast(1_000L) + 30_000L
 
 private fun applyTestDelayResultsToRows(
     rows: List<ServerRowUiModel>,
@@ -311,11 +318,28 @@ class MainViewModel(
     private var selectedGroupLoadJob: Job? = null
     private var reloadJob: Job? = null
     private var testResultFlushJob: Job? = null
-    private val pendingTestResults = linkedMapOf<String, Long>()
+    // Per-request pending results: parallel subscription batches
+    // must never drain each other's results into the wrong group.
+    private val pendingTestResults =
+        linkedMapOf<String, LinkedHashMap<String, Long>>()
+    // Per-batch progress, keyed by request id: parallel batches
+    // (several subscriptions tested one by one, or Test All
+    // Subscriptions) aggregate for the status bar without ever
+    // resetting or draining each other's counters.
+    private val bulkProgressDoneById = mutableMapOf<String, Int>()
+    // Per-batch last-progress time for the stall watchdog: one
+    // batch moving must not keep a stalled batch alive, and one
+    // batch starting must not reset another batch's watchdog.
+    private val bulkLastProgressAtMs = mutableMapOf<String, Long>()
+    // Groups whose scroll lock is owned by a manual batch / by an
+    // auto batch, so finishing one kind never unlocks the other.
+    private val manualScrollLockGroups = mutableSetOf<String>()
+    private val autoScrollLockGroups = mutableSetOf<String>()
 
     private val testRequests = MainTestRequests()
-    private var bulkTestJob: Job? = null
-    @Volatile private var lastBulkProgressAtMs = 0L
+    // Watchdog/launch job per batch, keyed by request id, so
+    // superseding or cancelling one batch never cancels another.
+    private val bulkTestJobs = mutableMapOf<String, Job>()
 
     private val initialPageReady = CompletableDeferred<Unit>()
 
@@ -330,6 +354,9 @@ class MainViewModel(
         // the moment an auto test starts (sub added/updated), pin
         // that group's list to its top until the test ends.
         AutoRealDelay.onBatchStarted = { groupId ->
+            // Additive lock: an auto batch starting must not unlock
+            // groups the user is testing manually in parallel.
+            autoScrollLockGroups += groupId
             lockTestScrollToTop(groupId)
         }
         AutoRealDelay.onGroupSorted = { groupId ->
@@ -484,9 +511,10 @@ class MainViewModel(
             }
 
             is MainServiceEvent.MeasureConfigSuccess -> {
-                val request = testRequests.bulk?.takeIf { it.id == event.requestId }
+                val request = testRequests.bulkById(event.requestId)
                 if (request != null) {
-                    lastBulkProgressAtMs = System.currentTimeMillis()
+                    bulkLastProgressAtMs[event.requestId] =
+                        System.currentTimeMillis()
                     queueTestResult(event.result, request)
                 } else if (AutoRealDelay.isAutoRequestId(event.requestId)) {
                     // Auto test after adding: show the real ping on
@@ -497,9 +525,15 @@ class MainViewModel(
             }
 
             is MainServiceEvent.MeasureConfigNotify -> {
-                if (event.requestId == testRequests.bulk?.id) {
-                    lastBulkProgressAtMs = System.currentTimeMillis()
-                    _uiState.update { it.copy(status = MainStatus.TestProgress(event.progress)) }
+                if (testRequests.bulkById(event.requestId) != null) {
+                    bulkLastProgressAtMs[event.requestId] =
+                        System.currentTimeMillis()
+                    // Parallel batches: one aggregate counter, not
+                    // each worker overwriting the bar with its own.
+                    val progress = if (testRequests.bulkCount > 1) {
+                        aggregateBulkProgress()
+                    } else event.progress
+                    _uiState.update { it.copy(status = MainStatus.TestProgress(progress)) }
                 }
             }
 
@@ -508,27 +542,40 @@ class MainViewModel(
                     // Pick up the sorted order + stored pings, reset
                     // the live-scroll latch so the NEXT auto batch
                     // scrolls again, and land on top of the selected
-                    // group whether Auto sort is on or off.
-                    liveSortScrolledRequestId = null
-                    clearTestScrollLock()
-                    viewModelScope.launch(ioDispatcher) {
-                        cacheMutex.withLock { groupDataCache.clear() }
-                        reloadAllGroups(_uiState.value.groups.map { it.id })
+                    // group whether Auto sort is on or off. Only the
+                    // auto batch's own group unlocks — manual tests
+                    // running in parallel keep their scroll locks.
+                    lastAutoBatchGroupId?.let {
+                        liveSortScrolledRequestIds.remove("auto-$it")
+                        autoScrollLockGroups.remove(it)
+                        maybeClearTestScrollLock(it)
+                    }
+                    // Reloading every list while manual batches
+                    // test in parallel would thrash the lists
+                    // still sorting live; the last manual batch's
+                    // finish reloads everything, auto results
+                    // included.
+                    if (testRequests.bulkCount == 0) {
+                        viewModelScope.launch(ioDispatcher) {
+                            cacheMutex.withLock { groupDataCache.clear() }
+                            reloadAllGroups(_uiState.value.groups.map { it.id })
+                        }
                     }
                     // Scroll the BATCH's group, never whatever group
                     // happens to be selected now; if the batch group
                     // is not on screen, don't yank the viewed list.
+                    // Not while a manual batch tests that group:
+                    // its list is already pinned and sorting live.
                     lastAutoBatchGroupId
                         ?.takeIf { it == _uiState.value.selectedGroupId }
+                        ?.takeIf { testRequests.bulkByGroup(it) == null }
                         ?.let { scrollSortedGroupToTop(it) }
                     lastAutoBatchGroupId = null
                     return
                 }
-                val request = testRequests.bulk?.takeIf { it.id == event.requestId } ?: return
-                val scheduledFlush = testResultFlushJob
-                testResultFlushJob = viewModelScope.launch {
-                    scheduledFlush?.cancelAndJoin()
-                    if (testRequests.bulk?.id != request.id) return@launch
+                val request = testRequests.bulkById(event.requestId) ?: return
+                viewModelScope.launch {
+                    if (testRequests.bulkById(request.id) == null) return@launch
                     flushPendingTestResults(request)
                     onTestsFinished(request.id)
                 }
@@ -540,8 +587,11 @@ class MainViewModel(
 
             is MainServiceEvent.MeasureConfigCancelled -> {
                 if (AutoRealDelay.isAutoRequestId(event.requestId)) {
-                    liveSortScrolledRequestId = null
-                    clearTestScrollLock()
+                    lastAutoBatchGroupId?.let {
+                        liveSortScrolledRequestIds.remove("auto-$it")
+                        autoScrollLockGroups.remove(it)
+                        maybeClearTestScrollLock(it)
+                    }
                     lastAutoBatchGroupId
                         ?.takeIf { it == _uiState.value.selectedGroupId }
                         ?.let { scrollSortedGroupToTop(it) }
@@ -624,9 +674,9 @@ class MainViewModel(
             if (touched) touchedGroups += groupId
             if (touched && updates.values.any { it in 1..399 } &&
                 groupId == _uiState.value.selectedGroupId &&
-                liveSortScrolledRequestId != "auto-$groupId"
+                "auto-$groupId" !in liveSortScrolledRequestIds
             ) {
-                liveSortScrolledRequestId = "auto-$groupId"
+                liveSortScrolledRequestIds += "auto-$groupId"
                 scrollSortedGroupToTop(groupId)
             }
         }
@@ -638,37 +688,64 @@ class MainViewModel(
             ?: touchedGroups.firstOrNull()?.let { lastAutoBatchGroupId = it }
     }
 
-    private var liveSortScrolledRequestId: String? = null
+    // Per-batch live-sort scroll latch: each parallel batch jumps
+    // its own list to the top on its first green ping, once.
+    // Concurrent: the auto flush mutates it off the main thread.
+    private val liveSortScrolledRequestIds: MutableSet<String> =
+        java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /** Group of the running auto-test batch, from its result rows. */
     private var lastAutoBatchGroupId: String? = null
 
     private fun queueTestResult(result: RealPingResult, request: MainTestRequests.Bulk) {
-        pendingTestResults[result.guid] = result.delayMillis
+        pendingTestResults.getOrPut(request.id) { linkedMapOf() }[result.guid] =
+            result.delayMillis
+        bulkProgressDoneById[request.id] =
+            (bulkProgressDoneById[request.id] ?: 0) + 1
+        if (testRequests.bulkCount > 1) {
+            _uiState.update {
+                it.copy(
+                    status = MainStatus.TestProgress(
+                        aggregateBulkProgress()
+                    )
+                )
+            }
+        }
         if (testResultFlushJob?.isActive == true) return
 
         testResultFlushJob = viewModelScope.launch {
-            while (pendingTestResults.isNotEmpty()) {
+            while (pendingTestResults.values.any { it.isNotEmpty() }) {
                 delay(TEST_RESULT_FLUSH_INTERVAL_MS)
-                flushPendingTestResults(request)
+                // Flush every parallel batch, each into its own group.
+                pendingTestResults.keys.toList().forEach { requestId ->
+                    testRequests.bulkById(requestId)?.let {
+                        flushPendingTestResults(it)
+                    }
+                }
             }
         }
     }
 
     private suspend fun flushPendingTestResults(request: MainTestRequests.Bulk) {
-        if (pendingTestResults.isEmpty()) return
-        if (testRequests.bulk?.id != request.id) return
+        if (pendingTestResults[request.id].isNullOrEmpty()) return
+        if (testRequests.bulkById(request.id) == null) return
 
         val updates = cacheMutex.withLock {
-            val drained = pendingTestResults.toMap()
-            pendingTestResults.clear()
-            groupDataCache[request.groupId]?.let { cached ->
-                groupDataCache[request.groupId] = applyTestDelayResults(cached, drained)
+            val drained = pendingTestResults[request.id]?.toMap().orEmpty()
+            pendingTestResults[request.id]?.clear()
+            // Same config may also sit in All/Favourites caches.
+            groupDataCache.keys.toList().forEach { groupId ->
+                groupDataCache[groupId]?.let { cached ->
+                    if (cached.any { it.guid in drained }) {
+                        groupDataCache[groupId] =
+                            applyTestDelayResults(cached, drained)
+                    }
+                }
             }
             drained
         }
         if (updates.isEmpty()) return
-        if (testRequests.bulk?.id != request.id) return
+        if (testRequests.bulkById(request.id) == null) return
         // Record health once, here in the main process: the :tasks
         // service stores the delay with recordHealth=false, so a
         // manual result is not double-counted (auto results are
@@ -682,20 +759,29 @@ class MainViewModel(
                 }
             }
         }
-        if (testRequests.bulk?.id != request.id) return
+        if (testRequests.bulkById(request.id) == null) return
         // Live sort: as each ping lands the row climbs to its
         // place at once — best ping top, untested middle, dead
         // bottom; pinned configs keep their top spots.
         // Sort off Main (Default): 1,000 rows plus per-row health
         // reads on every flush window janked the list.
         withContext(defaultDispatcher) {
-        val pinned = PinnedManager.pinnedSet(request.groupId)
         fun rank(delay: Long) = when {
             delay > 0 -> 0
             delay == 0L -> 1
             else -> 2
         }
-        mutableServerGroupState(request.groupId).update { current ->
+        // Every loaded list holding these configs sorts live at
+        // once (its own subscription, All, Favourites) — parallel
+        // batches each sort their own subscription in real time.
+        val groupIds = groupUiFlows.keys.filter { groupId ->
+            groupId == request.groupId ||
+                groupUiFlows[groupId]?.value?.rows
+                    ?.any { it.guid in updates } == true
+        }
+        groupIds.forEach { groupId ->
+        val pinned = PinnedManager.pinnedSet(groupId)
+        mutableServerGroupState(groupId).update { current ->
             val servers = applyTestDelayResults(current.servers, updates)
             val rows = applyTestDelayResultsToRows(current.rows, updates)
             current.copy(
@@ -719,13 +805,14 @@ class MainViewModel(
             )
         }
         }
+        }
         // First green ping: jump to the top so the user watches
         // the live ranking instead of being stuck mid-list.
         if (updates.values.any { it in 1..399 } &&
-            liveSortScrolledRequestId != request.id &&
+            request.id !in liveSortScrolledRequestIds &&
             request.groupId == _uiState.value.selectedGroupId
         ) {
-            liveSortScrolledRequestId = request.id
+            liveSortScrolledRequestIds += request.id
             scrollSortedGroupToTop(request.groupId)
         }
     }
@@ -868,6 +955,7 @@ class MainViewModel(
             MainAction.RefreshGroups -> setupGroupTab(forceRefresh = true)
             MainAction.TestAllServers -> testAllRealPing(true)
             MainAction.TestRealAllServers -> testAllRealPing()
+            MainAction.TestAllSubscriptions -> testAllSubscriptions()
             MainAction.RemoveAllServers -> removeAllServerAsync()
             MainAction.RemoveDuplicateServers -> removeDuplicateServerAsync()
             MainAction.RemoveInvalidServers -> removeInvalidServerAsync()
@@ -1441,34 +1529,50 @@ class MainViewModel(
 
     /** Real-delay test for exactly [guids] of [groupId]; nothing else
      *  is tested, reset or sorted. Auto-sort (when on) reorders only
-     *  this group in the test service. */
+     *  this group in the test service. Runs in parallel with tests
+     *  of other groups: starting it cancels nothing except a
+     *  previous batch of this same group, which it supersedes. */
     fun testSelectedRealPing(guids: List<String>, groupId: String) {
         if (guids.isEmpty()) return
-        cancelAllPing()
-        val request = testRequests.beginBulk(groupId)
+        val distinctGuids = guids.distinct()
+        supersedeBulkForGroup(groupId)
+        // Never reset a config another parallel batch is probing
+        // right now; its result must land, not be wiped to 0.
+        val resetGuids = distinctGuids - otherActiveBulkGuids()
+        val request = testRequests.beginBulk(
+            groupId, onlyTcp = false,
+            total = distinctGuids.size, guids = distinctGuids
+        )
+        registerBulkBatch(request)
+        val reset = resetGuids.toHashSet()
         mutableServerGroupState(groupId).update { current ->
             current.copy(
                 servers = current.servers.map {
-                    if (it.guid in guids) it.copy(testDelayMillis = 0L) else it
+                    if (it.guid in reset) it.copy(testDelayMillis = 0L) else it
                 },
                 rows = current.rows.map {
-                    if (it.guid in guids) it.copy(testDelayMillis = 0L) else it
+                    if (it.guid in reset) it.copy(testDelayMillis = 0L) else it
                 }
             )
         }
         _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }
-        lockTestScrollToTop(groupId)
+        lockManualTestScroll(groupId)
         val message = TestServiceMessage(
             key = AppConfig.MSG_MEASURE_CONFIG_START,
             subscriptionId = groupId,
-            serverGuids = guids,
+            serverGuids = distinctGuids,
             onlyTcp = false
         )
-        bulkTestJob = viewModelScope.launch {
-            withContext(ioDispatcher) { clearAllTestDelayResults(guids) }
+        bulkTestJobs[request.id] = viewModelScope.launch {
+            withContext(ioDispatcher) { clearAllTestDelayResults(resetGuids) }
+            // Superseded by a same-group retest while preparing:
+            // never send this batch beside its replacement.
+            if (testRequests.bulkById(request.id) == null) return@launch
             sendMsg2TestService(message, request.id)
             if (awaitBulkStall(request.id, onlyTcp = false)) {
-                cancelAllPingService()
+                // This batch stalled: cancel only this batch, the
+                // other subscriptions' tests keep running.
+                cancelPingService(request.id)
                 onTestsFinished(request.id, cancelled = true)
             }
         }
@@ -2148,22 +2252,76 @@ class MainViewModel(
      * results are never cancelled for total elapsed time.
      */
     private suspend fun awaitBulkStall(requestId: String, onlyTcp: Boolean): Boolean {
-        lastBulkProgressAtMs = System.currentTimeMillis()
-        while (testRequests.bulk?.id == requestId) {
+        // Per-batch clock: another batch's progress neither keeps
+        // this batch alive nor is reset by this batch starting.
+        if (requestId !in bulkLastProgressAtMs) {
+            bulkLastProgressAtMs[requestId] = System.currentTimeMillis()
+        }
+        while (testRequests.bulkById(requestId) != null) {
             delay(5_000L)
-            if (testRequests.bulk?.id != requestId) return false
-            if (System.currentTimeMillis() - lastBulkProgressAtMs >
-                bulkTestStallMs(onlyTcp)
+            if (testRequests.bulkById(requestId) == null) return false
+            val lastProgress = bulkLastProgressAtMs[requestId]
+                ?: System.currentTimeMillis()
+            if (System.currentTimeMillis() - lastProgress >
+                bulkTestStallMs(onlyTcp, SettingsManager.getRealDelayTestTimeoutMs())
             ) return true
         }
         return false
     }
 
+    /** Aggregate "done / total" across all parallel batches. */
+    private fun aggregateBulkProgress(): String {
+        val bulks = testRequests.bulkSnapshot
+        val total = bulks.sumOf { it.total }
+        val done = bulks.sumOf {
+            minOf(bulkProgressDoneById[it.id] ?: 0, it.total)
+        }
+        return "$done / $total"
+    }
+
+    /** Fresh per-batch bookkeeping for a just-registered batch. */
+    private fun registerBulkBatch(request: MainTestRequests.Bulk) {
+        bulkProgressDoneById[request.id] = 0
+        bulkLastProgressAtMs[request.id] = System.currentTimeMillis()
+    }
+
+    /** GUIDs other running batches are probing right now. */
+    private fun otherActiveBulkGuids(): Set<String> =
+        testRequests.bulkSnapshot.flatMapTo(HashSet()) { it.guids }
+
+    /**
+     * A new manual test of [groupId] supersedes only that group's
+     * previous batch: its worker is cancelled by request id, its
+     * watchdog/pending results/progress are dropped, and every
+     * other group's test keeps running untouched. The group's
+     * scroll lock stays (the new batch re-locks it).
+     */
+    private fun supersedeBulkForGroup(groupId: String) {
+        val previous = testRequests.bulkByGroup(groupId) ?: return
+        testRequests.completeBulk(previous.id)
+        bulkTestJobs.remove(previous.id)?.cancel()
+        pendingTestResults.remove(previous.id)
+        bulkProgressDoneById.remove(previous.id)
+        bulkLastProgressAtMs.remove(previous.id)
+        liveSortScrolledRequestIds.remove(previous.id)
+        cancelPingService(previous.id)
+    }
+
+    /**
+     * Explicit cancel-everything (ViewModel cleared). Starting a
+     * manual test never calls this anymore: parallel per-group
+     * batches must not stop each other.
+     */
     fun cancelAllPing() {
         clearTestScrollLock()
+        manualScrollLockGroups.clear()
+        autoScrollLockGroups.clear()
         AutoRealDelay.cancelAll()
-        bulkTestJob?.cancel()
-        bulkTestJob = null
+        bulkTestJobs.values.forEach { it.cancel() }
+        bulkTestJobs.clear()
+        bulkProgressDoneById.clear()
+        bulkLastProgressAtMs.clear()
+        liveSortScrolledRequestIds.clear()
         testRequests.cancelBulk()
         testRequests.invalidateCurrent()
         cancelPendingTestResults()
@@ -2181,25 +2339,36 @@ class MainViewModel(
         }
     }
 
+    /**
+     * Manual test of the selected group (one subscription, All or
+     * Favourites). Independent per-group batch: testing another
+     * subscription right after starts a second batch beside this
+     * one — neither stops, resets or unlocks the other; both
+     * live-sort and stay pinned to their tops. Only retesting
+     * this same group supersedes its own previous batch.
+     */
     fun testAllRealPing(onlyTcp: Boolean = false) {
-        cancelAllPing()
         val groupId = uiState.value.selectedGroupId
         val servers = currentServers()
         if (servers.isEmpty()) {
             return
         }
         val serverGuids = servers.map { it.guid }
+        supersedeBulkForGroup(groupId)
         // TCP-only batch: UDP/complex/chained configs are skipped
         // by the worker, so their stored ping must not be reset
-        // here either — untouched means untouched.
-        val resetGuids = if (onlyTcp) {
+        // here either — untouched means untouched. Same for
+        // configs another parallel batch is probing right now:
+        // resetting them would wipe that batch's landed results.
+        val otherActive = otherActiveBulkGuids()
+        val resetGuids = (if (onlyTcp) {
             servers.filter {
                 com.v2ray.ang.service.RealPingWorkerService
                     .isTcpProbeable(it.profile)
             }.mapTo(HashSet()) { it.guid }
         } else {
             serverGuids.toHashSet()
-        }
+        }) - otherActive
         mutableServerGroupState(groupId).update { current ->
             current.copy(
                 servers = current.servers.map { server ->
@@ -2216,7 +2385,11 @@ class MainViewModel(
                 }
             )
         }
-        val request = testRequests.beginBulk(groupId, onlyTcp)
+        val request = testRequests.beginBulk(
+            groupId, onlyTcp,
+            total = serverGuids.size, guids = serverGuids
+        )
+        registerBulkBatch(request)
         val message = TestServiceMessage(
             key = AppConfig.MSG_MEASURE_CONFIG_START,
             subscriptionId = groupId,
@@ -2231,8 +2404,8 @@ class MainViewModel(
                 status = MainStatus.Testing
             )
         }
-        lockTestScrollToTop(groupId)
-        bulkTestJob = viewModelScope.launch {
+        lockManualTestScroll(groupId)
+        bulkTestJobs[request.id] = viewModelScope.launch {
             withContext(ioDispatcher) {
                 clearAllTestDelayResults(resetGuids.toList())
                 cacheMutex.withLock {
@@ -2244,14 +2417,170 @@ class MainViewModel(
                     }
                 }
             }
+            if (testRequests.bulkById(request.id) == null) return@launch
             sendMsg2TestService(message, request.id)
             // Watchdog: if the :tasks test process died without replying,
             // finish locally instead of showing "Testing" forever.
-            // Progress-based: a moving batch is never cancelled.
+            // Progress-based and per-batch: a moving batch is never
+            // cancelled, and a stalled batch cancels only itself —
+            // the other subscriptions' tests keep running.
             if (awaitBulkStall(request.id, onlyTcp)) {
-                LogUtil.e(AppConfig.TAG, "Bulk test watchdog fired; test service did not finish")
-                cancelAllPingService()
+                LogUtil.e(AppConfig.TAG, "Bulk test watchdog fired for group $groupId; test service did not finish")
+                cancelPingService(request.id)
                 onTestsFinished(request.id, cancelled = true)
+            }
+        }
+    }
+
+
+    /**
+     * Test All Subscriptions: every subscription in the app gets
+     * its own real-delay batch and ALL of them start at the same
+     * moment — no subscription's test waits behind another's.
+     * Each batch is an independent CoreTestService worker with the
+     * configured per-batch concurrency; results live-sort each
+     * subscription as they land and every list stays pinned to
+     * its top (scroll lock) until its own test ends. Virtual
+     * groups (All / Favourites) are not subscriptions and are not
+     * tested separately — their rows still update and sort live
+     * from the owning subscription's results. A config indexed by
+     * two subscriptions is probed once; its result sorts both.
+     * Batches already running (manual per-subscription tests)
+     * are never cancelled or restarted by this; their groups
+     * are skipped and keep testing in parallel.
+     */
+    fun testAllSubscriptions() {
+        // No cancelAllPing(): batches already running (the user
+        // testing subscriptions one by one, an auto batch) keep
+        // running; this only adds batches for groups not already
+        // testing, all in parallel with them.
+        val groupIds = uiState.value.groups.map { it.id }
+            .filter { it.isNotEmpty() && !FavouritesManager.isFavouritesGroup(it) }
+            .distinct()
+        if (groupIds.isEmpty()) return
+        val selectedGroupId = uiState.value.selectedGroupId
+        _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }
+        val outerJobKey = "test-all-subscriptions-${System.nanoTime()}"
+        bulkTestJobs[outerJobKey] = viewModelScope.launch {
+            // Prepare every batch first (GUID lists off-main), then
+            // fire them all back-to-back: simultaneous start.
+            val prepared = withContext(ioDispatcher) {
+                val seen = HashSet<String>()
+                groupIds.mapNotNull { groupId ->
+                    val guids = getServerGuidList(groupId)
+                        .filter { seen.add(it) }
+                    if (guids.isEmpty()) null else groupId to guids
+                }
+            }
+            // A group already testing (manual batch started before
+            // or while preparing) is left exactly as it is — never
+            // superseded, reset or double-probed. Configs another
+            // batch (e.g. a manual All test) is probing are not
+            // re-probed or reset either; their results sort every
+            // list holding them live.
+            val otherActive = otherActiveBulkGuids()
+            val batches = prepared.mapNotNull { (groupId, guids) ->
+                if (testRequests.bulkByGroup(groupId) != null) {
+                    lockManualTestScroll(groupId)
+                    null
+                } else {
+                    val fresh = guids - otherActive
+                    if (fresh.isEmpty()) {
+                        lockManualTestScroll(groupId)
+                        null
+                    } else groupId to fresh
+                }
+            }
+            if (batches.isEmpty()) {
+                // Everything is already testing (or empty): the
+                // running batches own the status and the locks.
+                if (testRequests.bulkCount == 0) {
+                    manualScrollLockGroups.toList().forEach {
+                        manualScrollLockGroups.remove(it)
+                        maybeClearTestScrollLock(it)
+                    }
+                    resetTestStatus()
+                }
+                bulkTestJobs.remove(outerJobKey)
+                return@launch
+            }
+            val allGuids = batches.flatMap { it.second }
+            // Reset shown pings in every loaded list at once.
+            val reset = allGuids.toHashSet()
+            groupUiFlows.values.forEach { flow ->
+                flow.update { current ->
+                    if (current.rows.none { it.guid in reset }) current
+                    else current.copy(
+                        servers = current.servers.map { server ->
+                            if (server.guid in reset &&
+                                server.testDelayMillis != 0L
+                            ) server.copy(testDelayMillis = 0L) else server
+                        },
+                        rows = current.rows.map { row ->
+                            if (row.guid in reset &&
+                                row.testDelayMillis != 0L
+                            ) row.copy(testDelayMillis = 0L) else row
+                        }
+                    )
+                }
+            }
+            val requests = batches.map { (groupId, guids) ->
+                testRequests.beginBulk(
+                    groupId, onlyTcp = false,
+                    total = guids.size, guids = guids
+                ).also { registerBulkBatch(it) } to guids
+            }
+            // Every testing list pinned to its top, each with its
+            // own lock id; the selected virtual group (All /
+            // Favourites) pins too, its rows sort live.
+            requests.forEach { (request, _) ->
+                lockManualTestScroll(request.groupId)
+            }
+            lockManualTestScroll(selectedGroupId)
+            withContext(ioDispatcher) {
+                clearAllTestDelayResults(allGuids)
+                cacheMutex.withLock {
+                    groupDataCache.keys.toList().forEach { groupId ->
+                        groupDataCache[groupId]?.let { cached ->
+                            groupDataCache[groupId] = cached.map { server ->
+                                if (server.guid in reset &&
+                                    server.testDelayMillis != 0L
+                                ) server.copy(testDelayMillis = 0L)
+                                else server
+                            }
+                        }
+                    }
+                }
+            }
+            // Fire all batches now, none awaited: truly parallel.
+            requests.forEach { (request, guids) ->
+                sendMsg2TestService(
+                    TestServiceMessage(
+                        key = AppConfig.MSG_MEASURE_CONFIG_START,
+                        subscriptionId = request.groupId,
+                        serverGuids = guids,
+                        onlyTcp = false
+                    ),
+                    request.id
+                )
+            }
+            bulkTestJobs.remove(outerJobKey)
+            // One watchdog per batch, each on its own progress
+            // clock; a stalled batch cancels only itself, never
+            // the other subscriptions' tests.
+            requests.forEach { (request, _) ->
+                bulkTestJobs[request.id] = viewModelScope.launch {
+                    if (awaitBulkStall(request.id, onlyTcp = false)) {
+                        LogUtil.e(
+                            AppConfig.TAG,
+                            "Parallel bulk test watchdog fired for " +
+                                "group ${request.groupId}; test " +
+                                "service did not finish"
+                        )
+                        cancelPingService(request.id)
+                        onTestsFinished(request.id, cancelled = true)
+                    }
+                }
             }
         }
     }
@@ -2292,36 +2621,123 @@ class MainViewModel(
 
     private fun onTestsFinished(requestId: String, cancelled: Boolean = false) {
         val request = testRequests.completeBulk(requestId) ?: return
-        clearTestScrollLock(request.groupId)
+        // Only this batch's bookkeeping goes; parallel batches keep
+        // their progress, watchdog clock, pending results and lock.
+        bulkTestJobs.remove(requestId)
+        bulkProgressDoneById.remove(requestId)
+        bulkLastProgressAtMs.remove(requestId)
+        liveSortScrolledRequestIds.remove(requestId)
+        pendingTestResults.remove(requestId)
+        // Another batch still probing these configs (e.g. a manual
+        // All test beside this subscription's test) keeps sorting
+        // this list live, so its scroll lock stays until the last
+        // batch ends instead of unlocking mid-sort.
+        val stillProbingThese = testRequests.bulkSnapshot.any { other ->
+            other.guids.any { it in request.guids }
+        }
+        if (!stillProbingThese) {
+            manualScrollLockGroups.remove(request.groupId)
+            maybeClearTestScrollLock(request.groupId)
+        }
+        val lastBatch = testRequests.bulkCount == 0
         // The service may have saved results that the UI hasn't flushed yet.
-        if (cancelled) cancelPendingTestResults()
+        if (cancelled && lastBatch) cancelPendingTestResults()
         resetTestStatus()
-        viewModelScope.launch(ioDispatcher) {
-            cacheMutex.withLock { groupDataCache.clear() }
-            reloadAllGroups(_uiState.value.groups.map { it.id })
+        // Parallel batches: reloading every group as each one ends
+        // would thrash the lists still testing live. Reload once,
+        // when the last subscription finishes.
+        if (lastBatch) {
+            // Release manual locks with no batch of their own
+            // (selected All/Favourites pinned by Test All
+            // Subscriptions, groups skipped as already testing).
+            // Auto-owned locks stay until their batch ends.
+            manualScrollLockGroups.toList().forEach {
+                manualScrollLockGroups.remove(it)
+                maybeClearTestScrollLock(it)
+            }
+            viewModelScope.launch(ioDispatcher) {
+                cacheMutex.withLock { groupDataCache.clear() }
+                reloadAllGroups(_uiState.value.groups.map { it.id })
+            }
         }
         // Manual test finished or cancelled: the group reordered
         // live best-first; jump to its top in every section
-        // (main/Emergency/every sub, list and grid alike).
-        if (request.groupId == _uiState.value.selectedGroupId) {
+        // (main/Emergency/every sub, list and grid alike). Not
+        // while another batch still probes these configs: the
+        // reload inside would reset the list mid-test.
+        if (request.groupId == _uiState.value.selectedGroupId &&
+            !stillProbingThese
+        ) {
             scrollSortedGroupToTop(request.groupId)
         }
     }
 
-    private fun lockTestScrollToTop(groupId: String) {
+    /** Pin [groupId]'s list for a manual batch (additive: other
+     *  groups' locks and lock ids are untouched). */
+    private fun lockManualTestScroll(groupId: String) {
+        manualScrollLockGroups += groupId
+        lockTestScrollToTop(groupId)
+    }
+
+    private fun lockTestScrollToTop(groupId: String) =
+        lockTestScrollToTop(setOf(groupId))
+
+    private fun lockTestScrollToTop(groupIds: Set<String>) {
         _uiState.update {
+            // Union, never replace: starting one group's test must
+            // not unlock another group testing in parallel. Groups
+            // already locked keep their lock id, so their list is
+            // not re-pinned (and a manual scroll override there
+            // survives) when a new group's test starts.
+            val ids = it.testScrollLockIds.toMutableMap()
+            groupIds.forEach { groupId ->
+                if (groupId !in ids) ids[groupId] = System.nanoTime()
+            }
+            val locked = it.testScrollLockGroupIds + groupIds
             it.copy(
-                testScrollLockGroupId = groupId,
-                testScrollLockId = System.nanoTime()
+                testScrollLockGroupId = locked.firstOrNull(),
+                testScrollLockGroupIds = locked,
+                testScrollLockId = ids.values.maxOrNull() ?: 0L,
+                testScrollLockIds = ids
             )
         }
     }
 
+    /**
+     * Unlock [groupId] only when nothing still owns its lock: no
+     * manual batch for the group and no auto batch for it. One
+     * test finishing never unlocks another test's list.
+     */
+    private fun maybeClearTestScrollLock(groupId: String) {
+        if (testRequests.bulkByGroup(groupId) != null) return
+        if (groupId in autoScrollLockGroups) return
+        if (groupId in manualScrollLockGroups) return
+        clearTestScrollLock(groupId)
+    }
+
     private fun clearTestScrollLock(groupId: String? = null) {
         _uiState.update {
-            if (groupId == null || it.testScrollLockGroupId == groupId) {
-                it.copy(testScrollLockGroupId = null)
-            } else it
+            when {
+                groupId == null -> it.copy(
+                    testScrollLockGroupId = null,
+                    testScrollLockGroupIds = emptySet(),
+                    testScrollLockIds = emptyMap()
+                )
+                // Parallel batches: only this subscription unlocks;
+                // the rest stay pinned until their own test ends.
+                groupId in it.testScrollLockGroupIds ||
+                    groupId in it.testScrollLockIds -> {
+                    val remaining = it.testScrollLockGroupIds - groupId
+                    it.copy(
+                        testScrollLockGroupId = remaining.firstOrNull(),
+                        testScrollLockGroupIds = remaining,
+                        testScrollLockIds = it.testScrollLockIds - groupId
+                    )
+                }
+                it.testScrollLockGroupId == groupId ->
+                    it.copy(testScrollLockGroupId = null)
+                else -> it
+            }
         }
     }
 
@@ -2521,6 +2937,16 @@ class MainViewModel(
         MessageHelper.sendMsg2TestService(app, msg, requestId)
     }
 
+    /** Cancel exactly one batch in the test service, by request
+     *  id; every other subscription's test keeps running. */
+    private fun cancelPingService(requestId: String) {
+        sendMsg2TestService(
+            TestServiceMessage(key = AppConfig.MSG_MEASURE_CONFIG_CANCEL),
+            requestId
+        )
+    }
+
+    /** Explicit cancel-all: stops the whole test service. */
     private fun cancelAllPingService() {
         sendMsg2TestService(
             TestServiceMessage(key = AppConfig.MSG_MEASURE_CONFIG_CANCEL)

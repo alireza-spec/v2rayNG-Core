@@ -250,8 +250,20 @@ object CoreOutboundBuilder {
             settings.address = getServerAddress(profileItem)
             settings.port = profileItem.serverPort.orEmpty().toInt()
             settings.password = profileItem.password
-            settings.method = profileItem.method?.trim()?.lowercase()?.nullIfBlank()
+            val method = profileItem.method?.trim()?.lowercase()?.nullIfBlank()
                 ?: "aes-256-gcm"
+            // Legacy stream ciphers (aes-*-cfb, rc4, ...) were removed
+            // from Xray: writing one fails config load with
+            // "unknown cipher method". No mapping can speak to such a
+            // server, so refuse the outbound honestly instead.
+            if (method !in setOf(
+                    "aes-128-gcm", "aes-256-gcm", "chacha20-poly1305",
+                    "xchacha20-poly1305", "2022-blake3-aes-128-gcm",
+                    "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305",
+                    "none", "plain"
+                )
+            ) return null
+            settings.method = method
             settings.level = AppConfig.DEFAULT_LEVEL
         }
 
@@ -878,12 +890,17 @@ object CoreOutboundBuilder {
             profileItem, streamSettings.security, streamSettings.network, sni
         )
         val tlsSetting = OutboundBean.StreamSettingsBean.TlsSettingsBean(
-            allowInsecure = allowInsecure,
+            // Current Xray removed allowInsecure: writing true fails
+            // the whole config load. Never write it; an insecure
+            // profile falls back to verifyPeerCertByName below.
+            allowInsecure = false,
             serverName = spoof?.fakeSni ?: sni.nullIfBlank(),
             fingerprint = profileItem.fingerPrint.nullIfBlank(),
             alpn = profileItem.alpn?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }.takeIf { !it.isNullOrEmpty() },
             echConfigList = profileItem.echConfigList.nullIfBlank(),
-            verifyPeerCertByName = profileItem.verifyPeerCertByName.nullIfBlank() ?: spoof?.verifyName,
+            verifyPeerCertByName = profileItem.verifyPeerCertByName.nullIfBlank()
+                ?: spoof?.verifyName
+                ?: if (allowInsecure) sni.nullIfBlank() else null,
             pinnedPeerCertSha256 = profileItem.pinnedCA256.nullIfBlank(),
             publicKey = profileItem.publicKey.nullIfBlank(),
             shortId = profileItem.shortId.nullIfBlank(),

@@ -277,6 +277,8 @@
     <string name="title_pref_delay_test_url">Сервис проверки реальной задержки</string>
     <string name="summary_pref_delay_test_url" translatable="false">URL</string>
     <string name="title_pref_real_ping_concurrency">Параллельные тесты реальной задержки</string>
+    <string name="title_pref_real_delay_test_timeout">Тайм-аут теста реальной задержки</string>
+    <string name="summary_pref_real_delay_test_timeout">%1$s с</string>
 
     <string name="title_pref_ip_api_url">Сервис проверки текущего соединения</string>
     <string name="summary_pref_ip_api_url" translatable="false">URL</string>
@@ -385,6 +387,7 @@
     <string name="title_sub_update_more">Обновить подписку (ещё)</string>
     <string name="title_ping_all_server">Проверить TCP-задержку</string>
     <string name="title_real_ping_all_server">Проверить реальную задержку</string>
+    <string name="title_test_all_subscriptions">Проверить все подписки</string>
     <string name="title_user_asset_setting">Файлы ресурсов</string>
     <string name="title_sort_by_test_results">Сортировать по результатам теста</string>
     <string name="title_filter_config">Фильтр профилей</string>
@@ -728,6 +731,7 @@
     <string name="silco_select_configs">Выбрать конфиги</string>
     <string name="silco_export_selected">Экспортировать выбранные в буфер обмена</string>
     <string name="silco_delete_selected">Удалить выбранные конфиги</string>
+    <string name="silco_connect_selected">Подключиться к выбранным конфигам</string>
     <string name="silco_test_selected">Проверить реальную задержку выбранных</string>
     <string name="silco_pin_configs">Закрепить конфигурации</string>
     <string name="silco_move_to">Переместить в…</string>

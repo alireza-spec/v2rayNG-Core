@@ -1,6 +1,7 @@
 package com.v2ray.ang.ui.tv.assets
 
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,10 +53,14 @@ class TvUserAssetActivity : HelperBaseComponentActivity() {
 
     private fun addAsset(action: TvAddAssetAction) {
         when (action) {
-            TvAddAssetAction.File -> launchFileChooser { uri -> uri?.let { viewModel.importLocalAsset(it, extDir) } }
+            TvAddAssetAction.File -> launchFileChooser()
             TvAddAssetAction.Url -> openSourceEditor()
             TvAddAssetAction.QRCode -> qrScanner.launch(Unit)
         }
+    }
+
+    override fun onFileChooserResult(uri: Uri?) {
+        uri?.let { viewModel.importLocalAsset(it, extDir) }
     }
 
     private fun openSourceEditor(assetId: String? = null, scannedUrl: String? = null) {

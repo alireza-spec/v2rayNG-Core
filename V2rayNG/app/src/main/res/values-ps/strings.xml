@@ -230,6 +230,8 @@
     <string name="summary_pref_dns_hosts">domain:address,…</string>
     <string name="title_pref_delay_test_url">د ریښتیني ځنډ د ازموینې URL</string>
     <string name="title_pref_real_ping_concurrency">د ریښتیني ځنډ همزمانې ازموینې</string>
+    <string name="title_pref_real_delay_test_timeout">د ریښتیني ځنډ ازموینې وخت</string>
+    <string name="summary_pref_real_delay_test_timeout">%1$s ثانیې</string>
     <string name="title_pref_ip_api_url">د اوسني اتصال د معلوماتو د ازموینې URL</string>
     <string name="title_pref_proxy_sharing_enabled">له LAN څخه اتصال ته اجازه ورکول</string>
     <string name="summary_pref_proxy_sharing_enabled">نورې وسیلې کولی شي ستاسو د IP پتې له لارې محلي پراکسي ته وصل شي. د غیرمجاز اتصالونو د مخنیوي لپاره یوازې په باوري شبکو کې یې فعال کړئ</string>
@@ -319,6 +321,7 @@
     <string name="title_sub_update_more">ګډون تازه کول (نور)</string>
     <string name="title_ping_all_server">د TCP ځنډ ازموینه (TCPing)</string>
     <string name="title_real_ping_all_server">د ریښتیني ځنډ ازموینه</string>
+    <string name="title_test_all_subscriptions">ټول اشتراکونه وازمایئ</string>
     <string name="title_user_asset_setting">د منابعو فایلونه</string>
     <string name="title_sort_by_test_results">د ازموینې د پایلو له مخې ترتیبول</string>
     <string name="title_filter_config">کانفیګونه فلټر کول</string>
@@ -627,6 +630,7 @@
     <string name="silco_select_configs">کانفیګونه وټاکئ</string>
     <string name="silco_export_selected">ټاکل شوي کلپ بورډ ته صادر کړئ</string>
     <string name="silco_delete_selected">ټاکل شوي کانفیګونه ړنګ کړئ</string>
+    <string name="silco_connect_selected">ټاکل شویو کانفیګونو سره وصل شئ</string>
     <string name="silco_test_selected">د ټاکل شویو ریښتینی ځنډ وازمویئ</string>
     <string name="silco_pin_configs">ترتیبات پین کړئ</string>
     <string name="silco_move_to">لېږدول…</string>

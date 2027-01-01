@@ -286,6 +286,24 @@ class SilcoCdnFrontingTest {
     }
 
     @Test
+    fun commaHostAndPortNeverBecomeSniOrAuthority() {
+        val p = cdnProfile(network = "grpc", host = "real.example.com,other.example.com:443")
+        val out = SilcoCdnFronting.applyToProfile(p, "104.16.0.1", "")
+        assertEquals("104.16.0.1", out.server)
+        assertEquals("real.example.com", out.sni)
+        assertEquals("real.example.com", out.authority)
+    }
+
+    @Test
+    fun cleanIpNotAppliedWithoutAnyRealName() {
+        // Address already an IP, SNI/Host/authority blank: swapping
+        // would leave the CDN nothing to route by.
+        val p = cdnProfile(server = "203.0.113.7")
+        val out = SilcoCdnFronting.applyToProfile(p, "104.16.0.1", "")
+        assertEquals("203.0.113.7", out.server)
+    }
+
+    @Test
     fun exportUriCarriesFrontingAndStripsNoSni() {
         val profile = cdnProfile(
             host = "real.example.com", sni = "real.example.com"

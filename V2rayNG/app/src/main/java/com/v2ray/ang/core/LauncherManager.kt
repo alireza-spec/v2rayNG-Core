@@ -122,6 +122,11 @@ object LauncherManager {
                 context.toast(R.string.silco_plain_vless_refused)
                 return
             }
+            // Explicit normal-config connect (Tasker): exits any
+            // selected-config cycle, like every other normal
+            // connect. Internal cycle/auto-switch starts pass no
+            // guid, so their switching never triggers this.
+            SilcoConnect.onNormalConfigConnect(context)
             MmkvManager.setSelectServer(guid)
         } else if (context !is android.app.Activity &&
             context !is android.app.Service &&

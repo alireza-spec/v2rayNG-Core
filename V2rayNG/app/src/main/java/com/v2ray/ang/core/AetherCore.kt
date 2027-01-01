@@ -142,45 +142,73 @@ object AetherCore {
      * the remembered one, and a pinned protocol only reuses a gateway
      * remembered for that same protocol.
      */
+    /** A gateway that carried proven traffic on an earlier connect. */
+    data class RememberedGateway(
+        val protocol: String,
+        val transport: String,
+        val peer: String
+    )
+
     fun autoPlan(
         base: Settings,
         rememberedPeer: String = "",
         rememberedProtocol: String = "",
         rememberedTransport: String = ""
+    ): List<Settings> = autoPlan(
+        base,
+        listOf(
+            RememberedGateway(
+                rememberedProtocol, rememberedTransport, rememberedPeer
+            )
+        )
+    )
+
+    /**
+     * Multi-gateway form: up to three proven gateways are retried
+     * pinned (no scan) newest first, so one dead cached gateway no
+     * longer forces a full rescan when an older winner still works.
+     * Each pinned retry is short-budgeted by [attemptTimeoutMs].
+     */
+    fun autoPlan(
+        base: Settings,
+        rememberedGateways: List<RememberedGateway>
     ): List<Settings> {
-        val remembered = rememberedPeer.trim().takeIf { peer ->
-            base.peer.isBlank() && rememberedProtocol in PROTOCOLS &&
-                rememberedProtocol != "auto" &&
-                (base.protocol == "auto" || base.protocol == rememberedProtocol) &&
-                peer.split(",").map { it.trim() }.let { hops ->
-                    (hops.size == if (rememberedProtocol in setOf("gool-classic", "mim")) 2 else 1) &&
-                        hops.all { validPeer(it) }
-                }
-        }
+        val remembered = rememberedGateways.mapNotNull { gateway ->
+            val peer = gateway.peer.trim()
+            peer.takeIf {
+                base.peer.isBlank() && gateway.protocol in PROTOCOLS &&
+                    gateway.protocol != "auto" &&
+                    (base.protocol == "auto" ||
+                        base.protocol == gateway.protocol) &&
+                    it.split(",").map { hop -> hop.trim() }.let { hops ->
+                        (hops.size == if (
+                            gateway.protocol in setOf("gool-classic", "mim")
+                        ) 2 else 1) && hops.all { hop -> validPeer(hop) }
+                    }
+            }?.let { gateway.copy(peer = it) }
+        }.distinctBy { it.protocol to it.peer }.take(3)
         if (base.protocol != "auto") {
-            return if (remembered != null) {
-                // Remembered gateway first, then the same pinned
-                // protocol with a fresh scan if it is dead now.
-                listOf(
-                    base.copy(
-                        peer = remembered, ech = false,
-                        transport = rememberedTransport.takeIf { it in TRANSPORTS }
-                            ?: base.transport
-                    ),
-                    base
-                ).distinct()
-            } else listOf(base)
+            // Remembered gateways first, then the same pinned
+            // protocol with a fresh scan if they are dead now.
+            // The pinned scan mode is the user's word, untouched.
+            return (remembered.map { gateway ->
+                base.copy(
+                    peer = gateway.peer, ech = false,
+                    transport = gateway.transport.takeIf { it in TRANSPORTS }
+                        ?: base.transport
+                )
+            } + base).distinct()
         }
         val plan = mutableListOf<Settings>()
-        if (remembered != null) {
-            // ECH off on the fast path: the winner proved itself
-            // ECH-off, and ECH-on provisioning can die on filtered
-            // DNS before the gateway is even dialed.
+        // ECH off on the fast path: the winner proved itself
+        // ECH-off, and ECH-on provisioning can die on filtered
+        // DNS before the gateway is even dialed.
+        remembered.forEach { gateway ->
             plan += base.copy(
-                protocol = rememberedProtocol,
-                transport = rememberedTransport.takeIf { it in TRANSPORTS }
+                protocol = gateway.protocol,
+                transport = gateway.transport.takeIf { it in TRANSPORTS }
                     ?: base.transport,
-                peer = remembered,
+                peer = gateway.peer,
                 ech = false
             )
         }
@@ -199,20 +227,82 @@ object AetherCore {
         // DNS query the filter can kill.
         // The fragment switch is the user's word (default on in
         // settings): Auto never forces it back on behind their back.
+        // Default balanced scan probed 2100 candidates over 7 ports
+        // for its full ~120s budget and found nothing, then every
+        // next protocol rescanned the same pool the same way (phone
+        // log 2027-01-01). Auto therefore scans in widening steps:
+        // a quick turbo pass first (a reachable gateway usually
+        // answers there in seconds, weak net included), then the
+        // full balanced scan once, then the other protocols on
+        // turbo only -- protocol diversity without repeating the
+        // 2100-candidate sweep per protocol. A heavier scan mode
+        // the user picked (thorough/verified/ironclad) and a manual
+        // peer are respected exactly, never downgraded.
+        val steppedScan = base.peer.isBlank() && base.scan == "balanced"
+        val quickScan = if (steppedScan) "turbo" else base.scan
         if (!pairPeer) {
-            add(base.copy(protocol = "masque", transport = "h2"))
+            add(base.copy(protocol = "masque", transport = "h2", scan = quickScan))
             add(base.copy(protocol = "masque", transport = "h2", ech = false))
-            add(base.copy(protocol = "gool", transport = "h2", ech = false))
+            add(
+                base.copy(
+                    protocol = "gool", transport = "h2", ech = false,
+                    scan = quickScan
+                )
+            )
         }
-        add(base.copy(protocol = "mim", transport = "h2", ech = false))
+        add(
+            base.copy(
+                protocol = "mim", transport = "h2", ech = false,
+                scan = quickScan
+            )
+        )
         if (!pairPeer) {
-            add(base.copy(protocol = "masque", transport = "h3", ech = false))
-            add(base.copy(protocol = "wg", ech = false))
+            add(
+                base.copy(
+                    protocol = "masque", transport = "h3", ech = false,
+                    scan = quickScan
+                )
+            )
+            add(base.copy(protocol = "wg", ech = false, scan = quickScan))
         } else {
             add(base.copy(protocol = "gool-classic", ech = false))
         }
         return plan
     }
+
+    /**
+     * Whole-connect budget for one Aether plan. The old per-attempt
+     * 150s scan budget multiplied by every protocol in the plan
+     * (plus auto-reconnect rounds) meant many minutes of rescans
+     * on a dead network. Auto/balanced is capped at 270s of start
+     * attempts; a heavier scan mode the user picked gets 360s.
+     */
+    fun totalBudgetMs(base: Settings): Long = when (base.scan) {
+        "thorough", "verified", "ironclad" -> 360_000L
+        else -> 270_000L
+    }
+
+    /**
+     * Start budget for one attempt, before the whole-connect cap
+     * in [totalBudgetMs] is applied by the caller. A remembered
+     * gateway that carried traffic connects in seconds or is dead:
+     * 18s is generous on a weak net and stops a dead cached
+     * gateway holding the connect for a minute. A manual peer is
+     * the user's own endpoint and keeps 45s. Scans are budgeted
+     * by mode: turbo quick, balanced near its internal ~120s
+     * scan budget, heavier modes longer.
+     */
+    fun attemptTimeoutMs(settings: Settings, rememberedAttempt: Boolean): Long =
+        when {
+            rememberedAttempt -> 18_000L
+            settings.peer.isNotBlank() -> 45_000L
+            else -> when (settings.scan) {
+                "turbo" -> 40_000L
+                "balanced" -> 130_000L
+                "thorough" -> 150_000L
+                else -> 180_000L
+            }
+        }
 
     // ── Validation (nothing reaches argv unless it matches upstream) ──
 
@@ -467,11 +557,24 @@ object AetherCore {
     // starts used to both spawn, the overwritten session leaking
     // a live child process nobody could stop.
     private val sessionLock = Any()
+    // Serializes identity-file swap against process spawn, so a
+    // register finishing mid-connect cannot swap keys under a
+    // starting tunnel (and vice versa).
+    private val identityLock = Any()
     private val cancelFlag = AtomicBoolean(false)
     private val opCancelFlag = AtomicBoolean(false)
 
     /** Called (off the main thread) when a connected tunnel dies. */
     @Volatile var onTunnelDied: ((String) -> Unit)? = null
+
+    /**
+     * Log tail of the last failed start attempt. A scan that
+     * selected a gateway but timed out before the tunnel validated
+     * still names that gateway here, so the caller can retry it
+     * pinned for a few seconds instead of rescanning from zero.
+     */
+    @Volatile var lastFailedLines: List<String> = emptyList()
+        private set
 
     val runningPort: Int? get() = session?.takeIf { it.alive() }?.port
     val isRunning: Boolean get() = session?.alive() == true
@@ -531,6 +634,7 @@ object AetherCore {
         settings: Settings,
         timeoutMs: Long,
         onLine: (String) -> Unit = {},
+        onlyIfIdle: Boolean = false,
     ): Session {
         val problem = validate(settings)
         check(problem.isEmpty()) { "Invalid Aether settings: $problem" }
@@ -540,7 +644,14 @@ object AetherCore {
         val dir = identityDir(context)
         val port = freePort()
         val args = settings.args(port, File(dir, "aether.toml").absolutePath)
-        val started = synchronized(sessionLock) {
+        val started = synchronized(identityLock) {
+          synchronized(sessionLock) {
+            // Scan/register path: the caller's isRunning check and
+            // this start were not atomic, so a fresh WARP connect
+            // landing between them was killed by the scan.
+            check(!onlyIfIdle || session?.alive() != true) {
+                "Disconnect WARP before scanning"
+            }
             val previous = session
             session = null
             previous?.stop()
@@ -551,6 +662,7 @@ object AetherCore {
                 throw IllegalStateException("Aether core could not start", e)
             }
             Session(process, port, settings, onLine).also { session = it }
+          }
         }
         val t0 = System.currentTimeMillis()
         try {
@@ -572,7 +684,10 @@ object AetherCore {
                 Thread.sleep(250)
             }
         } catch (e: Throwable) {
-            if (session === started) session = null
+            lastFailedLines = started.lines()
+            synchronized(sessionLock) {
+                if (session === started) session = null
+            }
             started.stop()
             throw e
         }
@@ -581,8 +696,13 @@ object AetherCore {
     private fun watchDeath(watched: Session) {
         Thread {
             while (watched.alive()) Thread.sleep(500)
-            if (session === watched) {
-                session = null
+            val died = synchronized(sessionLock) {
+                if (session === watched) {
+                    session = null
+                    true
+                } else false
+            }
+            if (died) {
                 runCatching { onTunnelDied?.invoke(watched.lastLog()) }
             }
         }.apply { isDaemon = true }.start()
@@ -634,9 +754,16 @@ object AetherCore {
     ): String {
         check(!isRunning) { "Disconnect WARP before scanning" }
         val concrete = if (settings.protocol == "auto") {
-            autoPlan(settings).first()
+            // Manual endpoint scan is a single attempt with no
+            // fallback: use the user's full scan mode, not the
+            // connect plan's quick turbo first step.
+            autoPlan(settings).firstOrNull { it.scan == settings.scan }
+                ?: autoPlan(settings).first()
         } else settings
-        val started = start(context, concrete.copy(peer = ""), timeoutMs, onLine)
+        val started = start(
+            context, concrete.copy(peer = ""), timeoutMs, onLine,
+            onlyIfIdle = true
+        )
         try {
             var endpoint: String? = null
             val deadline = System.currentTimeMillis() + 2000
@@ -646,7 +773,9 @@ object AetherCore {
             }
             return endpoint ?: error("Aether scan did not report an endpoint")
         } finally {
-            stop()
+            // Only our own scan session: stop() here killed a fresh
+            // WARP session that started while the scan finished.
+            cancelIf(started)
         }
     }
 
@@ -703,12 +832,12 @@ object AetherCore {
                 opSession = null
                 op.stop()
             }
-            for (file in files) {
-                val from = File(scratch, file)
-                val target = File(dir, file)
-                if (!from.renameTo(target)) {
-                    from.copyTo(target, overwrite = true)
-                    from.delete()
+            synchronized(identityLock) {
+                // A connect may have started while registration
+                // ran; swapping keys under it breaks its identity.
+                check(!isRunning) { "Disconnect WARP before generating keys" }
+                check(swapIdentityFiles(dir, scratch, files)) {
+                    "WARP key generation failed"
                 }
             }
         } finally {
@@ -721,6 +850,55 @@ object AetherCore {
         val current = opSession
         opSession = null
         current?.stop()
-        cancel()
+        // No cancel() here: cancelling a key-generation/scan op
+        // must never kill a live/fresh WARP tunnel session.
+    }
+
+    /**
+     * All-or-nothing identity swap: every new file lands via a
+     * temp file + rename in the target dir (never copyTo, which
+     * truncates the live file in place), old files are backed up
+     * first, and any failure restores the complete old identity
+     * instead of leaving a mixed old/new key set.
+     */
+    internal fun swapIdentityFiles(
+        dir: File, scratch: File, files: List<String>
+    ): Boolean {
+        val stamp = System.nanoTime().toString()
+        val backups = mutableMapOf<String, File?>()
+        val placed = mutableListOf<String>()
+        return try {
+            for (file in files) {
+                val target = File(dir, file)
+                backups[file] = if (target.isFile) {
+                    File(dir, "$file.bak-$stamp").also {
+                        check(target.renameTo(it)) { "backup failed" }
+                    }
+                } else null
+            }
+            for (file in files) {
+                val tmp = File(dir, "$file.new-$stamp")
+                File(scratch, file).copyTo(tmp, overwrite = true)
+                check(tmp.renameTo(File(dir, file))) { "place failed" }
+                placed += file
+            }
+            backups.values.forEach { it?.delete() }
+            true
+        } catch (e: Exception) {
+            // Roll back: remove placed new files, restore backups.
+            placed.forEach { runCatching { File(dir, it).delete() } }
+            backups.forEach { (file, backup) ->
+                if (backup != null) {
+                    runCatching {
+                        File(dir, file).delete()
+                        backup.renameTo(File(dir, file))
+                    }
+                }
+            }
+            files.forEach {
+                runCatching { File(dir, "$it.new-$stamp").delete() }
+            }
+            false
+        }
     }
 }

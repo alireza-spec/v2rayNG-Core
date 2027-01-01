@@ -120,13 +120,24 @@ class AetherCoreTest {
         // ECH-off fallback: provisioning must survive a dead DNS.
         assertTrue(plan.drop(1).none { it.ech })
         assertEquals("h3", plan[4].transport)
-        // ECH off (the settings default) dedupes the first two
-        // attempts into one first-round MASQUE H2.
+        // ECH off (the settings default): quick turbo MASQUE scan
+        // first, then the full balanced scan, then the other
+        // protocols on turbo only -- never the 2100-candidate
+        // balanced sweep repeated per protocol.
         val echOff = AetherCore.autoPlan(AetherCore.Settings(fragment = true))
         assertEquals(
-            listOf("masque", "gool", "mim", "masque", "wg"),
+            listOf("masque", "masque", "gool", "mim", "masque", "wg"),
             echOff.map { it.protocol }
         )
+        assertEquals(
+            listOf("turbo", "balanced", "turbo", "turbo", "turbo", "turbo"),
+            echOff.map { it.scan }
+        )
+        // A heavier scan mode the user picked is never downgraded.
+        val thorough = AetherCore.autoPlan(
+            AetherCore.Settings(scan = "thorough")
+        )
+        assertTrue(thorough.all { it.scan == "thorough" })
         assertTrue(echOff.none { it.ech })
         // Fragment off is respected, never forced back on.
         assertTrue(
@@ -192,6 +203,85 @@ class AetherCoreTest {
             rememberedTransport = "h2"
         )
         assertTrue(garbage.none { it.peer.isNotBlank() })
+    }
+
+    @Test
+    fun autoPlanRetriesSeveralRememberedGatewaysBeforeScanning() {
+        val gateways = listOf(
+            AetherCore.RememberedGateway("masque", "h2", "162.159.199.253:443"),
+            AetherCore.RememberedGateway("masque", "h2", "162.159.198.2:443"),
+            AetherCore.RememberedGateway("wg", "h2", "162.159.192.1:2408"),
+            AetherCore.RememberedGateway("masque", "h2", "162.159.198.3:443"),
+            // Duplicate of the first: never retried twice.
+            AetherCore.RememberedGateway("masque", "h2", "162.159.199.253:443"),
+        )
+        val plan = AetherCore.autoPlan(AetherCore.Settings(), gateways)
+        // Newest three pinned first (no scan), then scan attempts.
+        assertEquals(
+            listOf(
+                "162.159.199.253:443", "162.159.198.2:443",
+                "162.159.192.1:2408"
+            ),
+            plan.take(3).map { it.peer }
+        )
+        assertTrue(plan.drop(3).all { it.peer.isBlank() })
+        // Pinned protocol reuses only its own gateways, then scans.
+        val pinned = AetherCore.autoPlan(
+            AetherCore.Settings(protocol = "masque"), gateways
+        )
+        assertEquals(
+            listOf("162.159.199.253:443", "162.159.198.2:443", ""),
+            pinned.map { it.peer }
+        )
+        assertTrue(pinned.all { it.scan == "balanced" })
+    }
+
+    @Test
+    fun warpAttemptBudgetsAreBounded() {
+        // Dead remembered gateway: seconds, not a minute.
+        assertEquals(
+            18_000L,
+            AetherCore.attemptTimeoutMs(
+                AetherCore.Settings(
+                    protocol = "masque", peer = "162.159.198.2:443"
+                ),
+                rememberedAttempt = true
+            )
+        )
+        // Manual peer keeps a generous budget.
+        assertEquals(
+            45_000L,
+            AetherCore.attemptTimeoutMs(
+                AetherCore.Settings(
+                    protocol = "masque", peer = "162.159.198.2:443"
+                ),
+                rememberedAttempt = false
+            )
+        )
+        assertEquals(
+            40_000L,
+            AetherCore.attemptTimeoutMs(
+                AetherCore.Settings(protocol = "masque", scan = "turbo"),
+                rememberedAttempt = false
+            )
+        )
+        assertEquals(
+            130_000L,
+            AetherCore.attemptTimeoutMs(
+                AetherCore.Settings(protocol = "masque", scan = "balanced"),
+                rememberedAttempt = false
+            )
+        )
+        // Whole plan capped; heavier user scan mode gets more.
+        assertEquals(270_000L, AetherCore.totalBudgetMs(AetherCore.Settings()))
+        assertEquals(
+            360_000L,
+            AetherCore.totalBudgetMs(AetherCore.Settings(scan = "ironclad"))
+        )
+        // Worst auto plan fits the cap with room for proofs:
+        // 3 remembered + turbo + balanced + 4 turbo fallbacks.
+        val worst = 3 * 18_000L + 40_000L + 130_000L + 4 * 40_000L
+        assertTrue(worst > AetherCore.totalBudgetMs(AetherCore.Settings()))
     }
 
     @Test
@@ -305,6 +395,33 @@ class AetherCoreTest {
         assertTrue(head.any { !it.h3 && !it.fingerprint })
         assertTrue(head.any { it.fragment })
         assertTrue(head.none { it.h3 })
+    }
+
+    @Test
+    fun identitySwapIsAllOrNothing() {
+        val dir = java.nio.file.Files.createTempDirectory("aether-id").toFile()
+        val scratch = java.nio.file.Files.createTempDirectory("aether-new").toFile()
+        try {
+            java.io.File(dir, "aether.toml").writeText("old-wg")
+            java.io.File(dir, "aether-masque.toml").writeText("old-masque")
+            java.io.File(scratch, "aether.toml").writeText("new-wg")
+            java.io.File(scratch, "aether-masque.toml").writeText("new-masque")
+            assertTrue(AetherCore.swapIdentityFiles(
+                dir, scratch, listOf("aether.toml", "aether-masque.toml")))
+            assertEquals("new-wg", java.io.File(dir, "aether.toml").readText())
+            assertEquals("new-masque", java.io.File(dir, "aether-masque.toml").readText())
+            // Missing second file: complete old identity restored.
+            java.io.File(scratch, "aether-masque.toml").delete()
+            assertFalse(AetherCore.swapIdentityFiles(
+                dir, scratch, listOf("aether.toml", "aether-masque.toml")))
+            assertEquals("new-wg", java.io.File(dir, "aether.toml").readText())
+            assertEquals("new-masque", java.io.File(dir, "aether-masque.toml").readText())
+            assertTrue(dir.listFiles().orEmpty().none {
+                it.name.contains(".bak-") || it.name.contains(".new-")
+            })
+        } finally {
+            dir.deleteRecursively(); scratch.deleteRecursively()
+        }
     }
 
     @Test

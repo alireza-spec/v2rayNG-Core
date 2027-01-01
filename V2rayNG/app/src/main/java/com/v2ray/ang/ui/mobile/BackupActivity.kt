@@ -1,6 +1,7 @@
 package com.v2ray.ang.ui.mobile
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.viewModels
 import androidx.annotation.StringRes
@@ -126,20 +127,22 @@ class BackupActivity : HelperBaseComponentActivity() {
 
     private fun backupViaLocal() {
         val appName = getString(R.string.app_name)
-        val defaultFileName = viewModel.generateBackupFileName(appName)
-
-        launchCreateDocument(defaultFileName) { uri ->
-            if (uri != null) {
-                viewModel.exportBackupToUri(cacheDir, appName, uri)
-            }
-        }
+        launchCreateDocument(viewModel.generateBackupFileName(appName))
     }
 
     private fun restoreViaLocal() {
-        launchFileChooser { uri ->
-            if (uri != null) {
-                viewModel.restoreFromUri(cacheDir, uri)
-            }
+        launchFileChooser()
+    }
+
+    override fun onCreateDocumentResult(uri: Uri?) {
+        if (uri != null) {
+            viewModel.exportBackupToUri(cacheDir, getString(R.string.app_name), uri)
+        }
+    }
+
+    override fun onFileChooserResult(uri: Uri?) {
+        if (uri != null) {
+            viewModel.restoreFromUri(cacheDir, uri)
         }
     }
 }

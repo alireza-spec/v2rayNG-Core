@@ -250,7 +250,20 @@ object SilcoCdnFronting {
 
     // ── Settings (MMKV, consumed on the next config build) ──────────────
 
-    fun enabled(): Boolean = MmkvManager.decodeSettingsBool(K_ENABLED, false)
+    // Smart's CDN stage leases fronting in memory instead of
+    // flipping the persisted toggle: flipping it clobbered a user
+    // toggle made during the stage, and a process death mid-stage
+    // left fronting on forever. A lease dies with the process.
+    @Volatile private var smartLeaseCount = 0
+    fun acquireSmartLease() { synchronized(this) { smartLeaseCount++ } }
+    fun releaseSmartLease() {
+        synchronized(this) { if (smartLeaseCount > 0) smartLeaseCount-- }
+    }
+    fun enabled(): Boolean =
+        smartLeaseCount > 0 || MmkvManager.decodeSettingsBool(K_ENABLED, false)
+    /** Persisted user toggle only, ignoring any Smart lease. */
+    fun storedEnabled(): Boolean =
+        MmkvManager.decodeSettingsBool(K_ENABLED, false)
     fun setEnabled(v: Boolean) = MmkvManager.encodeSettings(K_ENABLED, v)
     fun cleanIp(): String = MmkvManager.decodeSettingsString(K_CLEAN_IP).orEmpty().trim()
     fun setCleanIp(v: String) = MmkvManager.encodeSettings(K_CLEAN_IP, v.trim())
@@ -523,27 +536,41 @@ object SilcoCdnFronting {
         val out = profile.copy()
         if (useIp) {
             val original = out.server.orEmpty().trim()
-            out.server = ip
-            if (tls && out.sni.isNullOrBlank()) {
-                out.sni = when {
-                    !out.host.isNullOrBlank() -> out.host!!.trim()
-                    isValidFrontHost(original) && original.isNotEmpty() -> original
-                    else -> out.sni
-                }
+            // Host may be a comma list and/or carry a port
+            // ("a.com,b.com", "a.com:443"): copying it verbatim
+            // into SNI/:authority produced an invalid TLS name
+            // and every fronted handshake failed.
+            val realName = listOf(
+                out.sni, out.host, out.authority, original
+            ).firstNotNullOfOrNull { candidate ->
+                candidate?.split(",")?.firstOrNull()?.trim()
+                    ?.substringBefore(":")?.trim()
+                    ?.takeIf { it.isNotEmpty() && isValidFrontHost(it) }
             }
-            if (out.host.isNullOrBlank()) {
-                out.host = when {
-                    !out.sni.isNullOrBlank() -> out.sni!!.trim()
-                    isValidFrontHost(original) && original.isNotEmpty() -> original
-                    else -> out.host
+            if (realName == null) {
+                // No real name anywhere (address already an IP,
+                // SNI/Host/authority blank): swapping in the clean
+                // IP leaves the CDN nothing to route by and the
+                // builder would send Host=<clean IP>. Keep the
+                // original address; front/SNI options below may
+                // still apply on their own.
+                LogUtil.w(
+                    AppConfig.TAG,
+                    "CDN fronting: no real host name for ${profile.remarks}, " +
+                        "clean IP not applied"
+                )
+            } else {
+                out.server = ip
+                if (tls && out.sni.isNullOrBlank()) out.sni = realName
+                if (out.host.isNullOrBlank()) out.host = realName
+                // gRPC routes by :authority, not Host; keep it
+                // pointing at the real name (never the clean IP,
+                // never a comma list) after the address swap.
+                if (out.network.orEmpty().trim().lowercase() == "grpc" &&
+                    out.authority.isNullOrBlank()
+                ) {
+                    out.authority = realName
                 }
-            }
-            // gRPC routes by :authority, not Host; keep it pointing at
-            // the real name after the address becomes an IP.
-            if (out.network.orEmpty().trim().lowercase() == "grpc" &&
-                out.authority.isNullOrBlank() && !out.sni.isNullOrBlank()
-            ) {
-                out.authority = out.sni
             }
         }
         if (useFront) out.sni = front
@@ -856,17 +883,23 @@ object SilcoCdnFronting {
         transport: CdnTransport = transport(),
         onProgress: (done: Int, total: Int, results: Map<String, Long>) -> Unit
     ): Map<String, Long> {
-        val random = Random(System.nanoTime())
         val ranges = rangesFor(type)
         val savedIp = cleanIp().takeIf { it.isNotEmpty() && isIpv4(it) }
         val results = LinkedHashMap<String, Long>()
         var done = 0
         val semaphore = Semaphore(4)
+        // Bounded + deduped: an unbounded pasted host list spawned
+        // an async per entry on a weak phone.
+        val boundedHosts = hosts.map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }.distinct().take(200)
         coroutineScope {
-            hosts.map { host ->
+            boundedHosts.map { host ->
                 async(Dispatchers.IO) {
                     semaphore.withPermit {
                         coroutineContext.ensureActive()
+                        // kotlin Random is not thread-safe; sharing
+                        // one across workers corrupted its state.
+                        val random = Random(System.nanoTime() xor host.hashCode().toLong())
                         var ms = -1L
                         for (attempt in 0 until 3) {
                             if (ms > 0) break
@@ -881,7 +914,7 @@ object SilcoCdnFronting {
                         synchronized(results) {
                             results[host] = ms
                             done++
-                            onProgress(done, hosts.size, LinkedHashMap(results))
+                            onProgress(done, boundedHosts.size, LinkedHashMap(results))
                         }
                     }
                 }
@@ -913,7 +946,9 @@ object SilcoCdnFronting {
         // bound the attempts, or this loop never ends and Stop
         // cannot interrupt it.
         val addressSpace = ranges.sumOf { 1L shl (32 - it.substringAfter('/').toInt()) }
-        val target = minOf(count.toLong(), addressSpace).toInt()
+        // Hard cap whatever the caller asks: scan pressure on a
+        // weak phone/network is bounded here, not by the UI.
+        val target = minOf(count.coerceIn(1, 1000).toLong(), addressSpace).toInt()
         val candidates = LinkedHashSet<String>()
         var guard = 0
         while (candidates.size < target && guard++ < target * 40 + 40) {
@@ -948,23 +983,29 @@ object SilcoCdnFronting {
         // Stage 2: five probes each for the 30 fastest; stable only.
         val top = found.sortedBy { it.ms }.take(30)
         var done2 = 0
+        // Stage 2 used to run all 30 re-probes concurrently (30
+        // simultaneous TLS handshakes) while stage 1 was capped;
+        // same weak-phone cap applies here.
+        val semaphore2 = Semaphore(scanConcurrency())
         val retested = coroutineScope {
             top.map { hit ->
                 async(Dispatchers.IO) {
-                    val times = mutableListOf<Long>()
-                    repeat(5) {
-                        coroutineContext.ensureActive()
-                        probeCdnIp(hit.ip, sni, type, transport)?.let { times += it.ms }
+                    semaphore2.withPermit {
+                        val times = mutableListOf<Long>()
+                        repeat(5) {
+                            coroutineContext.ensureActive()
+                            probeCdnIp(hit.ip, sni, type, transport)?.let { times += it.ms }
+                        }
+                        synchronized(found) {
+                            done2++
+                            onProgress(2, done2, top.size, emptyList())
+                        }
+                        if (times.isEmpty()) null else hit.copy(
+                            ms = times.sorted()[times.size / 2],
+                            ok = times.size,
+                            tries = 5
+                        )
                     }
-                    synchronized(found) {
-                        done2++
-                        onProgress(2, done2, top.size, emptyList())
-                    }
-                    if (times.isEmpty()) null else hit.copy(
-                        ms = times.sorted()[times.size / 2],
-                        ok = times.size,
-                        tries = 5
-                    )
                 }
             }.awaitAll().filterNotNull()
         }
@@ -1026,13 +1067,40 @@ object SilcoCdnFronting {
         // A stored profile must never carry the no-SNI sentinel: it
         // would survive into edits/exports as a blank-looking SNI.
         if (fronted.sni == NO_SNI_SENTINEL) fronted.sni = null
-        fronted.remarks = profile.remarks.trim().ifEmpty { "CDN" } + " (CDN)"
+        val baseName = profile.remarks.trim().ifEmpty { "CDN" } + " (CDN)"
         fronted.subscriptionId = ""
         fronted.addedTime = System.currentTimeMillis()
-        val existing = MmkvManager.decodeAllServerList().firstOrNull {
-            MmkvManager.decodeServerConfig(it)?.remarks == fronted.remarks
+        // Match by name AND connection identity: matching the name
+        // alone overwrote a different config that happened to be
+        // called "<remarks> (CDN)" (another server, or the user's
+        // own entry). A name taken by a different identity gets a
+        // numbered name instead of destroying that entry.
+        fun sameIdentity(other: ProfileItem): Boolean =
+            other.configType == fronted.configType &&
+                other.password == fronted.password &&
+                other.username == fronted.username &&
+                other.path == fronted.path &&
+                other.serviceName == fronted.serviceName
+        val all = MmkvManager.decodeAllServerList()
+            .mapNotNull { guid ->
+                MmkvManager.decodeServerConfig(guid)?.let { guid to it }
+            }
+        var name = baseName
+        var suffix = 2
+        while (true) {
+            val clash = all.firstOrNull { it.second.remarks == name }
+            when {
+                clash == null -> {
+                    fronted.remarks = name
+                    return MmkvManager.encodeServerConfig("", fronted)
+                }
+                sameIdentity(clash.second) -> {
+                    fronted.remarks = name
+                    return MmkvManager.encodeServerConfig(clash.first, fronted)
+                }
+                else -> name = "$baseName (${suffix++})"
+            }
         }
-        return MmkvManager.encodeServerConfig(existing.orEmpty(), fronted)
     }
 
     // SilcoNG AES export format (not MahsaNG-compatible; MahsaNG's

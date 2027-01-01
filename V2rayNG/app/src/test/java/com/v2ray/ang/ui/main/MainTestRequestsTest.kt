@@ -51,6 +51,39 @@ class MainTestRequestsTest {
     }
 
     @Test
+    fun parallelBatchesForDifferentGroupsNeverCancelEachOther() {
+        // User tests subscription A, then subscription B while A is
+        // still running: both batches stay live, finishing one
+        // leaves the other untouched.
+        val requests = MainTestRequests()
+        val a = requests.beginBulk("sub-a", total = 10, guids = listOf("a1"))
+        val b = requests.beginBulk("sub-b", total = 20, guids = listOf("b1"))
+        val c = requests.beginBulk("sub-c", total = 30)
+        assertEquals(3, requests.bulkCount)
+        assertEquals(a, requests.bulkByGroup("sub-a"))
+        assertEquals(b, requests.bulkById(b.id))
+        assertEquals(b, requests.completeBulk(b.id))
+        assertEquals(2, requests.bulkCount)
+        assertTrue(requests.isTesting)
+        assertEquals(a, requests.bulkByGroup("sub-a"))
+        assertEquals(c, requests.completeBulk(c.id))
+        assertEquals(a, requests.completeBulk(a.id))
+        assertFalse(requests.isTesting)
+    }
+
+    @Test
+    fun retestingSameGroupSupersedesOnlyThatGroup() {
+        val requests = MainTestRequests()
+        val other = requests.beginBulk("sub-b")
+        val first = requests.beginBulk("sub-a")
+        val second = requests.beginBulk("sub-a")
+        assertNull(requests.completeBulk(first.id))
+        assertEquals(other, requests.bulkByGroup("sub-b"))
+        assertEquals(second, requests.bulkByGroup("sub-a"))
+        assertEquals(2, requests.bulkCount)
+    }
+
+    @Test
     fun currentResultDoesNotFinishAnIndependentBulkTest() {
         val requests = MainTestRequests()
         val bulk = requests.beginBulk("") // All servers is a valid group ID.

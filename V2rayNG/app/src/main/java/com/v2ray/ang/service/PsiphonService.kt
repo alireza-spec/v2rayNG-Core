@@ -81,7 +81,14 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
     @Volatile private var replyTo: Messenger? = null
     @Volatile private var socksPort = 10818
     @Volatile private var httpPort = 10819
-    @Volatile private var expectedExits = 0
+    @Volatile private var startRequested = false
+    // Window in which an onExiting belongs to a tunnel we stopped
+    // ourselves. A counter leaked forever when stop() never produced
+    // onExiting (hang/kill), swallowing the next real unexpected exit.
+    @Volatile private var expectedExitUntilMs = 0L
+    private fun markExpectedExit() {
+        expectedExitUntilMs = System.currentTimeMillis() + 20_000
+    }
 
     // Underlying-network binding for this :psiphon process. The app
     // package is excluded from its own VPN, yet Psiphon's network
@@ -97,6 +104,7 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
     private val messenger = Messenger(Handler(Looper.getMainLooper()) { msg ->
         when (msg.what) {
             MSG_START -> {
+                startRequested = true
                 replyTo = msg.replyTo
                 generation = msg.data.getInt(KEY_GENERATION)
                 configJson = msg.data.getString(KEY_CONFIG) ?: "{}"
@@ -109,6 +117,7 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
                 // A stop older than the current start is stale.
                 if (gen >= generation) {
                     generation = gen
+                    startRequested = false
                     stopTunnel(killAfter = true)
                 }
             }
@@ -127,9 +136,20 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        // Sticky: the tunnel must survive the UI process and
-        // brief system pressure instead of dying silently.
-        return START_STICKY
+        if (intent == null && !startRequested) {
+            // System restart with no tunnel and no config (the
+            // config lives only in the MSG_START bundle, never
+            // persisted): a sticky foreground service here would
+            // show "SilcoNG Psiphon" forever with nothing behind
+            // it. The manager re-starts explicitly on reconnect.
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        // Not sticky for the same reason: a process restart cannot
+        // reconstruct config/generation/replyTo, so stickiness only
+        // ever produced a tunnel-less foreground service.
+        return START_NOT_STICKY
     }
 
     /**
@@ -206,9 +226,11 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
         // Service destroyed without MSG_STOP (system / stopService
         // race): the tunnel must not keep running invisibly in a
         // cached process with no notification and no owner.
+        startRequested = false
         val dying = tunnel
         tunnel = null
         if (dying != null) executor.execute { runCatching { dying.stop() } }
+        executor.shutdown()
         // Never leave the Psiphon foreground notification behind for
         // another lane (WARP/Smart/config) to be mislabelled by.
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
@@ -319,7 +341,7 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
             // Superseded by a newer start/stop while queued.
             if (gen != generation) return@execute
             try {
-                tunnel?.let { expectedExits++; runCatching { it.stop() } }
+                tunnel?.let { markExpectedExit(); runCatching { it.stop() } }
                 tunnel = null
                 // Re-assert the underlying bind right before dialing:
                 // a network switch since onCreate must not leave the
@@ -347,7 +369,7 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
             // A newer start queued behind this stop owns the
             // tunnel now; killing the process here would kill it.
             if (gen != generation) return@execute
-            if (tunnel != null) expectedExits++
+            if (tunnel != null) markExpectedExit()
             runCatching { tunnel?.stop() }
             tunnel = null
             send(MSG_EXITING)
@@ -365,31 +387,43 @@ class PsiphonService : Service(), PsiphonTunnel.HostService {
 
     override fun getContext(): Context = this
     override fun getPsiphonConfig(): String = configJson
-    override fun onConnecting() { if (tunnel != null) send(MSG_CONNECTING) }
+    // Callbacks carry no tunnel identity: after a stop/replace, a
+    // late callback from the dead tunnel must not be reported under
+    // the current generation as if the new tunnel produced it.
+    private fun callbackLive(): Boolean = startRequested && tunnel != null
+    override fun onConnecting() { if (callbackLive()) send(MSG_CONNECTING) }
     override fun onConnected() {
-        if (tunnel == null) return
+        if (!callbackLive()) return
         send(MSG_CONNECTED) { putInt(KEY_SOCKS, socksPort); putInt(KEY_HTTP, httpPort) }
     }
     override fun onListeningSocksProxyPort(port: Int) {
+        if (!callbackLive()) return
         if (port > 0) socksPort = port
         send(MSG_PORTS) { putInt(KEY_SOCKS, socksPort); putInt(KEY_HTTP, httpPort) }
     }
     override fun onListeningHttpProxyPort(port: Int) {
+        if (!callbackLive()) return
         if (port > 0) httpPort = port
         send(MSG_PORTS) { putInt(KEY_SOCKS, socksPort); putInt(KEY_HTTP, httpPort) }
     }
     override fun onStartedWaitingForNetworkConnectivity() {}
     override fun onAvailableEgressRegions(regions: MutableList<String>) {
+        if (!callbackLive()) return
         send(MSG_REGIONS) { putStringArrayList(KEY_REGIONS, ArrayList(regions)) }
     }
     override fun onDiagnosticMessage(message: String) {
         LogUtil.i(AppConfig.TAG, "Psiphon: $message")
     }
     override fun onUpstreamProxyError(message: String) {
+        if (!callbackLive()) return
         send(MSG_FAILED) { putString(KEY_MESSAGE, message) }
     }
     override fun onExiting() {
-        if (expectedExits > 0) { expectedExits--; return }
+        if (System.currentTimeMillis() < expectedExitUntilMs) {
+            expectedExitUntilMs = 0L
+            return
+        }
+        startRequested = false
         tunnel = null
         send(MSG_EXITING)
         // Unexpected engine exit: drop the foreground claim too,

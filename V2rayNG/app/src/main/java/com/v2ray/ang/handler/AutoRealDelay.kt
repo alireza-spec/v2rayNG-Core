@@ -87,9 +87,10 @@ object AutoRealDelay {
      * batch — serialized chained WireGuard included — is never
      * cancelled for taking long in total. Only a batch with no
      * result for this long is treated as a dead test process. The
-     * per-config probe cap is 45s, so 75s of silence is conclusive.
+     * per-config probe cap (45s by default, user-configurable), so
+     * cap + 30s of silence is conclusive.
      */
-    internal const val WATCHDOG_STALL_MS = 75_000L
+    internal fun watchdogStallMs(timeoutMs: Long): Long = timeoutMs + 30_000L
 
     internal fun watchdogMs(count: Int, concurrency: Int): Long {
         if (count <= 0) return 0L
@@ -466,7 +467,8 @@ object AutoRealDelay {
                     }
                 }, 5_000L, TimeUnit.MILLISECONDS)
             }
-        }, WATCHDOG_STALL_MS, TimeUnit.MILLISECONDS)
+        }, watchdogStallMs(SettingsManager.getRealDelayTestTimeoutMs()),
+            TimeUnit.MILLISECONDS)
     }
 
     private fun startNextLocked(ctx: Context) {

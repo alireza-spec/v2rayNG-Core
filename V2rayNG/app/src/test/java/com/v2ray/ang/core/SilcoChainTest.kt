@@ -68,6 +68,14 @@ class SilcoChainTest {
             SilcoChain.resolve(a, maxDepth = 99) { g, _ -> all[g] }.map { it.guid })
     }
 
+    @Test fun copyOfSelfIsNotAHop() {
+        // Same server/credentials under a new GUID = duplicate hop.
+        val copy = entry("a-copy", "A copy")
+        val a = entry("a", "A", after = "a-copy")
+        assertEquals(listOf("a"),
+            SilcoChain.resolve(a) { _, _ -> copy }.map { it.guid })
+    }
+
     @Test fun wireguardChainUsesDialerProxyNotProxySettings() {
         val wg = V2rayConfig.OutboundBean(tag = "proxy", protocol = "wireguard")
         wg.proxySettings = V2rayConfig.OutboundBean.ProxySettingsBean(tag = "hop", transportLayer = true)

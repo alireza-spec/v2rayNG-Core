@@ -33,7 +33,14 @@ data class MainUiState(
     // its list is pinned to the top (results rise live) unless the
     // user scrolls manually. Id distinguishes successive tests.
     val testScrollLockGroupId: String? = null,
+    // Parallel tests (Test All Subscriptions, or the user testing
+    // several subscriptions one by one): every testing list is
+    // pinned to its top at once, not just the selected one. The
+    // per-group lock id means starting/finishing one group's test
+    // never re-pins or unlocks another group's list.
+    val testScrollLockGroupIds: Set<String> = emptySet(),
     val testScrollLockId: Long = 0L,
+    val testScrollLockIds: Map<String, Long> = emptyMap(),
     val confirmRemove: Boolean = false,
     val doubleColumnDisplay: Boolean = false,
     val shareQRCodeBitmap: Bitmap? = null,
@@ -54,6 +61,8 @@ sealed interface MainAction {
     data object TestCurrentServer : MainAction
     data object TestAllServers : MainAction
     data object TestRealAllServers : MainAction
+    /** Real-delay test of every subscription, all in parallel. */
+    data object TestAllSubscriptions : MainAction
     data object RemoveAllServers : MainAction
     data object RemoveDuplicateServers : MainAction
     data object RemoveInvalidServers : MainAction
@@ -158,14 +167,35 @@ sealed class MainServiceEvent {
     data object SubUpdateFinish : MainServiceEvent()
 }
 
-/** Main-thread request ownership; a late reply must not complete a newer test. */
+/**
+ * Main-thread request ownership; a late reply must not complete a
+ * newer test. Bulk batches are per-group and independent: batches
+ * for different groups run in parallel and never cancel, replace
+ * or complete each other (Test All Subscriptions, or the user
+ * testing several subscriptions one by one). Only a new batch for
+ * the SAME group supersedes that group's previous batch.
+ */
 internal class MainTestRequests {
-    data class Bulk(val id: String, val groupId: String, val onlyTcp: Boolean = false)
+    data class Bulk(
+        val id: String,
+        val groupId: String,
+        val onlyTcp: Boolean = false,
+        /** Configs in this batch; aggregate progress across batches. */
+        val total: Int = 0,
+        /** GUIDs this batch probes, so another batch starting in
+         *  parallel never resets this batch's in-flight results. */
+        val guids: List<String> = emptyList()
+    )
 
     private var current: String? = null
-    var bulk: Bulk? = null
-        private set
-    val isTesting: Boolean get() = current != null || bulk != null
+    private val bulks = linkedMapOf<String, Bulk>()
+    val bulk: Bulk? get() = bulks.values.firstOrNull()
+    val bulkCount: Int get() = bulks.size
+    val bulkSnapshot: List<Bulk> get() = bulks.values.toList()
+    fun bulkById(id: String): Bulk? = bulks[id]
+    fun bulkByGroup(groupId: String): Bulk? =
+        bulks.values.firstOrNull { it.groupId == groupId }
+    val isTesting: Boolean get() = current != null || bulks.isNotEmpty()
 
     fun beginCurrent(): String = UUID.randomUUID().toString().also { current = it }
 
@@ -179,16 +209,24 @@ internal class MainTestRequests {
         current = null
     }
 
-    fun beginBulk(groupId: String, onlyTcp: Boolean = false): Bulk =
-        Bulk(UUID.randomUUID().toString(), groupId, onlyTcp).also { bulk = it }
-
-    fun completeBulk(id: String): Bulk? {
-        val request = bulk?.takeIf { it.id == id } ?: return null
-        bulk = null
-        return request
+    fun beginBulk(
+        groupId: String,
+        onlyTcp: Boolean = false,
+        total: Int = 0,
+        guids: List<String> = emptyList()
+    ): Bulk {
+        // Same group only: the previous batch for this group is
+        // superseded (its late replies no longer complete anything).
+        // Other groups' batches are untouched and keep running.
+        bulks.values.filter { it.groupId == groupId }
+            .forEach { bulks.remove(it.id) }
+        return Bulk(UUID.randomUUID().toString(), groupId, onlyTcp, total, guids)
+            .also { bulks[it.id] = it }
     }
 
+    fun completeBulk(id: String): Bulk? = bulks.remove(id)
+
     fun cancelBulk() {
-        bulk = null
+        bulks.clear()
     }
 }

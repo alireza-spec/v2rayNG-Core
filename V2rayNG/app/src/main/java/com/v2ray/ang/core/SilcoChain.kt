@@ -56,6 +56,10 @@ object SilcoChain {
         val maxHops = maxDepth.coerceIn(0, MAX_HOPS)
         val result = mutableListOf(entry)
         val visited = mutableSetOf(entry.guid)
+        // A copied profile (same server/credentials, new GUID) is
+        // still the same hop: chaining through a copy of itself is
+        // a duplicate hop, not a second server.
+        val visitedIdentities = mutableSetOf(identityOf(entry))
         var current = entry
         while (result.size - 1 < maxHops) {
             if (isExplicitAlone(current)) break
@@ -65,10 +69,17 @@ object SilcoChain {
             if (guid == null && remarks == null) break
             val next = lookup(guid, remarks) ?: break
             if (next.guid in visited || !isChainable(next)) break
+            if (!visitedIdentities.add(identityOf(next))) break
             visited.add(next.guid)
             result.add(next)
             current = next
         }
         return result
     }
+
+    /** Connection identity ignoring chain pointers and metadata. */
+    private fun identityOf(entry: ProfileEntry): String =
+        entry.profile.duplicateIdentity()
+            .copy(chainAfterGuid = null, chainAfterRemarks = null)
+            .toString()
 }

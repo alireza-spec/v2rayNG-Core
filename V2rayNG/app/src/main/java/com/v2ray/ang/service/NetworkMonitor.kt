@@ -50,11 +50,18 @@ class NetworkMonitor(
         NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
+            // Never our own TUN: without NOT_VPN the request can be
+            // satisfied by the VPN itself, setUnderlyingNetworks
+            // self-loops and every core start looked like a handover
+            // (reloadCore), killing Psiphon tunnels on start.
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
             .build()
     }
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
+            val caps = connectivity.getNetworkCapabilities(network)
+            if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return
             val previous = upstream
             upstream = network
             onUnderlyingNetworksChanged(arrayOf(network))
@@ -64,11 +71,14 @@ class NetworkMonitor(
         }
 
         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-            // it's a good idea to refresh capabilities
+            if (networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
+            if (network != upstream) return
             onUnderlyingNetworksChanged(arrayOf(network))
         }
 
         override fun onLost(network: Network) {
+            if (network != upstream) return
+            upstream = null
             onUnderlyingNetworksChanged(null)
         }
     }

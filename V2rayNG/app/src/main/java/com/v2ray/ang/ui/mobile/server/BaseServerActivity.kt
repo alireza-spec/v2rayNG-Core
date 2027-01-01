@@ -165,11 +165,10 @@ abstract class BaseServerActivity : BaseComponentActivity() {
         }
     }
 
-    /** One chain candidate with its stored (last real) ping. */
+    /** One chain candidate; ping is always fresh, never stored. */
     private data class ChainOption(
         val label: String,
-        val entry: ProfileEntry,
-        val storedDelay: Long
+        val entry: ProfileEntry
     )
 
     /**
@@ -194,10 +193,7 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                     if (!seen.add(label)) label = "$label \u00b7 ${entry.guid.take(6)}"
                     return label
                 }
-                fun optionOf(entry: ProfileEntry) = ChainOption(
-                    labelOf(entry), entry,
-                    MmkvManager.decodeServerAffiliationInfo(entry.guid)?.testDelayMillis ?: 0L
-                )
+                fun optionOf(entry: ProfileEntry) = ChainOption(labelOf(entry), entry)
                 val all = MmkvManager.decodeAllServerList().asSequence()
                     .filter { it != editGuid }
                     .mapNotNull { guid ->
@@ -210,17 +206,10 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                             it.profile.remarks == selectedRemarks
                     }
                 val rest = all.filter { it.guid != selected?.guid && SilcoChain.isChainable(it) }
-                // Sorted ONCE by stored ping (best first, untested,
-                // dead last); live results never re-sort under the
-                // user's finger (scroll yank).
-                fun rank(delay: Long) = when {
-                    delay > 0 -> 0
-                    delay == 0L -> 1
-                    else -> 2
-                }
-                val sortedRest = rest.map { optionOf(it) }
-                    .sortedWith(compareBy({ rank(it.storedDelay) }, { it.storedDelay }))
-                listOfNotNull(selected?.let { optionOf(it) }) + sortedRest
+                // No stored-ping order: opening Chain runs a fresh
+                // live real-delay test of every candidate and the
+                // list auto-sorts by those fresh results only.
+                listOfNotNull(selected?.let { optionOf(it) }) + rest.map { optionOf(it) }
             }
         }
         val selectedLabel = options.firstOrNull { it.entry.guid == selectedGuid }?.label
@@ -244,11 +233,12 @@ abstract class BaseServerActivity : BaseComponentActivity() {
     }
 
     /**
-     * Chain picker: opening it light-pings (TCP) only the rows on
-     * screen plus the selected one — never a real-ping of hundreds —
-     * and shows each row's stored ping until a fresh one lands.
-     * Pings clear on every expand (no stale values), the list scrolls
-     * to the top once on expand, and rows never re-sort live.
+     * Chain picker: opening it instantly runs a live REAL-delay
+     * test (never TCP, never stored/old pings) of ALL candidates.
+     * The list is locked to the top while testing so fresh green
+     * results visibly rise; it auto-sorts live (best first,
+     * untested next, dead last). A manual user scroll unlocks
+     * the top lock for this opening only.
      */
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
@@ -261,49 +251,64 @@ abstract class BaseServerActivity : BaseComponentActivity() {
     ) {
         var expanded by rememberSaveable { mutableStateOf(false) }
         val pings = remember { mutableStateMapOf<String, Long>() }
-        val pinged = remember { mutableSetOf<String>() }
-        val workers = remember {
-            mutableListOf<com.v2ray.ang.service.RealPingWorkerService>()
+        var worker by remember {
+            mutableStateOf<com.v2ray.ang.service.RealPingWorkerService?>(null)
         }
+        var topLocked by remember { mutableStateOf(true) }
         val context = LocalContext.current
         val chainListState = rememberLazyListState()
 
-        fun pingGuids(guids: List<String>) {
-            val fresh = guids.filter { pinged.add(it) }
-            if (fresh.isEmpty()) return
-            val worker = com.v2ray.ang.service.RealPingWorkerService(
-                context.applicationContext, fresh, onlyTcp = true
+        fun rank(delay: Long?) = when {
+            delay != null && delay > 0 -> 0
+            delay == null -> 1
+            else -> 2
+        }
+        val sortedOptions = remember(options, pings.toMap()) {
+            options.sortedWith(
+                compareBy(
+                    { rank(pings[it.entry.guid]) },
+                    { pings[it.entry.guid] ?: Long.MAX_VALUE },
+                    { it.label.lowercase() }
+                )
+            )
+        }
+
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            onDispose { worker?.cancel() }
+        }
+        LaunchedEffect(expanded, options) {
+            worker?.cancel()
+            worker = null
+            if (!expanded || options.isEmpty()) return@LaunchedEffect
+            // Fresh open: old pings gone, top locked, test ALL now.
+            pings.clear()
+            topLocked = true
+            chainListState.scrollToItem(0)
+            val batch = com.v2ray.ang.service.RealPingWorkerService(
+                context.applicationContext,
+                options.map { it.entry.guid },
+                onlyTcp = false
             ) { event ->
                 if (event is com.v2ray.ang.dto.RealPingEvent.Result) {
                     pings[event.guid] = event.delayMillis
                 }
             }
-            workers += worker
-            worker.start()
+            worker = batch
+            batch.start()
         }
-
-        androidx.compose.runtime.DisposableEffect(Unit) {
-            onDispose { workers.forEach { it.cancel() }; workers.clear() }
+        // Keep pinned to top as live results re-sort, until the
+        // user scrolls manually.
+        LaunchedEffect(expanded, topLocked, sortedOptions) {
+            if (expanded && topLocked) chainListState.scrollToItem(0)
         }
         LaunchedEffect(expanded) {
-            if (!expanded) {
-                workers.forEach { it.cancel() }
-                workers.clear()
-                return@LaunchedEffect
-            }
-            // Fresh open: no stale pings, top once, selected pinged.
-            pings.clear()
-            pinged.clear()
-            chainListState.scrollToItem(0)
-            if (selectedGuid.isNotBlank()) pingGuids(listOf(selectedGuid))
-        }
-        // Ping rows as they become visible (and only those).
-        LaunchedEffect(expanded, options) {
             if (!expanded) return@LaunchedEffect
             androidx.compose.runtime.snapshotFlow {
-                chainListState.layoutInfo.visibleItemsInfo.map { it.key }
-            }.collect { keys ->
-                pingGuids(keys.filterIsInstance<String>())
+                chainListState.isScrollInProgress
+            }.collect { scrolling ->
+                if (scrolling && chainListState.firstVisibleItemIndex > 0) {
+                    topLocked = false
+                }
             }
         }
         ExposedDropdownMenuBox(
@@ -338,10 +343,9 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                     state = chainListState,
                     modifier = Modifier.heightIn(max = 420.dp)
                 ) {
-                    items(options, key = { it.entry.guid }) { option ->
+                    items(sortedOptions, key = { it.entry.guid }) { option ->
                         val entry = option.entry
                         val ping = pings[entry.guid]
-                            ?: option.storedDelay.takeIf { it != 0L }
                         DropdownMenuItem(
                             text = {
                                 Row(modifier = Modifier.fillMaxWidth()) {

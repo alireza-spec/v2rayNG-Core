@@ -107,7 +107,7 @@ internal val flagSpriteIndex = mapOf(
     "in" to (103 to 1.4953f),
     "io" to (104 to 2.0000f),
     "iq" to (105 to 1.4953f),
-    "ir" to (106 to 0.6687f),
+    "ir" to (106 to 1.7500f),
     "is" to (107 to 1.3913f),
     "it" to (108 to 1.4953f),
     "je" to (109 to 1.6667f),

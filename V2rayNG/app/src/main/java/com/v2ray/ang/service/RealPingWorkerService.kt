@@ -132,7 +132,8 @@ class RealPingWorkerService(
     private val totalCount = AtomicInteger(0)
 
     fun start() {
-        val capMs = if (onlyTcp) TCPING_TIMEOUT_MS else REAL_PING_TIMEOUT_MS
+        val capMs = if (onlyTcp) TCPING_TIMEOUT_MS
+        else SettingsManager.getRealDelayTestTimeoutMs()
         // Queueing for a permit is not probe time: a config in a later
         // wave must not burn its cap waiting. The queue wait itself is
         // bounded by the whole batch's waves so permits leaked to
@@ -239,6 +240,7 @@ class RealPingWorkerService(
         // grace. Real ping also pays TLS/WS handshake + generate_204.
         const val TCP_CONNECT_TIMEOUT_MS = 3_000
         const val TCPING_TIMEOUT_MS = 7_000L
+        /** Default per-config cap; user setting may change it. */
         const val REAL_PING_TIMEOUT_MS = 45_000L
 
         /** ALPN lists arrive as "h3", "H3,h2", "h2, h3-29", ...:

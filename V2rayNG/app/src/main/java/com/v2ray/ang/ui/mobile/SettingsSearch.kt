@@ -81,6 +81,7 @@ object SettingsSearch {
         Entry(5, R.string.title_advanced, R.string.title_system_vpn_settings, R.string.summary_system_vpn_settings, "System VPN settings Open Android VPN settings to configure Always-on VPN, if supported by this device. Advanced Settings"),
         Entry(5, R.string.title_advanced, R.string.title_pref_delay_test_url, null, "Real delay test URL Advanced Settings"),
         Entry(5, R.string.title_advanced, R.string.title_pref_real_ping_concurrency, null, "Concurrent real-delay tests Advanced Settings"),
+        Entry(5, R.string.title_advanced, R.string.title_pref_real_delay_test_timeout, null, "Real-delay timeout seconds per config Advanced Settings"),
         Entry(5, R.string.title_advanced, R.string.title_pref_delay_test_mode, null, "Delay test mode Advanced Settings"),
         Entry(5, R.string.title_advanced, R.string.title_pref_ip_api_url, null, "Current connection info test URL Advanced Settings"),
         Entry(5, R.string.title_advanced, R.string.title_pref_auto_remove_invalid_after_test, R.string.summary_pref_auto_remove_invalid_after_test, "Auto delete invalid config after testing Deleted config cannot be recovered. Advanced Settings"),

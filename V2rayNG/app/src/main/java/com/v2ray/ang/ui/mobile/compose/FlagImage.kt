@@ -15,8 +15,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -32,9 +30,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlin.math.cos
-import kotlin.math.max
-import kotlin.math.sin
 
 private val flagClipShape = RoundedCornerShape(3.dp)
 private val flagBorderColor = Color.White.copy(alpha = 0.18f)
@@ -81,24 +76,20 @@ private object FlagSpriteCache {
     }
 }
 
-/** Crisp flag artwork from bundled sprite; Iran is Lion and Sun vector, never current emblem. */
+/** Crisp flag artwork from bundled sprite; Iran cell is the exact Lion and Sun state flag. */
 @Composable
 fun FlagImage(code: String, height: Dp = 18.dp, modifier: Modifier = Modifier) {
     val cc = remember(code) { code.lowercase() }
     val entry = flagSpriteIndex[cc]
-    val aspect = if (cc == "ir") 1.75f else entry?.second ?: 1.5f
-    // Iran is drawn as vector and unknown codes as a plain rect: neither may
-    // trigger a sprite decode.
-    val needsSprite = cc != "ir" && entry != null
+    val aspect = entry?.second ?: 1.5f
+    val needsSprite = entry != null
     val sprite by FlagSpriteCache.bitmap.collectAsStateWithLifecycle()
     if (needsSprite && sprite == null) {
         val context = LocalContext.current
         LaunchedEffect(Unit) { FlagSpriteCache.ensureLoaded(context) }
     }
     Canvas(modifier.size(height * aspect, height).clip(flagClipShape)) {
-        if (cc == "ir") {
-            drawIranLionSun(size.width, size.height)
-        } else if (entry != null && sprite != null) {
+        if (entry != null && sprite != null) {
             val bmp = sprite ?: return@Canvas
             val cell = bmp.width / 16
             val idx = entry.first
@@ -114,47 +105,6 @@ fun FlagImage(code: String, height: Dp = 18.dp, modifier: Modifier = Modifier) {
         }
         drawRect(flagBorderColor, style = Stroke(1f))
     }
-}
-
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawIranLionSun(w: Float, h: Float) {
-    drawRect(Color(0xFF239F40), size = Size(w, h / 3))
-    drawRect(Color.White, topLeft = Offset(0f, h / 3), size = Size(w, h / 3))
-    drawRect(Color(0xFFDA0000), topLeft = Offset(0f, 2 * h / 3), size = Size(w, h / 3))
-    val cx = w / 2; val cy = h * 0.5f
-    val gold = Color(0xFFF2A900); val dark = Color(0xFF7A4A00)
-    val sun = Offset(cx, cy - h * 0.055f)
-    val rays = Path()
-    for (i in 0 until 24) {
-        val a = i * Math.PI / 12
-        val r1 = h * 0.062f; val r2 = h * if (i % 2 == 0) 0.118f else 0.098f
-        rays.moveTo(sun.x + r1 * cos(a - 0.055).toFloat(), sun.y + r1 * sin(a - 0.055).toFloat())
-        rays.lineTo(sun.x + r2 * cos(a).toFloat(), sun.y + r2 * sin(a).toFloat())
-        rays.lineTo(sun.x + r1 * cos(a + 0.055).toFloat(), sun.y + r1 * sin(a + 0.055).toFloat())
-        rays.close()
-    }
-    drawPath(rays, gold)
-    drawCircle(gold, h * 0.066f, sun)
-    val u = h / 100f
-    fun pt(x: Float, y: Float) = Offset(cx + x * u, cy + y * u)
-    val lion = Path().apply {
-        moveTo(pt(-9f, 12f).x, pt(-9f, 12f).y)
-        quadraticBezierTo(pt(-11f, 4f).x, pt(-11f, 4f).y, pt(-8f, 0f).x, pt(-8f, 0f).y)
-        quadraticBezierTo(pt(-13f, -3f).x, pt(-13f, -3f).y, pt(-12f, -8f).x, pt(-12f, -8f).y)
-        quadraticBezierTo(pt(-9f, -12f).x, pt(-9f, -12f).y, pt(-5f, -11f).x, pt(-5f, -11f).y)
-        quadraticBezierTo(pt(-2f, -8f).x, pt(-2f, -8f).y, pt(1f, -6f).x, pt(1f, -6f).y)
-        quadraticBezierTo(pt(7f, -7f).x, pt(7f, -7f).y, pt(10f, -4f).x, pt(10f, -4f).y)
-        quadraticBezierTo(pt(14f, -9f).x, pt(14f, -9f).y, pt(15f, -14f).x, pt(15f, -14f).y)
-        quadraticBezierTo(pt(17f, -8f).x, pt(17f, -8f).y, pt(14f, -2f).x, pt(14f, -2f).y)
-        quadraticBezierTo(pt(13f, 3f).x, pt(13f, 3f).y, pt(11f, 6f).x, pt(11f, 6f).y)
-        lineTo(pt(12f, 12f).x, pt(12f, 12f).y); lineTo(pt(8f, 12f).x, pt(8f, 12f).y)
-        quadraticBezierTo(pt(7f, 7f).x, pt(7f, 7f).y, pt(3f, 7f).x, pt(3f, 7f).y)
-        lineTo(pt(2f, 12f).x, pt(2f, 12f).y); lineTo(pt(-2f, 12f).x, pt(-2f, 12f).y)
-        quadraticBezierTo(pt(-3f, 7f).x, pt(-3f, 7f).y, pt(-6f, 7f).x, pt(-6f, 7f).y)
-        lineTo(pt(-6f, 12f).x, pt(-6f, 12f).y); close()
-    }
-    drawPath(lion, gold)
-    drawPath(lion, dark, style = Stroke(max(0.6f, u * 0.55f)))
-    drawLine(dark, pt(-8f, -2f), pt(-14f, -9f), max(1f, u * 1.1f), StrokeCap.Round)
 }
 
 private val whitespaceRun = Regex("\\s+")

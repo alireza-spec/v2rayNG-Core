@@ -1,6 +1,7 @@
 package com.v2ray.ang.ui.mobile.main
 
 import android.content.Intent
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -573,26 +574,34 @@ open class MainActivity : HelperBaseComponentActivity() {
     }
 
     private fun importConfigLocal(destinationId: String? = null) {
-        launchFileChooser { uri ->
-            if (uri == null) return@launchFileChooser
-            // Reading a picked config file on the main thread froze
-            // the UI for large files; read on IO, import on main.
-            lifecycleScope.launch {
-                try {
-                    val text = withContext(Dispatchers.IO) {
-                        contentResolver.openInputStream(uri)?.bufferedReader()
-                            ?.use { reader -> reader.readText() }
-                    }
-                    if (text != null) {
-                        mainViewModel.onAction(
-                            MainAction.ImportBatchConfig(text, destinationId)
-                        )
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (e: Exception) {
-                    LogUtil.e(AppConfig.TAG, "Failed to read content from URI", e)
+        // Same pending-destination pattern as the QR scanner: the
+        // picker result handler is bound at activity creation, so
+        // it cannot capture this call's destination.
+        pendingImportDestination = destinationId
+        launchFileChooser()
+    }
+
+    override fun onFileChooserResult(uri: Uri?) {
+        val destinationId = pendingImportDestination
+        pendingImportDestination = null
+        if (uri == null) return
+        // Reading a picked config file on the main thread froze
+        // the UI for large files; read on IO, import on main.
+        lifecycleScope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) {
+                    contentResolver.openInputStream(uri)?.bufferedReader()
+                        ?.use { reader -> reader.readText() }
                 }
+                if (text != null) {
+                    mainViewModel.onAction(
+                        MainAction.ImportBatchConfig(text, destinationId)
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                LogUtil.e(AppConfig.TAG, "Failed to read content from URI", e)
             }
         }
     }

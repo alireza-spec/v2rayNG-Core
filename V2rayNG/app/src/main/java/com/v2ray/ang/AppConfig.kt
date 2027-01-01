@@ -98,6 +98,9 @@ object AppConfig {
         "pref_auto_real_delay_after_adding_configs"
     const val DEFAULT_AUTO_REAL_DELAY_AFTER_CONFIGS = true
     const val PREF_REAL_PING_CONCURRENCY = "pref_real_ping_concurrency"
+    const val PREF_REAL_DELAY_TEST_TIMEOUT = "pref_real_delay_test_timeout"
+    /** Seconds; default keeps the previous fixed 45s per-config cap. */
+    const val DEFAULT_REAL_DELAY_TEST_TIMEOUT = "45"
     const val PREF_DELAY_TEST_MODE = "pref_delay_test_mode"
     const val PREF_LAN_SHARING_MODE = "pref_lan_sharing_mode"
     const val PREF_LAN_SHARING_BIND = "pref_lan_sharing_bind"

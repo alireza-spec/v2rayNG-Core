@@ -93,8 +93,26 @@ object MessageHelper {
                 }
 
                 AppConfig.MSG_MEASURE_CONFIG_CANCEL -> {
-                    // Do not wake up service just to cancel; stop only if it is already running.
-                    ctx.stopService(intent)
+                    if (requestId != null) {
+                        // Targeted cancel of ONE batch (superseded
+                        // same-group retest, that batch's watchdog):
+                        // deliver the message to the running service
+                        // so it cancels only that worker. stopService
+                        // here destroyed the whole service and killed
+                        // every other subscription's parallel test.
+                        // If the service is not running this starts
+                        // it foreground, it finds no such worker and
+                        // stops itself (CoreTestService).
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            ContextCompat.startForegroundService(ctx, intent)
+                        } else {
+                            ctx.startService(intent)
+                        }
+                    } else {
+                        // Explicit cancel-all: do not wake up service
+                        // just to cancel; stop only if it is running.
+                        ctx.stopService(intent)
+                    }
                 }
 
                 else -> {

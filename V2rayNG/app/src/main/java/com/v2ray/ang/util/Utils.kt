@@ -350,8 +350,43 @@ object Utils {
      * @return The URL string with illegal characters replaced.
      */
     fun fixIllegalUrl(str: String): String {
-        return str.replace(" ", "%20")
-            .replace("|", "%7C")
+        // Tolerant import: subscriptions in the wild carry unencoded
+        // JSON in query values (extra={...xmux...}), emoji/Persian
+        // fragments, spaces, malformed % escapes and even '#' inside
+        // a trojan password. Percent-encode every illegal byte
+        // (UTF-8) while keeping URI structure and valid %XX escapes,
+        // so URI() parses and decodeURIComponent restores the exact
+        // original values. A '#' before the authority's last '@'
+        // belongs to the password, not the fragment.
+        val input = str.trim()
+        val queryStart = input.indexOf('?').let { if (it < 0) input.length else it }
+        val authorityEnd = input.substring(0, queryStart).lastIndexOf('@')
+        val allowed = "-._~:/?#[]@!$&'()*+,;="
+        val out = StringBuilder(input.length)
+        var i = 0
+        while (i < input.length) {
+            val c = input[i]
+            when {
+                c == '%' -> {
+                    val hex = input.substring(i + 1, minOf(i + 3, input.length))
+                    if (hex.length == 2 && hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+                        out.append(input, i, i + 3); i += 3
+                    } else {
+                        out.append("%25"); i++
+                    }
+                }
+                c == '#' && i < authorityEnd -> { out.append("%23"); i++ }
+                c.code < 128 && (c.isLetterOrDigit() || c in allowed) -> { out.append(c); i++ }
+                else -> {
+                    val cp = input.codePointAt(i)
+                    String(Character.toChars(cp)).toByteArray(Charsets.UTF_8).forEach { b ->
+                        out.append('%').append("%02X".format(b.toInt() and 0xFF))
+                    }
+                    i += Character.charCount(cp)
+                }
+            }
+        }
+        return out.toString()
     }
 
     /**

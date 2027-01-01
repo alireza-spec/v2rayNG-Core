@@ -277,6 +277,8 @@
     <string name="title_pref_delay_test_url">প্রকৃত বিলম্ব পরীক্ষার URL</string>
     <string name="summary_pref_delay_test_url" translatable="false">URL</string>
     <string name="title_pref_real_ping_concurrency">একযোগে প্রকৃত বিলম্ব পরীক্ষা</string>
+    <string name="title_pref_real_delay_test_timeout">রিয়েল ডিলে টেস্টের সময়সীমা</string>
+    <string name="summary_pref_real_delay_test_timeout">%1$s সেকেন্ড</string>
 
     <string name="title_pref_ip_api_url">বর্তমান সংযোগের তথ্য পরীক্ষার URL</string>
     <string name="summary_pref_ip_api_url" translatable="false">URL</string>
@@ -385,6 +387,7 @@
     <string name="title_sub_update_more">সাবস্ক্রিপশন আপডেট (আরও)</string>
     <string name="title_ping_all_server">TCP বিলম্ব পরীক্ষা করুন (TCPing)</string>
     <string name="title_real_ping_all_server">প্রকৃত বিলম্ব পরীক্ষা করুন</string>
+    <string name="title_test_all_subscriptions">সব সাবস্ক্রিপশন টেস্ট করুন</string>
     <string name="title_user_asset_setting">অ্যাসেট ফাইল</string>
     <string name="title_sort_by_test_results">টেস্ট ফলাফল দ্বারা সাজানো</string>
     <string name="title_filter_config">কনফিগারেশন ফাইল ফিল্টার করুন</string>
@@ -724,6 +727,7 @@
     <string name="silco_select_configs">কনফিগ বেছে নিন</string>
     <string name="silco_export_selected">বেছে নেওয়াগুলো ক্লিপবোর্ডে এক্সপোর্ট করুন</string>
     <string name="silco_delete_selected">বেছে নেওয়া কনফিগ মুছুন</string>
+    <string name="silco_connect_selected">বেছে নেওয়া কনফিগগুলোতে সংযোগ করুন</string>
     <string name="silco_test_selected">বেছে নেওয়াগুলোর রিয়েল ডিলে টেস্ট করুন</string>
     <string name="silco_pin_configs">কনফিগ পিন করুন</string>
     <string name="silco_move_to">সরান…</string>

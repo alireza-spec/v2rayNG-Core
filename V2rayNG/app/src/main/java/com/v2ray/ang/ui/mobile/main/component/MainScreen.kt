@@ -562,6 +562,32 @@ fun MainScreen(
                             }
                             SelectionMenuAction.Delete ->
                                 showDeleteSelectedConfirm = true
+                            SelectionMenuAction.Connect -> {
+                                // Cycle in the order shown in the
+                                // list, not tap order: displayed
+                                // rows first (live-sorted/pinned),
+                                // then the group cache for rows a
+                                // search filter hides, then any
+                                // leftover selection.
+                                val listOrder = (
+                                    mainViewModel
+                                        .serverGroupState(selectionGroupId)
+                                        .value.rows.map { it.guid } +
+                                        mainViewModel.cachedServerGuids(
+                                            selectionGroupId
+                                        ).orEmpty()
+                                    ).distinct()
+                                val inListOrder = listOrder.toSet()
+                                val guidsInListOrder =
+                                    listOrder.filter { it in selectedGuids } +
+                                        selectedGuids.filter {
+                                            it !in inListOrder
+                                        }
+                                exitSelection()
+                                SilcoConnect.connectSelectedCycle(
+                                    context, guidsInListOrder
+                                )
+                            }
                             SelectionMenuAction.Pin -> {
                                 val guids = selectedGuids.toList()
                                 val groupId = selectionGroupId
@@ -636,6 +662,7 @@ fun MainScreen(
                             MainMoreMenuAction.SortByTestResults -> onAction(MainAction.SortByTestResults)
                             MainMoreMenuAction.TestAll -> onAction(MainAction.TestAllServers)
                             MainMoreMenuAction.TestAllRealPing -> onAction(MainAction.TestRealAllServers)
+                            MainMoreMenuAction.TestAllSubscriptions -> onAction(MainAction.TestAllSubscriptions)
                             MainMoreMenuAction.UpdateSubscriptions -> onAction(MainAction.UpdateSubscriptions)
                             MainMoreMenuAction.UpdateSubscriptionsMore -> showSubscriptionUpdateDialog = true
                         }
@@ -709,9 +736,12 @@ fun MainScreen(
                                 mainViewModel = mainViewModel,
                                 selectedGuid = selectedGuid,
                                 locateTarget = uiState.locateTarget,
-                                testScrollLockId = if (
-                                    uiState.testScrollLockGroupId == group.id
-                                ) uiState.testScrollLockId else 0L,
+                                // Per-group lock id: this list pins
+                                // only for its own test; another
+                                // group's test starting/finishing
+                                // must not re-pin or unlock it.
+                                testScrollLockId =
+                                    uiState.testScrollLockIds[group.id] ?: 0L,
                                 doubleColumnDisplay = doubleColumnDisplay,
                                 searchQuery = searchQuery,
                                 onSelectServer = { guid -> onAction(MainAction.SelectServer(guid)) },

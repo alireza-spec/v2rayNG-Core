@@ -401,6 +401,20 @@ object CoreConfigManager {
             chainOutbounds[i].proxySettings = null
             chainOutbounds[i].ensureSockopt().dialerProxy = chainOutbounds[i + 1].tag
         }
+        // Chained WireGuard: the WG packets ride inside the hop's
+        // transport, so a direct-link MTU (1420+) fragments or
+        // blackholes on weak/filtered links and the chain never
+        // connects. Cap chained WG at 1280 unless the user set a
+        // smaller MTU explicitly.
+        chainOutbounds.forEach { outbound ->
+            if (outbound.protocol.equals(
+                    com.v2ray.ang.enums.EConfigType.WIREGUARD.name, true
+                )
+            ) {
+                val mtu = outbound.settings?.mtu
+                if (mtu == null || mtu > 1280) outbound.settings?.mtu = 1280
+            }
+        }
 
         if (prepend) {
             v2rayConfig.outbounds.addAll(0, chainOutbounds)

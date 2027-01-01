@@ -197,6 +197,7 @@ fun SettingsScreen(
     var isBooted by rememberMmkvBool(AppConfig.PREF_IS_BOOTED, false)
     var delayTestUrl by rememberMmkvString(AppConfig.PREF_DELAY_TEST_URL, "")
     var realPingConcurrency by rememberMmkvString(AppConfig.PREF_REAL_PING_CONCURRENCY, "8")
+    var realDelayTestTimeout by rememberMmkvString(AppConfig.PREF_REAL_DELAY_TEST_TIMEOUT, AppConfig.DEFAULT_REAL_DELAY_TEST_TIMEOUT)
     var delayTestMode by rememberMmkvString(AppConfig.PREF_DELAY_TEST_MODE, "warm")
     var ipApiUrl by rememberMmkvString(AppConfig.PREF_IP_API_URL, "")
     var autoRemoveInvalidAfterTest by rememberMmkvBool(AppConfig.PREF_AUTO_REMOVE_INVALID_AFTER_TEST, false)
@@ -890,6 +891,21 @@ fun SettingsScreen(
                     values = listOf("4", "8", "16", "24", "32", "64"),
                     selectedValue = realPingConcurrency,
                     onSelected = { realPingConcurrency = it }
+                )
+                SettingsListItem(
+                    title = stringResource(R.string.title_pref_real_delay_test_timeout),
+                    entries = listOf(
+                        stringResource(R.string.summary_pref_real_delay_test_timeout, "5"),
+                        stringResource(R.string.summary_pref_real_delay_test_timeout, "10"),
+                        stringResource(R.string.summary_pref_real_delay_test_timeout, "15"),
+                        stringResource(R.string.summary_pref_real_delay_test_timeout, "20"),
+                        stringResource(R.string.summary_pref_real_delay_test_timeout, "30"),
+                        stringResource(R.string.summary_pref_real_delay_test_timeout, "45"),
+                        stringResource(R.string.summary_pref_real_delay_test_timeout, "60")
+                    ),
+                    values = listOf("5", "10", "15", "20", "30", "45", "60"),
+                    selectedValue = realDelayTestTimeout,
+                    onSelected = { realDelayTestTimeout = it }
                 )
                 SettingsListItem(
                     title = stringResource(R.string.title_pref_delay_test_mode),

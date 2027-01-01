@@ -278,6 +278,8 @@
     <string name="title_pref_delay_test_url">Real gecikmə sınağı URL-i</string>
     <string name="summary_pref_delay_test_url" translatable="false">URL</string>
     <string name="title_pref_real_ping_concurrency">Eyni vaxtda aparılan real gecikmə sınaqları</string>
+    <string name="title_pref_real_delay_test_timeout">Real gecikmə testi vaxtı</string>
+    <string name="summary_pref_real_delay_test_timeout">%1$s saniyə</string>
 
     <string name="title_pref_ip_api_url">Cari bağlantı məlumatı sınağı URL-i</string>
     <string name="summary_pref_ip_api_url" translatable="false">URL</string>
@@ -386,6 +388,7 @@
     <string name="title_sub_update_more">Abunəliyi yenilə (Daha çox)</string>
     <string name="title_ping_all_server">TCP gecikmələrini sınaqdan keçir (TCPing)</string>
     <string name="title_real_ping_all_server">Real gecikmələri sınaqdan keçir</string>
+    <string name="title_test_all_subscriptions">Bütün abunəlikləri sınaqdan keçir</string>
     <string name="title_user_asset_setting">Resurs faylları</string>
     <string name="title_sort_by_test_results">Sınaq nəticələrinə görə çeşidlə</string>
     <string name="title_filter_config">Konfiqurasiyaları filtrdən keçir</string>
@@ -726,6 +729,7 @@
     <string name="silco_select_configs">Konfiqurasiyaları seç</string>
     <string name="silco_export_selected">Seçilmişləri mübadilə buferinə ixrac et</string>
     <string name="silco_delete_selected">Seçilmiş konfiqurasiyaları sil</string>
+    <string name="silco_connect_selected">Seçilmiş konfiqurasiyalara qoşul</string>
     <string name="silco_test_selected">Seçilmişlərin real gecikməsini test et</string>
     <string name="silco_pin_configs">Konfiqurasiyaları sancaqla</string>
     <string name="silco_move_to">Köçür…</string>

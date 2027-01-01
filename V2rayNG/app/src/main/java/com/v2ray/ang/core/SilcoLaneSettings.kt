@@ -540,30 +540,78 @@ object SilcoLaneSettings {
     fun setAetherNat64(v: String) = MmkvManager.encodeSettings(K_AETHER_NAT64, v.trim())
 
     /**
-     * Last Aether gateway that carried proven traffic, stored as
-     * "protocol|transport|peer". The next connect tries it first and
-     * skips the ~120s scan; a manual peer setting still wins (see
-     * [AetherCore.autoPlan]). Cleared when the remembered gateway
-     * fails, refreshed on every proven connect.
+     * Aether gateways that carried proven traffic, newest first,
+     * stored one per line as "protocol|transport|peer" (the old
+     * single-gateway value is exactly one such line, so existing
+     * installs migrate untouched). The next connect retries them
+     * pinned and skips the scan; a manual peer setting still wins
+     * (see [AetherCore.autoPlan]). One dead cached gateway used to
+     * erase the only memory and force a full rescan: now only the
+     * dead entry is forgotten and older winners still get their
+     * short retry. Capped at four, refreshed on every proven
+     * connect.
      */
     data class AetherGateway(val protocol: String, val transport: String, val peer: String)
 
-    fun aetherLastGateway(): AetherGateway? {
-        val parts = str(K_AETHER_LAST_GATEWAY).split("|")
-        if (parts.size != 3) return null
-        val (protocol, transport, peer) = parts
-        if (protocol !in AetherCore.PROTOCOLS || protocol == "auto") return null
-        if (transport !in AetherCore.TRANSPORTS) return null
-        val hops = peer.split(",").map { it.trim() }
-        val want = if (protocol in setOf("gool-classic", "mim")) 2 else 1
-        if (hops.size != want || hops.any { !AetherCore.validPeer(it) }) return null
-        return AetherGateway(protocol, transport, peer)
+    internal fun parseAetherGateways(raw: String): List<AetherGateway> =
+        raw.lineSequence().mapNotNull { line ->
+            val parts = line.trim().split("|")
+            if (parts.size != 3) return@mapNotNull null
+            val (protocol, transport, peer) = parts
+            if (protocol !in AetherCore.PROTOCOLS || protocol == "auto") {
+                return@mapNotNull null
+            }
+            if (transport !in AetherCore.TRANSPORTS) return@mapNotNull null
+            val hops = peer.split(",").map { it.trim() }
+            val want = if (protocol in setOf("gool-classic", "mim")) 2 else 1
+            if (hops.size != want || hops.any { !AetherCore.validPeer(it) }) {
+                return@mapNotNull null
+            }
+            AetherGateway(protocol, transport, peer.trim())
+        }.distinctBy { it.protocol to it.peer }.take(4).toList()
+
+    internal fun mergeAetherGateways(
+        existing: List<AetherGateway>,
+        winner: AetherGateway
+    ): List<AetherGateway> =
+        (listOf(winner) + existing.filterNot {
+            it.protocol == winner.protocol && it.peer == winner.peer
+        }).take(4)
+
+    private fun storeAetherGateways(gateways: List<AetherGateway>) {
+        if (gateways.isEmpty()) {
+            MmkvManager.removeSettings(K_AETHER_LAST_GATEWAY)
+        } else {
+            MmkvManager.encodeSettings(
+                K_AETHER_LAST_GATEWAY,
+                gateways.joinToString("\n") {
+                    "${it.protocol}|${it.transport}|${it.peer}"
+                }
+            )
+        }
     }
+
+    fun aetherLastGateways(): List<AetherGateway> =
+        parseAetherGateways(str(K_AETHER_LAST_GATEWAY))
+
+    fun aetherLastGateway(): AetherGateway? = aetherLastGateways().firstOrNull()
 
     fun setAetherLastGateway(protocol: String, transport: String, peer: String) {
         if (protocol == "auto" || peer.isBlank()) return
-        MmkvManager.encodeSettings(
-            K_AETHER_LAST_GATEWAY, "$protocol|$transport|${peer.trim()}"
+        val winner = AetherGateway(protocol, transport, peer.trim())
+        if (parseAetherGateways(
+                "${winner.protocol}|${winner.transport}|${winner.peer}"
+            ).isEmpty()
+        ) return
+        storeAetherGateways(mergeAetherGateways(aetherLastGateways(), winner))
+    }
+
+    /** Forget one dead gateway only; older winners stay remembered. */
+    fun forgetAetherGateway(protocol: String, peer: String) {
+        storeAetherGateways(
+            aetherLastGateways().filterNot {
+                it.protocol == protocol && it.peer == peer.trim()
+            }
         )
     }
 
@@ -1153,7 +1201,7 @@ object SilcoLaneSettings {
      * local SOCKS endpoint cannot be dialed through a remote config, and
      * an upstream-proxy loop would form through the single core.
      */
-    fun selectPsiphonProfile(socksPort: Int) {
+    fun selectPsiphonProfile(socksPort: Int, forceAlone: Boolean = false): Boolean {
         val psiGuid = ensureProfile(SilcoConnect.PSIPHON_REMARKS) {
             ProfileItem(configType = EConfigType.SOCKS).apply {
                 remarks = SilcoConnect.PSIPHON_REMARKS
@@ -1161,7 +1209,7 @@ object SilcoLaneSettings {
                 serverPort = socksPort.toString()
             }
         }
-        val target = if (psiChain() == ChainMode.BEFORE) psiChainTarget() else null
+        val target = if (!forceAlone && psiChain() == ChainMode.BEFORE) psiChainTarget() else null
         if (psiChain() == ChainMode.BEFORE && target == null) {
             LogUtil.w(AppConfig.TAG, "Psiphon chain requested but no chainable config; Psiphon only")
         }
@@ -1171,8 +1219,10 @@ object SilcoLaneSettings {
             )
             MmkvManager.setSelectServer(chainGuid)
             LogUtil.i(AppConfig.TAG, "Psiphon chain: Psiphon -> $target")
+            return true
         } else {
             MmkvManager.setSelectServer(psiGuid)
+            return false
         }
     }
 

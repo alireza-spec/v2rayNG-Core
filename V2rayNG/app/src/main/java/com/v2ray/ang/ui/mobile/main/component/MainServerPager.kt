@@ -86,6 +86,7 @@ import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.moveItem
 import com.v2ray.ang.extension.nullIfBlank
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.core.SilcoConnect
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.ConfigHealthManager
 import com.v2ray.ang.handler.MmkvManager
@@ -745,6 +746,16 @@ private fun ServerListItem(
                 row.flagCode?.let { FlagImage(it, 20.dp); Spacer(Modifier.width(8.dp)) }
                 val titleStyle = MaterialTheme.typography.bodyLarge
                 Text(row.displayRemarks, Modifier.weight(1f), style = remember(titleStyle) { titleStyle.copy(lineBreak = LineBreak.Paragraph) }, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val cycleGuids by SilcoConnect.selectedCycleGuids.collectAsStateWithLifecycle()
+                if (row.guid in cycleGuids) {
+                    Icon(
+                        painterResource(R.drawable.ic_refresh_24dp),
+                        stringResource(R.string.silco_connect_selected),
+                        Modifier.size(14.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(2.dp))
+                }
                 if (isPinned) {
                     // Small faint pin beside the row options: pinned
                     // here, stays on top, still ping-tested.

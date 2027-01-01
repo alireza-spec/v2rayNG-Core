@@ -104,6 +104,10 @@ object SilcoConnect {
     }.getOrDefault(_mode.value)
 
     fun setMode(mode: Mode) {
+        // A mode change is a manual exit from the selected-config
+        // cycle; the newly chosen mode itself is kept (resetting
+        // it to Default here would undo the user's pick).
+        exitSelectedCycle(resetMode = false)
         _mode.value = mode
         MmkvManager.encodeSettings(KEY_MODE, mode.name)
         LogUtil.i(AppConfig.TAG, "SilcoConnect: connection mode set to $mode")
@@ -111,8 +115,56 @@ object SilcoConnect {
 
     /** Back to Default; the stored choice is cleared. */
     fun resetMode() {
+        exitSelectedCycle(resetMode = false)
+        applyModeDefault()
+    }
+
+    private fun applyModeDefault() {
         _mode.value = Mode.DEFAULT
         MmkvManager.removeSettings(KEY_MODE)
+    }
+
+    // ── Selected-config cycle ────────────────────────────────────
+    // User-selected configs only, tried in selection order, each
+    // gated by the same real-traffic proof as auto-switch. A
+    // failed attempt or a proven config that later drops waits
+    // 10s, then the next selected config is tried, looping among
+    // the selection forever until a manual exit (disconnect, mode
+    // change, normal/lane connect). Internal cycle switching uses
+    // only non-manual stops/starts, so it never triggers that
+    // exit. Engine: [connectSelectedCycle] / [runSelectedCycle].
+    private val _selectedCycleGuids =
+        MutableStateFlow<Set<String>>(emptySet())
+
+    /** GUIDs in the active cycle, for the UI cycle icon.
+     *  Empty when no cycle is running. */
+    val selectedCycleGuids: StateFlow<Set<String>> = _selectedCycleGuids
+
+    @Volatile private var cycleJob: Job? = null
+    @Volatile private var cycleGeneration = 0
+    private val cycleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private fun cycleActive(): Boolean =
+        _selectedCycleGuids.value.isNotEmpty() || cycleJob?.isActive == true
+
+    /**
+     * Manual exit from the cycle: cancels the loop and clears the
+     * icon state. Status/core teardown stays with the caller
+     * (disconnect/mode change/new connect each own theirs), so
+     * this never stops a core the next owner is about to use.
+     * [resetMode] returns the mode to Default, except when a
+     * newer mode was just chosen (mode change keeps its pick).
+     * No-op when no cycle is running, so internal lane/Smart
+     * calls through the same hooks are unaffected.
+     */
+    private fun exitSelectedCycle(resetMode: Boolean) {
+        if (!cycleActive()) return
+        cycleGeneration++
+        cycleJob?.cancel()
+        cycleJob = null
+        _selectedCycleGuids.value = emptySet()
+        if (resetMode) applyModeDefault()
+        LogUtil.i(AppConfig.TAG, "SilcoConnect: selected cycle exited")
     }
 
     /** Status text follows the app language (Auto = system), never hardcoded. */
@@ -283,6 +335,12 @@ object SilcoConnect {
         disconnectCurrent(context, sendStop = true)
 
     internal fun disconnectCurrent(context: Context, sendStop: Boolean) {
+        // Manual disconnect (every surface routes here, incl. the
+        // cross-process manual-stop broadcast) exits the cycle.
+        // Mode returns to Default only while Default is still the
+        // mode: a mode change already exited the cycle in setMode
+        // and its new pick must survive this teardown.
+        exitSelectedCycle(resetMode = _mode.value == Mode.DEFAULT)
         runCatching {
             MmkvManager.encodeSettings(
                 KEY_MANUAL_STOP_AT, System.currentTimeMillis()
@@ -524,6 +582,10 @@ object SilcoConnect {
     @Volatile private var psiLastRegion: String = ""
     @Volatile private var psiReconnecting = false
     @Volatile private var psiReconnectCount = 0
+    // When the current tunnel last proved traffic. The reconnect
+    // budget resets only after 2 min stable (like WARP): resetting
+    // on any brief proof let a flapping tunnel reconnect forever.
+    @Volatile private var psiStableSinceMs = 0L
     private val psiWatchdogScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private fun psiWildStrategyRes(strategy: SilcoLaneSettings.PsiWildStrategy): Int =
@@ -627,7 +689,12 @@ object SilcoConnect {
                 )
                 val timeoutSec = attempt?.timeoutSec ?: SilcoLaneSettings.psiTimeoutSec()
                 // Tunnel establish budget + slack for the two traffic proofs.
-                val deadline = System.currentTimeMillis() + (timeoutSec + 45) * 1000L
+                // Hard cap: a flapping tunnel (Connected sightings
+                // pushing the deadline out, drops resetting the
+                // no-traffic clock) must still end this attempt.
+                val hardDeadline = System.currentTimeMillis() +
+                    (timeoutSec + 45 + 150) * 1000L
+                var deadline = System.currentTimeMillis() + (timeoutSec + 45) * 1000L
                 var sawTunnel = false
                 var attemptDone = false
                 var tunnelUpSince = 0L
@@ -638,6 +705,13 @@ object SilcoConnect {
                     when (val s = PsiphonManager.state.value) {
                         is PsiphonManager.State.Connected -> {
                             sawTunnel = true
+                            // Proof window runs from tunnel-up, not
+                            // attempt start: a late tunnel on weak
+                            // internet still gets its full chance.
+                            deadline = minOf(
+                                hardDeadline,
+                                maxOf(deadline, System.currentTimeMillis() + 150_000)
+                            )
                             // Tunnel up is NOT device-connected: first prove
                             // traffic through Psiphon's own proxy, using the
                             // ports it actually bound (they differ if
@@ -666,6 +740,7 @@ object SilcoConnect {
                                             s.socksPort, s.httpPort
                                         )
                                     }
+                                    psiStableSinceMs = System.currentTimeMillis()
                                     _status.value = Status(
                                         Lane.PSIPHON, connected = true, message = msg,
                                         countryCode = probe.countryCode, pingMs = probe.pingMs, countryName = probe.country
@@ -675,7 +750,7 @@ object SilcoConnect {
                                 }
                                 // Psiphon only, or chain [Psiphon, config]
                                 // when the user chose "before config".
-                                SilcoLaneSettings.selectPsiphonProfile(s.socksPort)
+                                val chainChosen = SilcoLaneSettings.selectPsiphonProfile(s.socksPort)
                                 // Only claim connected after the VPN core is
                                 // up AND real traffic passes core -> Psiphon
                                 // SOCKS -> net.
@@ -694,6 +769,27 @@ object SilcoConnect {
                                         corePing = awaitTrafficProof(20_000)
                                     } else if (generation == psiGeneration) {
                                         corePing = null
+                                    }
+                                }
+                                if (corePing == null && generation == psiGeneration &&
+                                    PsiphonManager.state.value is PsiphonManager.State.Connected
+                                ) {
+                                    // Proven tunnel, core proof failed:
+                                    // retry the core on the SAME tunnel,
+                                    // and if a chain target was the
+                                    // problem fall back to Psiphon-only
+                                    // instead of killing Psiphon.
+                                    if (chainChosen) {
+                                        LogUtil.w(AppConfig.TAG,
+                                            "SilcoConnect: Psiphon chain target failed, Psiphon-only on same tunnel")
+                                        SilcoLaneSettings.selectPsiphonProfile(s.socksPort, forceAlone = true)
+                                    }
+                                    corePing = startCoreAndProve(context, startVpn)
+                                    if (corePing != null) {
+                                        delay(6_000)
+                                        if (generation == psiGeneration &&
+                                            PsiphonManager.state.value is PsiphonManager.State.Connected
+                                        ) corePing = awaitTrafficProof(20_000)
                                     }
                                 }
                                 if (generation != psiGeneration) {
@@ -723,6 +819,7 @@ object SilcoConnect {
                                             "ping ${corePing}ms" +
                                             if (wild) " (wild attempt $attemptNo/${attempts.size})" else ""
                                     )
+                                    psiStableSinceMs = System.currentTimeMillis()
                                     _status.value = Status(
                                         Lane.PSIPHON, connected = true, message = msg,
                                         countryCode = probe.countryCode, pingMs = corePing ?: 0L, countryName = probe.country
@@ -742,11 +839,11 @@ object SilcoConnect {
                                 attemptDone = true
                             } else {
                                 // Tunnel up but carrying nothing: give the
-                                // proxy proof 35s, then next Wild attempt
+                                // proxy proof 90s (weak links prove slowly), then next Wild attempt
                                 // instead of burning the whole deadline.
                                 if (tunnelUpSince == 0L) {
                                     tunnelUpSince = System.currentTimeMillis()
-                                } else if (System.currentTimeMillis() - tunnelUpSince > 35_000) {
+                                } else if (System.currentTimeMillis() - tunnelUpSince > 90_000) {
                                     LogUtil.w(
                                         AppConfig.TAG,
                                         "SilcoConnect: Psiphon tunnel up, no traffic" +
@@ -774,6 +871,10 @@ object SilcoConnect {
                         }
                         is PsiphonManager.State.Connecting -> {
                             sawTunnel = true
+                            // tunnelUpSince is cumulative across
+                            // flaps: resetting it on every drop let
+                            // a tunnel that never carries traffic
+                            // hold the attempt indefinitely.
                             delay(1_000)
                         }
                         is PsiphonManager.State.Idle -> {
@@ -887,7 +988,10 @@ object SilcoConnect {
             ) awaitTrafficProof(30_000) else probe?.pingMs
             if (generation != psiGeneration) return@launch
             if (probe != null && corePing != null) {
-                psiReconnectCount = 0
+                // Budget resets only once this proof has held for
+                // 2 min (checked in onPsiphonTunnelLost); a tunnel
+                // that drops again seconds later keeps counting.
+                psiStableSinceMs = System.currentTimeMillis()
                 val msg = psiphonConnectedMessage(ctx, corePing, probe)
                 LogUtil.i(AppConfig.TAG, "SilcoConnect: Psiphon reconnected, ping ${corePing}ms")
                 _status.value = Status(
@@ -913,6 +1017,12 @@ object SilcoConnect {
         if (_status.value.lane != Lane.PSIPHON && _status.value.lane != Lane.SMART) return
         if (!_status.value.connected && !psiReconnecting) return
         val ctx = context
+        if (psiStableSinceMs > 0 &&
+            System.currentTimeMillis() - psiStableSinceMs >= 120_000
+        ) {
+            psiReconnectCount = 0
+        }
+        psiStableSinceMs = 0L
         if (ctx != null && psiReconnectCount < 3) {
             psiReconnectCount++
             val count = psiReconnectCount
@@ -967,6 +1077,7 @@ object SilcoConnect {
     }
 
     fun disconnectPsiphon(context: Context, sendStop: Boolean = true) {
+        exitSelectedCycle(resetMode = _mode.value == Mode.DEFAULT)
         // Bump the generation first so a running Wild cycle stops at its
         // next check instead of reconnecting after the user disconnected.
         psiGeneration++
@@ -1028,16 +1139,61 @@ object SilcoConnect {
             .build()
         return try {
             val t0 = System.currentTimeMillis()
-            client.newCall(Request.Builder().url("http://cp.cloudflare.com/generate_204").build())
-                // Exactly 204: a captive portal / filter block
-                // page answering 200 is not tunnel proof.
-                .execute().use { if (it.code != 204) return null }
+            // Race destinations IN PARALLEL like the core probe:
+            // sequential tries burned up to 60s per proof round on
+            // a weak link (3 hosts x connect+read timeouts), so a
+            // healthy tunnel looked dead and the attempt was killed.
+            // First 204 wins; the rest are cancelled.
+            val urls = listOf(
+                "http://cp.cloudflare.com/generate_204",
+                "http://connectivitycheck.gstatic.com/generate_204",
+                "http://www.google.com/generate_204"
+            )
+            val calls = urls.map {
+                client.newCall(Request.Builder().url(it).build())
+            }
+            val proved = java.util.concurrent.atomic.AtomicBoolean(false)
+            val latch = java.util.concurrent.CountDownLatch(calls.size)
+            calls.forEach { call ->
+                Thread {
+                    try {
+                        val ok = runCatching {
+                            call.execute().use { it.code == 204 }
+                        }.getOrDefault(false)
+                        if (ok && proved.compareAndSet(false, true)) {
+                            calls.forEach { other ->
+                                if (other !== call) other.cancel()
+                            }
+                        }
+                    } finally {
+                        latch.countDown()
+                    }
+                }.apply { isDaemon = true }.start()
+            }
+            // Bounded wait, exits the moment one destination
+            // proves: never wait out the losers' timeouts.
+            val waitDeadline = System.currentTimeMillis() + 21_000
+            while (!proved.get() && latch.count > 0 &&
+                System.currentTimeMillis() < waitDeadline
+            ) {
+                latch.await(200, TimeUnit.MILLISECONDS)
+            }
+            if (!proved.get()) {
+                calls.forEach { it.cancel() }
+                return null
+            }
             val ping = System.currentTimeMillis() - t0
             var country = str(context, R.string.silco_unknown)
             var code = ""
             var exitIp = ""
+            // Country lookup is decoration between proof and core
+            // start: short budget, never 20s of dead waiting.
+            val lookupClient = client.newBuilder()
+                .connectTimeout(3, TimeUnit.SECONDS)
+                .readTimeout(3, TimeUnit.SECONDS)
+                .build()
             runCatching {
-                client.newCall(
+                lookupClient.newCall(
                     Request.Builder()
                         .url("http://ip-api.com/json/?fields=country,countryCode,query")
                         .build()
@@ -1098,6 +1254,13 @@ object SilcoConnect {
      *  the Psiphon engine and its notification must be gone first,
      *  so only the current mode's notification ever shows. */
     fun onNormalConfigConnect(context: Context) {
+        // A normal config connect (FAB Default, widget/QS Default,
+        // one-tap/reconnect tools, Tasker explicit profile) exits
+        // the cycle. Internal cycle switching never calls this.
+        // Smart's Emergency stage also lands here, but by then the
+        // cycle already exited in setMode(SMART), so this is a
+        // no-op and Smart's mode is untouched.
+        exitSelectedCycle(resetMode = true)
         stopPsiphonEngine()
         PsiphonManager.cancelNotification(context)
     }
@@ -1276,30 +1439,53 @@ object SilcoConnect {
     ): String {
         val lane = if (preserveSmart && isReconnect) Lane.SMART else Lane.WARP
         val base = SilcoLaneSettings.aetherSettings()
-        // Remembered winning gateway first (skips the ~120s scan);
-        // a manual peer in base wins inside autoPlan.
+        // Remembered winning gateways first (skip the scan); a
+        // manual peer in base wins inside autoPlan.
         val remembered = if (base.peer.isBlank()) {
-            SilcoLaneSettings.aetherLastGateway()
-        } else null
-        val plan = AetherCore.autoPlan(
-            base,
-            rememberedPeer = remembered?.peer.orEmpty(),
-            rememberedProtocol = remembered?.protocol.orEmpty(),
-            rememberedTransport = remembered?.transport.orEmpty()
+            SilcoLaneSettings.aetherLastGateways()
+        } else emptyList()
+        val plan = ArrayDeque(
+            AetherCore.autoPlan(
+                base,
+                remembered.map {
+                    AetherCore.RememberedGateway(it.protocol, it.transport, it.peer)
+                }
+            )
         )
         val attempts = WarpAttempts(plan.size)
+        // Whole-connect cap: per-attempt budgets alone multiplied
+        // into many minutes of rescans on a dead network.
+        val planStartedAt = System.currentTimeMillis()
+        val totalBudgetMs = AetherCore.totalBudgetMs(base)
+        // Gateways a timed-out scan already selected: retried
+        // pinned once, never rescanned for.
+        val scanRetries = mutableSetOf<String>()
         var lastError = ""
-        for (settings in plan) {
+        while (plan.isNotEmpty()) {
+            val settings = plan.removeFirst()
             if (generation != warpGeneration) {
                 // Newer lane/disconnect owns Aether now; an
                 // unconditional cancel killed its tunnel.
                 return str(context, R.string.silco_warp_failed)
             }
+            val remainingMs = totalBudgetMs -
+                (System.currentTimeMillis() - planStartedAt)
+            if (remainingMs < 12_000) {
+                LogUtil.w(
+                    AppConfig.TAG,
+                    "SilcoConnect: WARP budget ${totalBudgetMs}ms exhausted, " +
+                        "stopping instead of rescanning"
+                )
+                lastError = "WARP connect budget exhausted"
+                break
+            }
             val (number, total) = attempts.next()
             val label = settings.label() + " · " + settings.scan
-            val rememberedAttempt = remembered != null &&
-                settings.peer == remembered.peer &&
-                settings.protocol == remembered.protocol
+            val rememberedAttempt = settings.peer.isNotBlank() &&
+                (remembered.any {
+                    settings.peer == it.peer &&
+                        settings.protocol == it.protocol
+                } || (settings.protocol + "|" + settings.peer) in scanRetries)
             _status.value = Status(
                 lane, connecting = true,
                 message = str(
@@ -1318,15 +1504,20 @@ object SilcoConnect {
                         else -> "manual"
                     }
             )
+            val attemptTimeoutMs = minOf(
+                AetherCore.attemptTimeoutMs(settings, rememberedAttempt),
+                remainingMs
+            )
+            LogUtil.i(
+                AppConfig.TAG,
+                "SilcoConnect: WARP attempt budget ${attemptTimeoutMs}ms " +
+                    "(plan remaining ${remainingMs}ms)"
+            )
             val session = try {
                 withContext(Dispatchers.IO) {
                     AetherCore.start(
                         context, settings,
-                        // Pinned peer (remembered/manual) connects
-                        // fast or not at all; a scan attempt keeps
-                        // the full budget the phone scan needed
-                        // (~120s), even when it is not attempt 1.
-                        timeoutMs = if (settings.peer.isNotBlank()) 60_000 else 150_000
+                        timeoutMs = attemptTimeoutMs
                     ) { line ->
                         LogUtil.i(AppConfig.TAG, "Aether: $line")
                     }
@@ -1344,9 +1535,34 @@ object SilcoConnect {
                     "SilcoConnect: WARP Aether attempt $number/$total failed ($label): $lastError"
                 )
                 if (rememberedAttempt) {
+                    // Forget only this dead gateway; older winners
+                    // in the list still get their short retry.
                     LogUtil.w(AppConfig.TAG,
-                        "SilcoConnect: remembered WARP gateway dead, clearing it")
-                    SilcoLaneSettings.clearAetherLastGateway()
+                        "SilcoConnect: remembered WARP gateway dead, forgetting it")
+                    SilcoLaneSettings.forgetAetherGateway(
+                        settings.protocol, settings.peer
+                    )
+                } else if (settings.peer.isBlank()) {
+                    // The scan may already have selected a gateway
+                    // and only run out of time validating it:
+                    // retry that exact gateway pinned (18s) next,
+                    // instead of rescanning the whole pool.
+                    val found = AetherCore.scannedEndpoint(
+                        settings.protocol, AetherCore.lastFailedLines
+                    )
+                    if (found != null &&
+                        scanRetries.add(settings.protocol + "|" + found)
+                    ) {
+                        LogUtil.i(
+                            AppConfig.TAG,
+                            "SilcoConnect: WARP scan selected $found but " +
+                                "timed out, retrying it pinned"
+                        )
+                        attempts.total++
+                        plan.addFirst(
+                            settings.copy(peer = found, ech = false)
+                        )
+                    }
                 }
                 continue
             }
@@ -1364,8 +1580,12 @@ object SilcoConnect {
                     AppConfig.TAG,
                     "SilcoConnect: WARP Aether $label SOCKS proof failed: $lastProbeError"
                 )
-                AetherCore.stop()
-                if (rememberedAttempt) SilcoLaneSettings.clearAetherLastGateway()
+                // cancelIf, not stop(): a fresh session from a
+                // newer connect must survive this stale failure.
+                AetherCore.cancelIf(session)
+                if (rememberedAttempt) SilcoLaneSettings.forgetAetherGateway(
+                    settings.protocol, settings.peer
+                )
                 continue
             }
             SilcoLaneSettings.selectAetherProfile(session.port)
@@ -1379,8 +1599,10 @@ object SilcoConnect {
             if (ping == null) {
                 lastError = "VPN proof failed over Aether SOCKS: $lastProofDetail"
                 LogUtil.w(AppConfig.TAG, "SilcoConnect: WARP Aether $label $lastError")
-                AetherCore.stop()
-                if (rememberedAttempt) SilcoLaneSettings.clearAetherLastGateway()
+                AetherCore.cancelIf(session)
+                if (rememberedAttempt) SilcoLaneSettings.forgetAetherGateway(
+                    settings.protocol, settings.peer
+                )
                 continue
             }
             // Persist the gateway that just carried proven traffic:
@@ -2197,7 +2419,9 @@ object SilcoConnect {
         MmkvManager.decodeSettingsString(KEY_DISCONNECT_MEMORY)
             .orEmpty().lines().forEach { line ->
                 val parts = line.split("|")
-                if (parts.size != 4 || parts[0] != key) return@forEach
+                if (parts.size != 4 ||
+                    (parts[0] != key && parts[0] != legacySmartKey(p))
+                ) return@forEach
                 val count = parts[2].toIntOrNull() ?: 0
                 val at = parts[3].toLongOrNull() ?: 0L
                 val ageFactor = if (now - at > 7L * 86_400_000L) 0.4 else 1.0
@@ -2327,6 +2551,9 @@ object SilcoConnect {
     /** Normal config proved real traffic: claim it, start live
      *  ping/keep-alive and the auto-switch watchdog. */
     fun markNormalConnected(context: Context, pingMs: Long = 0L) {
+        // Cycle owns its claim/monitors; a normal-connect claim
+        // over it would restart live/auto-switch under the cycle.
+        if (cycleActive()) return
         val st = _status.value
         if (st.lane != Lane.NONE || st.connecting) return
         // No config-name message: the bottom bar keeps its classic
@@ -2441,6 +2668,56 @@ object SilcoConnect {
         val appContext = context.applicationContext
         preConnectJob = preConnectScope.launch {
             runCatching {
+                // Psiphon/WARP warm-up runs IN PARALLEL with the
+                // candidate scan below: sequential warm-up only
+                // started after up to ~10s of candidate probing, so
+                // a quick Psiphon/WARP tap paid the cold path anyway.
+                // All modes warm: Default/Smart winner (below),
+                // Psiphon fronting/DNS, WARP engage + remembered
+                // winning gateways. Endpoint readiness only — no
+                // tunnel is started, nothing auto-connects.
+                val endpointWarm = async {
+                    if (_status.value.connected ||
+                        _status.value.connecting
+                    ) return@async
+                    val warms = mutableListOf<kotlinx.coroutines.Deferred<Unit>>()
+                    warms += async {
+                        warmEndpoint("s3.amazonaws.com", 443, "s3.amazonaws.com")
+                    }
+                    warms += async {
+                        warmEndpoint(
+                            "engage.cloudflareclient.com", 443,
+                            "engage.cloudflareclient.com"
+                        )
+                    }
+                    warms += async {
+                        runCatching {
+                            SpeedtestManager.socketConnectTime(
+                                "162.159.192.1", 2408, 2_000
+                            )
+                        }
+                        Unit
+                    }
+                    // Remembered WARP gateways: TCP-warm each hop so
+                    // the pinned retry dials a hot path.
+                    runCatching {
+                        SilcoLaneSettings.aetherLastGateways()
+                    }.getOrDefault(emptyList()).take(3).forEach { gateway ->
+                        gateway.peer.split(",").forEach { hop ->
+                            val hostPort = hop.trim()
+                            val host = hostPort.substringBeforeLast(":")
+                                .trim('[', ']')
+                            val port = hostPort.substringAfterLast(":")
+                                .toIntOrNull() ?: 443
+                            if (host.isNotBlank()) {
+                                warms += async {
+                                    warmEndpoint(host, port, "")
+                                }
+                            }
+                        }
+                    }
+                    warms.forEach { runCatching { it.await() } }
+                }
                 val histories = smartHistories()
                 val candidates = MmkvManager.decodeAllServerList().take(1200)
                     .mapNotNull { guid ->
@@ -2449,8 +2726,7 @@ object SilcoConnect {
                             ?.let { guid to it }
                     }
                     .sortedByScore { (_, p) ->
-                        rankingScore(appContext, p, histories[smartKey(p)]
-                            ?: SmartScoring.History())
+                        rankingScore(appContext, p, smartHistoryFor(histories, p))
                     }
                     .take(32)
                 var bestGuid: String? = null
@@ -2505,20 +2781,7 @@ object SilcoConnect {
                     LogUtil.i(AppConfig.TAG,
                         "SilcoConnect: pre-connect ready best=${bestMs}ms")
                 }
-                // Psiphon/WARP endpoint warm-up: DNS + TLS
-                // handshake (TCP for the WireGuard UDP port).
-                // Skipped once a tunnel is up/connecting: warming
-                // then only competes with the live connection.
-                if (!_status.value.connected && !_status.value.connecting) {
-                    warmEndpoint("s3.amazonaws.com", 443, "s3.amazonaws.com")
-                    warmEndpoint(
-                        "engage.cloudflareclient.com", 443,
-                        "engage.cloudflareclient.com"
-                    )
-                    runCatching {
-                        SpeedtestManager.socketConnectTime("162.159.192.1", 2408, 2_000)
-                    }
-                }
+                runCatching { endpointWarm.await() }
             }.onFailure {
                 LogUtil.w(AppConfig.TAG, "SilcoConnect: pre-connect failed: ${it.message}")
             }
@@ -2535,6 +2798,11 @@ object SilcoConnect {
     }
 
     fun startAutoSwitchMonitor(context: Context) {
+        // The selected-config cycle owns switching while it runs:
+        // auto-switch would leave the user's selection for a
+        // ranked config. startCoreAndProve calls this on every
+        // proof, cycle attempts included, so the guard lives here.
+        if (cycleActive()) return
         // WARP stability watchdog runs even with auto-switch off:
         // staying connected is not the config-switching feature.
         val warpLane = _status.value.lane == Lane.WARP ||
@@ -2681,7 +2949,7 @@ object SilcoConnect {
                     ?.let { guid to it }
             }
             .sortedByScore { (_, p) ->
-                val h = histories[smartKey(p)] ?: SmartScoring.History()
+                val h = smartHistoryFor(histories, p)
                 val health = ConfigHealthManager.recordFor(p)
                 rankingScore(context, p, h) - (health?.score ?: 50)
             }
@@ -2727,6 +2995,313 @@ object SilcoConnect {
                 return true
             }
             recordSmart(profile, success = false)
+        }
+        return false
+    }
+
+    // ── Selected-config cycle engine ─────────────────────────────
+    // Only the user's selected configs, in selection order, each
+    // attempt proof-gated by startCoreAndProve (real HTTP through
+    // the core SOCKS, same as auto-switch). Failure or a later
+    // drop waits exactly 10s, then the next selected config is
+    // tried; after the last it wraps to the first, forever, until
+    // a manual exit (see exitSelectedCycle hooks). Internal
+    // switching stops/starts the core non-manually
+    // (LauncherManager.startService / stopService internal via
+    // startCoreAndProve), so the kill switch holds its block
+    // between attempts exactly as in auto-switch, and no manual
+    // hook fires. Auto-switch itself is suppressed while the
+    // cycle runs (guard in startAutoSwitchMonitor).
+
+    private const val CYCLE_RETRY_WAIT_MS = 10_000L
+    private const val CYCLE_PROOF_TIMEOUT_MS = 15_000L
+    private const val CYCLE_PROBE_INTERVAL_MS = 10_000L
+    private const val CYCLE_DEAD_PROBES = 2
+
+    /**
+     * Starts cycling [guids] in the given order. Supersedes any
+     * running cycle, lane attempt or tool connect. System lane
+     * profiles, deleted GUIDs and configs refused by the plain
+     * VLESS toggle are excluded up front; with nothing cyclable
+     * left this is a no-op and the current connection is left
+     * untouched. The caller must already hold VPN permission
+     * (same assumption as auto-switch): attempts start the core
+     * through LauncherManager, and an unpermitted start simply
+     * fails its proof and rotates like any dead config.
+     * [selectedCycleGuids] is set synchronously for the UI icon.
+     */
+    fun connectSelectedCycle(context: Context, guids: List<String>) {
+        val ordered = guids.filter { it.isNotBlank() }.distinct()
+            .filter { guid ->
+                val profile = MmkvManager.decodeServerConfig(guid)
+                profile != null && profile.systemProfile != true &&
+                    !isSystemLaneRemarks(profile.remarks) &&
+                    isConnectableProfile(profile)
+            }
+        if (ordered.isEmpty()) {
+            LogUtil.w(
+                AppConfig.TAG,
+                "SilcoConnect: selected cycle not started, no cyclable config"
+            )
+            return
+        }
+        val appContext = context.applicationContext
+        // Supersede the previous cycle/attempt first, then tear
+        // lane engines down internally: none of this is a manual
+        // disconnect, so no manual hook or kill-switch release.
+        exitSelectedCycle(resetMode = false)
+        cancelConnectJob()
+        stopAutoSwitchMonitor()
+        smartGeneration++
+        smartActive = false
+        warpGeneration++
+        cancelWarpReconnect()
+        AetherCore.onTunnelDied = null
+        runCatching { AetherCore.cancel() }
+        runCatching { AetherCore.stop() }
+        stopPsiphonEngine()
+        PsiphonManager.cancelNotification(appContext)
+        // Cycle configs are normal configs: mode is Default for
+        // the whole run, set directly so setMode's manual-exit
+        // hook does not fire on our own start.
+        applyModeDefault()
+        ensureStateWatcher(appContext)
+        // Clears the persisted lane claim too, so the connecting
+        // claim below cannot stick to a previous SMART lane.
+        clear()
+        newWidgetSession()
+        val generation = ++cycleGeneration
+        _selectedCycleGuids.value = ordered.toSet()
+        val firstName = cycleProfileName(ordered.first())
+        setStatus(
+            Status(
+                Lane.NONE, connecting = true,
+                message = str(
+                    appContext, R.string.silco_auto_switching, firstName
+                )
+            )
+        )
+        startLiveMonitor(appContext)
+        LogUtil.i(
+            AppConfig.TAG,
+            "SilcoConnect: selected cycle started, ${ordered.size} config(s)"
+        )
+        val job = cycleScope.launch {
+            runSelectedCycle(appContext, ordered, generation)
+        }
+        cycleJob = job
+        // Registered like every lane/tool attempt, so the manual
+        // disconnect path cancels the loop itself, not just its
+        // claim.
+        registerConnectJob(job)
+    }
+
+    private fun cycleProfileName(guid: String): String {
+        val profile = MmkvManager.decodeServerConfig(guid)
+        return profile?.remarks?.ifBlank { profile.server.orEmpty() }
+            ?: guid
+    }
+
+    private suspend fun runSelectedCycle(
+        context: Context, ordered: List<String>, generation: Int
+    ) {
+        var index = 0
+        try {
+            while (currentCoroutineContext().isActive &&
+                generation == cycleGeneration
+            ) {
+                val guid = ordered[index]
+                index = (index + 1) % ordered.size
+                val nextGuid = ordered[index]
+                try {
+                    val profile = MmkvManager.decodeServerConfig(guid)
+                    if (profile == null || profile.systemProfile == true ||
+                        isSystemLaneRemarks(profile.remarks) ||
+                        !isConnectableProfile(profile)
+                    ) {
+                        // Deleted or made unconnectable mid-cycle:
+                        // a failed attempt, never a busy spin.
+                        LogUtil.w(
+                            AppConfig.TAG,
+                            "SilcoConnect: cycle config unavailable, skipping"
+                        )
+                        cycleWaitForNext(context, nextGuid, generation)
+                        continue
+                    }
+                    val name = profile.remarks
+                        .ifBlank { profile.server.orEmpty() }
+                    setStatus(
+                        Status(
+                            Lane.NONE, connecting = true,
+                            message = str(
+                                context, R.string.silco_auto_switching, name
+                            )
+                        )
+                    )
+                    LogUtil.i(
+                        AppConfig.TAG, "SilcoConnect: cycle trying $name"
+                    )
+                    MmkvManager.setSelectServer(guid)
+                    // Real-traffic proof, auto-switch timeout. On
+                    // failure startCoreAndProve already stopped
+                    // the half-started core non-manually (kill
+                    // switch block holds); no same-config retry,
+                    // the cycle itself is the retry, in order.
+                    val ping = startCoreAndProve(
+                        context,
+                        { LauncherManager.startService(context) },
+                        timeoutMs = CYCLE_PROOF_TIMEOUT_MS
+                    )
+                    currentCoroutineContext().ensureActive()
+                    if (generation != cycleGeneration) return
+                    if (ping == null) {
+                        recordSmart(profile, success = false)
+                        LogUtil.w(
+                            AppConfig.TAG,
+                            "SilcoConnect: cycle $name failed proof " +
+                                "[$lastProofDetail], next in 10s"
+                        )
+                        cycleWaitForNext(context, nextGuid, generation)
+                        continue
+                    }
+                    recordSmart(profile, pingMs = ping, success = true)
+                    MmkvManager.encodeSettings("silco_last_guid", guid)
+                    MmkvManager.encodeSettings("silco_last_ping", ping)
+                    setStatus(
+                        Status(
+                            Lane.NONE, connected = true,
+                            message = str(
+                                context, R.string.silco_auto_switched,
+                                name, ping
+                            ),
+                            pingMs = ping
+                        )
+                    )
+                    LogUtil.i(
+                        AppConfig.TAG,
+                        "SilcoConnect: cycle connected $name ${ping}ms"
+                    )
+                    startLiveMonitor(context)
+                    if (!awaitCycleDrop(context, name, generation)) {
+                        return
+                    }
+                    // Proven config dropped: learn it like
+                    // auto-switch does, then wait and rotate. The
+                    // dead core is left up during the wait (its
+                    // TUN blackholes instead of leaking direct);
+                    // the next attempt's proof path stops it
+                    // non-manually before starting the next core.
+                    ConfigHealthManager.recordProof(profile, null, false)
+                    recordSmart(profile, success = false)
+                    recordDisconnectMemory(context, profile)
+                    LogUtil.w(
+                        AppConfig.TAG,
+                        "SilcoConnect: cycle $name dropped, next in 10s"
+                    )
+                    cycleWaitForNext(context, nextGuid, generation)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    // One bad attempt must never kill the loop.
+                    LogUtil.e(
+                        AppConfig.TAG, "SilcoConnect: cycle attempt failed", e
+                    )
+                    if (generation == cycleGeneration) {
+                        cycleWaitForNext(context, nextGuid, generation)
+                    }
+                }
+            }
+        } finally {
+            // Only the still-current cycle cleans up here. A manual
+            // exit or a superseding cycle already bumped the
+            // generation and owns status/mode/core now.
+            if (generation == cycleGeneration) {
+                cycleJob = null
+                _selectedCycleGuids.value = emptySet()
+                // Cancelled without a manual exit owning teardown:
+                // leave no orphan tunnel under a cleared claim.
+                runCatching { LauncherManager.stopService(context) }
+                stopLiveMonitor()
+                stopAutoSwitchMonitor()
+                if (_status.value.lane == Lane.NONE &&
+                    (_status.value.connecting || _status.value.connected)
+                ) {
+                    _status.value = Status()
+                    persistDisconnected()
+                    runCatching {
+                        com.v2ray.ang.receiver.WidgetProvider.clearLive()
+                    }
+                }
+                applyModeDefault()
+            }
+        }
+    }
+
+    /** The ordered 10s wait between cycle attempts. The claim
+     *  stays Connecting (persisted too), so a disconnect tap or
+     *  widget/QS toggle during the wait is a manual exit, not a
+     *  fresh connect. */
+    private suspend fun cycleWaitForNext(
+        context: Context, nextGuid: String, generation: Int
+    ) {
+        if (generation != cycleGeneration) return
+        setStatus(
+            Status(
+                Lane.NONE, connecting = true,
+                message = str(
+                    context, R.string.silco_auto_switching,
+                    cycleProfileName(nextGuid)
+                )
+            )
+        )
+        delay(CYCLE_RETRY_WAIT_MS)
+    }
+
+    /**
+     * Drop watch for one proven cycle config: a light real-traffic
+     * probe through the core SOCKS every 10s (the same
+     * generate_204 proof, racing endpoints, ~2.5s cap). Two
+     * consecutive dead probes declare the drop, so one transient
+     * blip never rotates a working config; a stopped core/TUN
+     * fails the probe the same way. True = dropped, rotate;
+     * false = cycle exited/superseded while watching.
+     */
+    private suspend fun awaitCycleDrop(
+        context: Context, name: String, generation: Int
+    ): Boolean {
+        var consecutiveFails = 0
+        while (currentCoroutineContext().isActive &&
+            generation == cycleGeneration
+        ) {
+            delay(CYCLE_PROBE_INTERVAL_MS)
+            if (generation != cycleGeneration) return false
+            val ping = probeThroughCoreSocks()
+            if (ping != null) {
+                consecutiveFails = 0
+                // An internal clear() under a live cycle must not
+                // leave a proven tunnel claiming disconnected.
+                val st = _status.value
+                if (st.lane == Lane.NONE && !st.connected) {
+                    setStatus(
+                        Status(
+                            Lane.NONE, connected = true,
+                            message = str(
+                                context, R.string.silco_auto_switched,
+                                name, ping
+                            ),
+                            pingMs = ping
+                        )
+                    )
+                }
+                continue
+            }
+            consecutiveFails++
+            LogUtil.w(
+                AppConfig.TAG,
+                "SilcoConnect: cycle probe failed " +
+                    "$consecutiveFails/$CYCLE_DEAD_PROBES ($name)"
+            )
+            if (consecutiveFails >= CYCLE_DEAD_PROBES) return true
         }
         return false
     }
@@ -3242,7 +3817,7 @@ object SilcoConnect {
                     if (p == null) ms.toDouble()
                     else ms + disconnectPenalty(context, p) +
                         if (preferStableEnabled()) {
-                            (histories[smartKey(p)]?.disconnects ?: 0) * 220.0
+                            smartHistoryFor(histories, p).disconnects * 220.0
                         } else 0.0
                 }
             // Pre-connect winner is proven first, even if this
@@ -3320,7 +3895,7 @@ object SilcoConnect {
                 // still needs our core stopped; a connected claim
                 // or another lane's claim owns the core now.
                 val otherOwnsCore = _status.value.connected ||
-                    _status.value.lane != Lane.NONE
+                    _status.value.lane != Lane.NONE || cycleActive()
                 if (!otherOwnsCore) {
                     if (coreTouched) runCatching { LauncherManager.stopService(context) }
                     val restore = previousGuid.orEmpty()
@@ -3381,7 +3956,9 @@ object SilcoConnect {
             LogUtil.e(AppConfig.TAG, "SilcoConnect: reconnect-last failed", e)
             return str(context, R.string.silco_auto_no_answer)
         } finally {
-            if (!proven && _status.value.lane == Lane.NONE && _status.value.connecting) clear()
+            if (!proven && _status.value.lane == Lane.NONE &&
+                _status.value.connecting && !cycleActive()
+            ) clear()
             _toolRunning.value = null
             toolLock.set(false)
         }
@@ -3398,7 +3975,89 @@ object SilcoConnect {
     @Volatile private var smartStage: SmartScoring.Stage = SmartScoring.Stage.EMERGENCY
     private const val KEY_SMART_HISTORY = "silco_smart_history"
 
-    private fun smartKey(p: ProfileItem): String {
+    /** How Smart treats the Emergency sync on this tap. */
+    enum class SmartSyncMode { BLOCKING, BACKGROUND, SKIP }
+
+    /**
+     * Connect-first rule (phone log 2027-01-01 21:06): with 217
+     * Emergency configs from 31 subs already present, Smart still
+     * blocked ~30s on sync before connecting in ~1s. Configs
+     * present = connect with them now and sync in the background
+     * (throttled to one attempt per 30 min so a failing sync on a
+     * weak net is not refetched on every tap). Nothing present =
+     * blocking sync, there is nothing to connect with. Fresh =
+     * no sync at all.
+     */
+    internal fun smartEmergencySyncMode(
+        existingCount: Int,
+        fresh: Boolean,
+        lastAttemptAt: Long,
+        now: Long
+    ): SmartSyncMode = when {
+        existingCount <= 0 -> SmartSyncMode.BLOCKING
+        fresh -> SmartSyncMode.SKIP
+        lastAttemptAt > 0 && now - lastAttemptAt < 30 * 60_000L ->
+            SmartSyncMode.SKIP
+        else -> SmartSyncMode.BACKGROUND
+    }
+
+    private const val KEY_EMERGENCY_SYNC_ATTEMPT =
+        "silco_emergency_sync_attempt_at"
+    private val emergencyBgScope =
+        CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var emergencyBgJob: Job? = null
+
+    /**
+     * Background Emergency sync for Smart connect-first. One at a
+     * time; the sync itself is serialized by emergencyLock and
+     * never prunes the selected config, so it can land while the
+     * proven connection is already carrying traffic.
+     */
+    private fun launchEmergencyBackgroundSync(context: Context): Job {
+        emergencyBgJob?.takeIf { it.isActive }?.let { return it }
+        val appContext = context.applicationContext
+        runCatching {
+            MmkvManager.encodeSettings(
+                KEY_EMERGENCY_SYNC_ATTEMPT, System.currentTimeMillis()
+            )
+        }
+        LogUtil.i(
+            AppConfig.TAG,
+            "SilcoConnect: Smart Emergency sync in background, connecting first"
+        )
+        return emergencyBgScope.launch {
+            // Let the connect proof (about a second on the phone)
+            // use the weak link first; sync traffic follows.
+            delay(3_000)
+            runCatching { syncEmergency(appContext) }
+                .onFailure {
+                    LogUtil.w(
+                        AppConfig.TAG,
+                        "SilcoConnect: background Emergency sync failed: ${it.message}"
+                    )
+                }
+        }.also { emergencyBgJob = it }
+    }
+
+    /**
+     * History identity: SHA-256 over the full connection identity.
+     * The old key was a 32-bit hashCode of type/host/port/network/
+     * security only, so different configs on one endpoint (other
+     * UUID, path, SNI, flow) shared one history and random 32-bit
+     * collisions merged strangers. The credential itself is only
+     * hash input, never stored.
+     */
+    internal fun smartKey(p: ProfileItem): String {
+        val raw = p.duplicateIdentity()
+            .copy(chainAfterGuid = null, chainAfterRemarks = null)
+            .toString()
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(raw.toByteArray(Charsets.UTF_8))
+        return digest.take(12).joinToString("") { "%02x".format(it) }
+    }
+
+    /** Pre-fix key, read-only fallback so old history still counts. */
+    private fun legacySmartKey(p: ProfileItem): String {
         val raw = listOf(
             p.configType.name, p.server.orEmpty().lowercase(),
             p.serverPort.orEmpty(), p.network.orEmpty().lowercase(),
@@ -3406,6 +4065,12 @@ object SilcoConnect {
         ).joinToString("|")
         return raw.hashCode().toUInt().toString(16)
     }
+
+    private fun smartHistoryFor(
+        histories: Map<String, SmartScoring.History>, p: ProfileItem
+    ): SmartScoring.History =
+        histories[smartKey(p)] ?: histories[legacySmartKey(p)]
+        ?: SmartScoring.History()
 
     private fun smartHistories(): MutableMap<String, SmartScoring.History> {
         val out = mutableMapOf<String, SmartScoring.History>()
@@ -3427,7 +4092,13 @@ object SilcoConnect {
         runCatching<Unit> {
             val all = smartHistories()
             val key = smartKey(p)
-            val old = all[key] ?: SmartScoring.History()
+            val old = all[key] ?: all[legacySmartKey(p)]
+                ?: SmartScoring.History()
+            // Remove-then-put moves the entry to the newest end:
+            // takeLast(400) below evicts by last update, not by
+            // first insertion (a frequently updated old entry used
+            // to be evicted while stale new ones survived).
+            all.remove(key)
             all[key] = old.copy(
                 pingMs = pingMs?.takeIf { it > 0 } ?: old.pingMs,
                 speedMbps = speedMbps?.takeIf { it > 0 } ?: old.speedMbps,
@@ -3559,7 +4230,7 @@ object SilcoConnect {
         // Shortlist by history/stored delay first, then a bounded
         // parallel TCP sweep of at most 24 — never all 168.
         val shortlist = rest.sortedByScore { (_, p) ->
-            rankingScore(context, p, histories[smartKey(p)] ?: SmartScoring.History())
+            rankingScore(context, p, smartHistoryFor(histories, p))
         }.take(24)
         val timeout = MmkvManager.decodeSettingsInt("silco_ping_timeout", 3000)
             .coerceIn(200, 1_200)
@@ -3575,8 +4246,8 @@ object SilcoConnect {
                         // Rank it by remembered ping (neutral 900
                         // when unknown) and let the core proof
                         // decide; never store a fake test delay.
-                        val remembered = histories[smartKey(p)]?.pingMs
-                            ?.takeIf { it > 0 } ?: 900L
+                        val remembered = smartHistoryFor(histories, p).pingMs
+                            .takeIf { it > 0 } ?: 900L
                         return@withPermit guid to remembered
                     }
                     val v = if (host.isEmpty() || port == null || port !in 1..65535) -1L
@@ -3601,7 +4272,7 @@ object SilcoConnect {
         val reachable = shortlist.filter { (pings[it.first] ?: -1) > 0 }
         if (reachable.isEmpty()) return null
         val ranked = reachable.sortedByScore { (guid, p) ->
-            val h = histories[smartKey(p)] ?: SmartScoring.History()
+            val h = smartHistoryFor(histories, p)
             rankingScore(context, p, h.copy(pingMs = pings[guid] ?: h.pingMs))
         }.take(maxProve)
         ranked.forEachIndexed { index, (guid, p) ->
@@ -3679,26 +4350,50 @@ object SilcoConnect {
                                 "SilcoConnect: Smart adding Emergency servers (none present)")
                             cleanupReadySubs()
                         }
-                        if (existingCount > 0 && emergencyFresh()) {
-                            LogUtil.i(AppConfig.TAG,
-                                "SilcoConnect: Smart Emergency fresh " +
+                        // Connect-first: configs present means the
+                        // sync runs in the background and the proven
+                        // configs connect now (30s sync block before
+                        // a 1s connect, log 2027-01-01 21:06). Only
+                        // an empty Emergency syncs blocking.
+                        val lastSyncAttempt = runCatching {
+                            MmkvManager.decodeSettingsLong(
+                                KEY_EMERGENCY_SYNC_ATTEMPT, 0L
+                            )
+                        }.getOrDefault(0L)
+                        val syncMode = smartEmergencySyncMode(
+                            existingCount, emergencyFresh(),
+                            lastSyncAttempt, System.currentTimeMillis()
+                        )
+                        var backgroundSync: Job? = null
+                        when (syncMode) {
+                            SmartSyncMode.BLOCKING -> {
+                                LogUtil.i(AppConfig.TAG,
+                                    "SilcoConnect: Smart checking Emergency for updates ($existingCount present)")
+                                syncEmergency(context)
+                            }
+                            SmartSyncMode.BACKGROUND -> {
+                                LogUtil.i(AppConfig.TAG,
+                                    "SilcoConnect: Smart Emergency $existingCount present, " +
+                                        "connecting first, sync in background")
+                                backgroundSync =
+                                    launchEmergencyBackgroundSync(context)
+                            }
+                            SmartSyncMode.SKIP -> LogUtil.i(AppConfig.TAG,
+                                "SilcoConnect: Smart Emergency fresh/recent " +
                                     "($existingCount present), sync skipped")
-                        } else {
-                            LogUtil.i(AppConfig.TAG,
-                                "SilcoConnect: Smart checking Emergency for updates ($existingCount present)")
-                            syncEmergency(context)
                         }
                         currentCoroutineContext().ensureActive()
-                        val subs = MmkvManager.decodeSubscriptions()
-                            .sortedBy {
-                                if (it.subscription.remarks == EMERGENCY_NAME) 0 else 1
-                            }
-                        var smartWon: String? = null
                         // One proof per distinct server identity in
                         // the whole Smart run: the same config in
                         // 20 subs must not burn 3x12s proving the
                         // identical failure (log 2026-12-29 18:56).
                         val smartTriedKeys = mutableSetOf<String>()
+                        suspend fun tryEmergencySubs(): String? {
+                        val subs = MmkvManager.decodeSubscriptions()
+                            .sortedBy {
+                                if (it.subscription.remarks == EMERGENCY_NAME) 0 else 1
+                            }
+                        var smartWon: String? = null
                         for (sub in subs) {
                             currentCoroutineContext().ensureActive()
                             if (!alive()) break
@@ -3739,7 +4434,32 @@ object SilcoConnect {
                                     "gave no traffic, next subscription")
                             runCatching { LauncherManager.stopService(context) }
                         }
-                        smartWon
+                        return smartWon
+                        }
+                        var emergencyWon = tryEmergencySubs()
+                        if (emergencyWon == null && backgroundSync != null &&
+                            alive()
+                        ) {
+                            // Existing configs all dead: the
+                            // background sync may already carry
+                            // fresh ones. Wait for it (bounded),
+                            // then one more Emergency pass before
+                            // Psiphon. Identities already proven
+                            // dead stay skipped via smartTriedKeys.
+                            val synced = kotlinx.coroutines.withTimeoutOrNull(
+                                25_000
+                            ) {
+                                backgroundSync.join()
+                                true
+                            } ?: false
+                            currentCoroutineContext().ensureActive()
+                            if (synced && alive()) {
+                                LogUtil.i(AppConfig.TAG,
+                                    "SilcoConnect: Smart Emergency retrying after background sync")
+                                emergencyWon = tryEmergencySubs()
+                            }
+                        }
+                        emergencyWon
                     }
                     SmartScoring.Stage.PSIPHON -> {
                         val msg = connectPsiphon(context, start)
@@ -3750,9 +4470,12 @@ object SilcoConnect {
                         if (alive() && _status.value.connected) msg else null
                     }
                     SmartScoring.Stage.CDN -> {
-                        // CDN fronting on for this stage only; restore after.
-                        val wasEnabled = SilcoCdnFronting.enabled()
-                        SilcoCdnFronting.setEnabled(true)
+                        // CDN fronting leased for this stage only:
+                        // the persisted user toggle is never flipped
+                        // (a mid-stage user toggle or process death
+                        // used to be clobbered / left fronting on).
+                        val wasEnabled = SilcoCdnFronting.storedEnabled()
+                        SilcoCdnFronting.acquireSmartLease()
                         var cdnWon = false
                         try {
                             val guids = SilcoCdnFronting.eligibleProfiles().map { it.first }
@@ -3766,12 +4489,12 @@ object SilcoConnect {
                                         "CDN", "$name - ${ping}ms")
                                 }
                         } finally {
+                            SilcoCdnFronting.releaseSmartLease()
                             if (!wasEnabled && cdnWon) {
                                 // Winner needs fronting to keep working; keep on.
+                                SilcoCdnFronting.setEnabled(true)
                                 LogUtil.i(AppConfig.TAG,
                                     "SilcoConnect: Smart CDN won, CDN fronting stays on")
-                            } else if (!wasEnabled) {
-                                SilcoCdnFronting.setEnabled(false)
                             }
                         }
                     }
@@ -3840,6 +4563,7 @@ object SilcoConnect {
     }
 
     fun disconnectSmart(context: Context, sendStop: Boolean = true) {
+        exitSelectedCycle(resetMode = _mode.value == Mode.DEFAULT)
         smartGeneration++
         smartActive = false
         psiGeneration++
@@ -3858,6 +4582,7 @@ object SilcoConnect {
     }
 
     fun disconnectWarp(context: Context, sendStop: Boolean = true) {
+        exitSelectedCycle(resetMode = _mode.value == Mode.DEFAULT)
         warpGeneration++
         // Release the captured start callback (it closes over the
         // Activity) instead of retaining it for the process life.
@@ -4533,6 +5258,14 @@ object SilcoConnect {
             .getOrDefault("Emergency update failed")
     }
 
+    private data class EmergencyFetch(
+        val link: String,
+        val text: String?,
+        val dead: Boolean = false,
+        val failed: Boolean = false,
+        val deadlineSkipped: Boolean = false
+    )
+
     private fun syncEmergencyLocked(context: Context): String {
         LogUtil.i(AppConfig.TAG, "SilcoConnect: Emergency sync started")
         val guid = ensureEmergencySubscription()
@@ -4612,11 +5345,15 @@ object SilcoConnect {
         val failedNumbers = mutableSetOf<Int>()
         var skippedDead = 0
         var deadlineHit = false
-        for (link in links) {
+        // Bounded parallel fetch: 31 subs one by one took ~30s on
+        // the phone; four at a time is weak-net friendly (no
+        // 16/32-way burst competing with the connect itself) and
+        // cuts that to roughly a quarter. Results are collected
+        // in mother-link order, so numbering/import/prune logic
+        // below sees exactly what the sequential fetch produced.
+        fun fetchOne(link: String): EmergencyFetch {
             if (System.currentTimeMillis() > syncDeadline) {
-                LogUtil.w(AppConfig.TAG, "SilcoConnect: Emergency sync deadline hit, returning partial result")
-                deadlineHit = true
-                break
+                return EmergencyFetch(link, null, deadlineSkipped = true)
             }
             var (text, userInfo) = fetchTextWithUserInfo(link)
             if (text == null) {
@@ -4628,12 +5365,11 @@ object SilcoConnect {
                 userInfo = retry.second
             }
             if (text == null) {
-                numbers[link]?.let { failedNumbers += it }
                 LogUtil.w(AppConfig.TAG,
                     "SilcoConnect: Emergency sub ${numbers[link]} fetch failed, kept for next sync")
-                continue
+                return EmergencyFetch(link, null, failed = true)
             }
-            // All 10 Emergency subs answer with usage headers (user
+            // All Emergency subs answer with usage headers (user
             // confirmed), so a missing header is suspicious: retry
             // once. Still missing = keep the sub (never drop healthy
             // configs on absent data) but log it, not silent health.
@@ -4652,11 +5388,44 @@ object SilcoConnect {
             // its existing Emergency configs are pruned below. Unknown
             // usage (no header) keeps the sub.
             if (emergencySubDead(userInfo, System.currentTimeMillis() / 1000)) {
-                skippedDead++
-                numbers[link]?.let { deadNumbers += it }
-                continue
+                return EmergencyFetch(link, null, dead = true)
             }
-            fetched.add(link to text!!)
+            return EmergencyFetch(link, text)
+        }
+        val fetchPool = java.util.concurrent.Executors.newFixedThreadPool(4) { r ->
+            Thread(r, "silco-emergency-fetch").apply { isDaemon = true }
+        }
+        try {
+            val futures = links.map { link ->
+                fetchPool.submit<EmergencyFetch> { fetchOne(link) }
+            }
+            for ((index, future) in futures.withIndex()) {
+                val waitMs = syncDeadline - System.currentTimeMillis()
+                val result = if (waitMs <= 0) null else runCatching {
+                    future.get(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+                }.getOrNull()
+                if (result == null) {
+                    // Deadline: partial result, prune guards below
+                    // keep every existing config.
+                    LogUtil.w(AppConfig.TAG, "SilcoConnect: Emergency sync deadline hit, returning partial result")
+                    deadlineHit = true
+                    futures.drop(index).forEach { it.cancel(true) }
+                    break
+                }
+                when {
+                    result.deadlineSkipped -> deadlineHit = true
+                    result.failed -> numbers[result.link]?.let {
+                        failedNumbers += it
+                    }
+                    result.dead -> {
+                        skippedDead++
+                        numbers[result.link]?.let { deadNumbers += it }
+                    }
+                    result.text != null -> fetched.add(result.link to result.text)
+                }
+            }
+        } finally {
+            fetchPool.shutdownNow()
         }
         // Deleted while fetching (up to ~90s): prune/import below
         // would resurrect the group the user just removed.

@@ -167,6 +167,14 @@ class AutoRealDelayTest {
     }
 
     @Test
+    fun stallBudgetFollowsConfiguredTimeout() {
+        // Default 45s cap keeps the previous 75s stall budget.
+        assertEquals(75_000L, AutoRealDelay.watchdogStallMs(45_000L))
+        assertEquals(40_000L, AutoRealDelay.watchdogStallMs(10_000L))
+        assertEquals(90_000L, AutoRealDelay.watchdogStallMs(60_000L))
+    }
+
+    @Test
     fun autoSortGatesFinishAndPreservedDelaySort() {
         assertTrue(AutoRealDelay.shouldSortAfterAutoFinish(autoSortEnabled = true))
         assertFalse(AutoRealDelay.shouldSortAfterAutoFinish(autoSortEnabled = false))

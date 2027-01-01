@@ -277,6 +277,8 @@
     <string name="title_pref_delay_test_url">عنوان URL لاختبار التأخير الحقيقي</string>
     <string name="summary_pref_delay_test_url" translatable="false">URL</string>
     <string name="title_pref_real_ping_concurrency">اختبارات تأخير حقيقي متزامنة</string>
+    <string name="title_pref_real_delay_test_timeout">مهلة اختبار التأخير الحقيقي</string>
+    <string name="summary_pref_real_delay_test_timeout">%1$s ثانية</string>
 
     <string name="title_pref_ip_api_url">عنوان URL لاختبار معلومات الاتصال الحالي</string>
     <string name="summary_pref_ip_api_url" translatable="false">URL</string>
@@ -385,6 +387,7 @@
     <string name="title_sub_update_more">تحديث الاشتراك (المزيد)</string>
     <string name="title_ping_all_server">اختبار تأخير TCP (TCPing)</string>
     <string name="title_real_ping_all_server">اختبار زمن الاستجابة الفعلي</string>
+    <string name="title_test_all_subscriptions">اختبار كل الاشتراكات</string>
     <string name="title_user_asset_setting">ملفات الأصول</string>
     <string name="title_sort_by_test_results">الفرز حسب نتائج الاختبار</string>
     <string name="title_filter_config">تصفية ملف التكوين</string>
@@ -732,6 +735,7 @@
     <string name="silco_select_configs">تحديد التكوينات</string>
     <string name="silco_export_selected">تصدير المحدد إلى الحافظة</string>
     <string name="silco_delete_selected">حذف التكوينات المحددة</string>
+    <string name="silco_connect_selected">الاتصال بالتكوينات المحددة</string>
     <string name="silco_test_selected">اختبار التأخير الحقيقي للمحدد</string>
     <string name="silco_pin_configs">تثبيت الإعدادات</string>
     <string name="silco_move_to">نقل إلى…</string>

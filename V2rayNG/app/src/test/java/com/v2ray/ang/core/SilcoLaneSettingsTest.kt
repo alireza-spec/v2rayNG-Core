@@ -375,6 +375,81 @@ class SilcoLaneSettingsTest {
     }
 
     @Test
+    fun aetherGatewayMemoryKeepsSeveralWinners() {
+        // Old single-gateway value parses as a one-entry list.
+        assertEquals(
+            listOf(
+                SilcoLaneSettings.AetherGateway(
+                    "masque", "h2", "162.159.199.253:443"
+                )
+            ),
+            SilcoLaneSettings.parseAetherGateways(
+                "masque|h2|162.159.199.253:443"
+            )
+        )
+        // Garbage lines never reach argv; duplicates collapse.
+        val parsed = SilcoLaneSettings.parseAetherGateways(
+            "masque|h2|162.159.199.253:443\n" +
+                "junk\n" +
+                "auto|h2|162.159.198.2:443\n" +
+                "masque|h2|not-an-ip:443\n" +
+                "masque|h2|162.159.199.253:443\n" +
+                "wg|h2|162.159.192.1:2408"
+        )
+        assertEquals(2, parsed.size)
+        // New winner goes first, cap four, same gateway not doubled.
+        var gateways = parsed
+        repeat(4) { i ->
+            gateways = SilcoLaneSettings.mergeAetherGateways(
+                gateways,
+                SilcoLaneSettings.AetherGateway(
+                    "masque", "h2", "162.159.198.${10 + i}:443"
+                )
+            )
+        }
+        assertEquals(4, gateways.size)
+        assertEquals("162.159.198.13:443", gateways.first().peer)
+        val remerged = SilcoLaneSettings.mergeAetherGateways(
+            gateways, gateways.last()
+        )
+        assertEquals(4, remerged.size)
+        assertEquals(gateways.last(), remerged.first())
+    }
+
+    @Test
+    fun smartEmergencyConnectsFirstWhenConfigsPresent() {
+        val now = 10_000_000L
+        // 217 present, stale sync: background, never blocking.
+        assertEquals(
+            SilcoConnect.SmartSyncMode.BACKGROUND,
+            SilcoConnect.smartEmergencySyncMode(217, false, 0L, now)
+        )
+        // Fresh: no sync at all.
+        assertEquals(
+            SilcoConnect.SmartSyncMode.SKIP,
+            SilcoConnect.smartEmergencySyncMode(217, true, 0L, now)
+        )
+        // Recent background attempt (weak net): throttled.
+        assertEquals(
+            SilcoConnect.SmartSyncMode.SKIP,
+            SilcoConnect.smartEmergencySyncMode(
+                217, false, now - 5 * 60_000L, now
+            )
+        )
+        assertEquals(
+            SilcoConnect.SmartSyncMode.BACKGROUND,
+            SilcoConnect.smartEmergencySyncMode(
+                217, false, now - 31 * 60_000L, now
+            )
+        )
+        // Nothing present: blocking sync is the only way.
+        assertEquals(
+            SilcoConnect.SmartSyncMode.BLOCKING,
+            SilcoConnect.smartEmergencySyncMode(0, false, 0L, now)
+        )
+    }
+
+    @Test
     fun laneUiStateAndRemarks() {
         val connected = SilcoConnect.Status(
             SilcoConnect.Lane.PSIPHON, connected = true, message = "x",

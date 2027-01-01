@@ -53,7 +53,9 @@ object PsiphonManager {
     @Volatile private var generation = 0
     @Volatile private var pendingStart: (() -> Unit)? = null
     @Volatile private var appContext: Context? = null
-    @Volatile private var expectedExits = 0
+    // Same leak as the service side: a counter whose onExiting
+    // never arrives swallows the next real exit. Time-boxed instead.
+    @Volatile private var expectedExitUntilMs = 0L
     @Volatile var egressRegion: String = ""
     // Ports Psiphon actually bound. If 10818/10819 were taken it binds
     // elsewhere; pointing the VPN core at the constants then blackholes
@@ -144,7 +146,10 @@ object PsiphonManager {
     }
 
     private fun onServiceExited() {
-        if (expectedExits > 0) { expectedExits--; return }
+        if (System.currentTimeMillis() < expectedExitUntilMs) {
+            expectedExitUntilMs = 0L
+            return
+        }
         startedRegion = null; currentAttempt = null
         if (_state.value is State.Connected || _state.value is State.Connecting) {
             _state.value = State.Idle
@@ -243,7 +248,7 @@ object PsiphonManager {
             // (stop -> Psiphon again / Smart stage retry race).
             if (gen != generation) return@execute
             if (messenger != null) {
-                expectedExits++
+                expectedExitUntilMs = System.currentTimeMillis() + 20_000
                 val m = Message.obtain(null, PsiphonService.MSG_STOP)
                 m.data = Bundle().apply { putInt(PsiphonService.KEY_GENERATION, gen) }
                 runCatching { messenger.send(m) }

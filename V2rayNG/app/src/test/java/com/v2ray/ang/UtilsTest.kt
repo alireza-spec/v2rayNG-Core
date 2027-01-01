@@ -75,4 +75,21 @@ class UtilsTest {
         assertTrue(latin.startsWith("2026-12-"), latin)
         assertEquals("", Utils.formatTimestamp(0L))
     }
+
+    @Test
+    fun test_fixIllegalUrl_tolerantImport() {
+        // Unencoded JSON query, emoji/Persian fragment, malformed %
+        val uri = java.net.URI(Utils.fixIllegalUrl(
+            "vless://uuid@host.example:443?extra={\"xmux\":{\"maxConcurrency\":8}}&security=tls#🇩🇪 آلمان 100%zz"
+        ))
+        assertEquals("host.example", uri.host)
+        assertTrue(uri.rawQuery.contains("%7B"))
+        assertTrue(Utils.decodeURIComponent(uri.fragment.orEmpty()).contains("آلمان"))
+        // '#' inside a trojan password is not the fragment
+        val trojan = java.net.URI(Utils.fixIllegalUrl(
+            "trojan://pass#word@host.example:443?security=tls#name"
+        ))
+        assertEquals("host.example", trojan.host)
+        assertEquals("name", trojan.fragment)
+    }
 }

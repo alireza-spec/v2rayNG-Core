@@ -1517,10 +1517,11 @@ object SilcoConnect {
                 withContext(Dispatchers.IO) {
                     AetherCore.start(
                         context, settings,
-                        timeoutMs = attemptTimeoutMs
-                    ) { line ->
-                        LogUtil.i(AppConfig.TAG, "Aether: $line")
-                    }
+                        timeoutMs = attemptTimeoutMs,
+                        onLine = { line ->
+                            LogUtil.i(AppConfig.TAG, "Aether: $line")
+                        }
+                    )
                 }
             } catch (e: AetherCore.Cancelled) {
                 return str(context, R.string.silco_warp_failed)

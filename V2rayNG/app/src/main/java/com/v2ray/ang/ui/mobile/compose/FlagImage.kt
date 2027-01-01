@@ -68,9 +68,8 @@ private object FlagSpriteCache {
         scope.launch {
             _bitmap.value = runCatching {
                 val options = BitmapFactory.Options().apply { inSampleSize = 2 }
-                appContext.assets.open("flags_sprite.png").use {
-                    BitmapFactory.decodeStream(it, null, options)?.asImageBitmap()
-                }
+                val bytes = android.util.Base64.decode(appContext.assets.open("flags_sprite.png.b64").bufferedReader().readText(), android.util.Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
             }.getOrNull()
         }
     }

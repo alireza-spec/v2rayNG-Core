@@ -186,7 +186,8 @@ class WidgetProvider : AppWidgetProvider() {
         if (cc == cachedFlagCode) return cachedFlag
         val flag = runCatching {
             val entry = flagSpriteIndex[cc] ?: return@runCatching null
-            context.assets.open("flags_sprite.png").use { input ->
+            val spriteBytes = android.util.Base64.decode(context.assets.open("flags_sprite.png.b64").bufferedReader().readText(), android.util.Base64.DEFAULT)
+            java.io.ByteArrayInputStream(spriteBytes).use { input ->
                 val decoder = BitmapRegionDecoder.newInstance(input, false)
                     ?: return@use null
                 try {

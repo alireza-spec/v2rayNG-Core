@@ -28,7 +28,12 @@ jobs:
         submodules: 'recursive'
         fetch-depth: '0'
         persist-credentials: false
-
+    - name: Pin AndroidLibXrayLite
+      run: |
+        git -C AndroidLibXrayLite fetch origin 3cb2f5d29ed0d70e55749a41c2e5b4eedf4e8a75
+        git -C AndroidLibXrayLite checkout --detach 3cb2f5d29ed0d70e55749a41c2e5b4eedf4e8a75
+        test "$(git -C AndroidLibXrayLite rev-parse HEAD)" = "3cb2f5d29ed0d70e55749a41c2e5b4eedf4e8a75"
+        
     - name: Restore flag sprite asset
       run: |
         # Sprite ships as base64 text (push route is text-only); decode to PNG.

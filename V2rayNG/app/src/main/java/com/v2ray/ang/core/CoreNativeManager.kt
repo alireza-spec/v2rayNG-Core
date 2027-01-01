@@ -2,6 +2,7 @@ package com.v2ray.ang.core
 
 import android.content.Context
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import go.Seq
@@ -81,6 +82,19 @@ object CoreNativeManager {
     }
 
     /**
+     * Native delay timeout in seconds for the 2.4.10 core API
+     * (0 = core default, 12s). Our settings value caps the whole
+     * probe (warm retries included) at 45s by default, so passing
+     * it straight through would make every dead config wait 45s
+     * natively. Only a user choice below the core default is
+     * forwarded; anything else keeps the core default.
+     */
+    internal fun nativeTimeoutSec(): Long {
+        val configured = SettingsManager.getRealDelayTestTimeoutSeconds()
+        return if (configured in 1 until 12) configured.toLong() else 0L
+    }
+
+    /**
      * Measure outbound connection delay.
      *
      * @param config The configuration JSON string
@@ -89,7 +103,7 @@ object CoreNativeManager {
      */
     fun measureOutboundDelay(config: String, testUrl: String): Long {
         return try {
-            Libv2ray.measureOutboundDelay(config, testUrl)
+            Libv2ray.measureOutboundDelay(config, testUrl, nativeTimeoutSec())
         } catch (t: Throwable) {
             LogUtil.e(AppConfig.TAG, "Failed to measure outbound delay", t)
             -1L

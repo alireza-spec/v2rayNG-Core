@@ -427,7 +427,7 @@ object CoreServiceManager {
             var errorStr = ""
 
             try {
-                time = coreController?.measureDelay(SettingsManager.getDelayTestUrl()) ?: -1L
+                time = coreController?.measureDelay(SettingsManager.getDelayTestUrl(), CoreNativeManager.nativeTimeoutSec()) ?: -1L
             } catch (t: Throwable) {
                 // Closed pipe = core restarting/stopping under the probe;
                 // not an error worth a second immediate probe or a red log.
@@ -442,7 +442,7 @@ object CoreServiceManager {
             if (time == -1L && errorStr != "core restarting" && isRunning()) {
                 ensureActive()
                 try {
-                    time = coreController?.measureDelay(SettingsManager.getDelayTestUrl(true)) ?: -1L
+                    time = coreController?.measureDelay(SettingsManager.getDelayTestUrl(true), CoreNativeManager.nativeTimeoutSec()) ?: -1L
                 } catch (t: Throwable) {
                     LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to measure delay", t)
                     errorStr = t.message?.substringAfter("\":").orEmpty()
